@@ -101,6 +101,10 @@ class LiveRoomClient {
       nameOf: (row) => liveJsonText(row['title']),
       hostOf: (row) => liveJsonText(row['uname']),
       logoOf: (row) => liveJsonText(row['user_cover']),
+      coverOf: (row) {
+        final cover = liveJsonText(row['cover']);
+        return cover.isNotEmpty ? cover : liveJsonText(row['user_cover']);
+      },
       audienceOf: (row) => row['online'],
     );
   }
@@ -158,6 +162,10 @@ class LiveRoomClient {
       nameOf: (row) => liveJsonText(row['rn']),
       hostOf: (row) => liveJsonText(row['nn']),
       logoOf: (row) => liveJsonText(row['rs16']),
+      coverOf: (row) {
+        final cover = liveJsonText(row['rs16']);
+        return cover.isNotEmpty ? cover : liveJsonText(row['rs1']);
+      },
       audienceOf: (row) => row['ol'],
     );
   }
@@ -275,6 +283,7 @@ class LiveRoomClient {
       nameOf: (row) => liveJsonText(row['roomName']),
       hostOf: (row) => liveJsonText(row['nick']),
       logoOf: (row) => liveJsonText(row['screenshot']),
+      coverOf: (row) => liveJsonText(row['screenshot']),
       audienceOf: (row) => row['totalCount'],
     );
   }
@@ -313,6 +322,7 @@ class LiveRoomClient {
     required String Function(Map<String, dynamic> row) nameOf,
     required String Function(Map<String, dynamic> row) hostOf,
     required String Function(Map<String, dynamic> row) logoOf,
+    required String Function(Map<String, dynamic> row) coverOf,
     required Object? Function(Map<String, dynamic> row) audienceOf,
   }) {
     final channels = <LiveChannel>[];
@@ -335,6 +345,7 @@ class LiveRoomClient {
           urls: const [],
           headers: _headers(referer),
           logo: logoOf(row),
+          cover: coverOf(row),
           group: platform.name,
           source: source.id,
           token: room,

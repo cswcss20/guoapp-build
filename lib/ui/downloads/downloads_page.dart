@@ -50,6 +50,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   late final _tabs = TabController(length: 3, vsync: this)
     ..addListener(_tabChanged);
   final _sources = ['', '', ''];
+  bool _comicKind = false;
   Set<String>? _selection;
   bool _busy = false;
   final _enteredJobs = <Object>{};
@@ -128,8 +129,13 @@ class _DownloadsPageState extends State<DownloadsPage>
     if (mounted) setState(() => _selection = null);
   }
 
+  List<DownloadJob> get _kindJobs => [
+    for (final job in widget.downloads.jobs)
+      if (job.comic == _comicKind) job,
+  ];
+
   _View _viewFor(int index) {
-    final jobs = widget.downloads.jobs;
+    final jobs = _kindJobs;
     final sources = index == 2
         ? const <SourceSite>[]
         : downloadSources(
@@ -170,6 +176,10 @@ class _DownloadsPageState extends State<DownloadsPage>
   Widget _page(BuildContext context, int index, _View view) => switch (index) {
     0 => _pendingList(context, view),
     1 => _downloadedGrid(context, view),
+    _ when _comicKind => const StatusView(
+      title: '漫画不支持合并',
+      icon: Icons.menu_book_rounded,
+    ),
     _ => _mergeList(context),
   };
 
@@ -378,30 +388,64 @@ class _DownloadsPageState extends State<DownloadsPage>
     );
   }
 
-  Widget _tabBar(double inset) {
-    final pending = pendingDownloads(widget.downloads.jobs).length;
-    final downloaded = downloadedDramas(widget.downloads.jobs).length;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: inset),
-      child: TabBar(
-        controller: _tabs,
-        isScrollable: true,
-        tabAlignment: TabAlignment.start,
-        labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        unselectedLabelStyle: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w500,
+  Widget _kindSelector(double inset) => Padding(
+    padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
+    child: SegmentedButton<bool>(
+      segments: const [
+        ButtonSegment(
+          value: false,
+          icon: Icon(Icons.movie_rounded, size: 18),
+          label: Text('影片'),
         ),
-        tabs: [
-          Tab(text: pending == 0 ? '下载中' : '下载中 $pending'),
-          Tab(text: downloaded == 0 ? '已下载' : '已下载 $downloaded'),
-          Tab(
-            text: widget.merges.active == 0
-                ? '合并'
-                : '合并 ${widget.merges.active}',
+        ButtonSegment(
+          value: true,
+          icon: Icon(Icons.menu_book_rounded, size: 18),
+          label: Text('漫画'),
+        ),
+      ],
+      selected: {_comicKind},
+      onSelectionChanged: (values) => setState(() {
+        _comicKind = values.first;
+        _selection = null;
+      }),
+    ),
+  );
+
+  Widget _tabBar(double inset) {
+    final jobs = _kindJobs;
+    final pending = pendingDownloads(jobs).length;
+    final downloaded = downloadedDramas(jobs).length;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _kindSelector(inset),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          child: TabBar(
+            controller: _tabs,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            labelStyle: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+            unselectedLabelStyle: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+            tabs: [
+              Tab(text: pending == 0 ? '下载中' : '下载中 $pending'),
+              Tab(text: downloaded == 0 ? '已下载' : '已下载 $downloaded'),
+              Tab(
+                text: widget.merges.active == 0
+                    ? '合并'
+                    : '合并 ${widget.merges.active}',
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -442,7 +486,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                 const SizedBox(width: 8),
               ],
               bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(48),
+                preferredSize: const Size.fromHeight(96),
                 child: _tabBar(4),
               ),
             )
@@ -846,13 +890,16 @@ class _JobRow extends StatelessWidget {
     final detail = switch (job.state) {
       'failed' => job.error,
       'queued' || 'converting' => '',
+      _ when job.comic && job.pagesTotal > 0 =>
+        '${job.pagesDone} / ${job.pagesTotal} 页 · ${formatBytes(job.bytes)}',
       _ when job.total > 0 =>
         '${formatBytes(job.bytes)} / ${formatBytes(job.total)}',
       _ when job.bytes > 0 => formatBytes(job.bytes),
       _ => '',
     };
     final secondary = TextStyle(fontSize: 12, color: colors.onSurfaceVariant);
-    final title = '${job.drama.title} 第 ${job.episode.number} 集';
+    final title =
+        '${job.drama.title} 第 ${job.episode.number} ${job.comic ? '话' : '集'}';
     return Semantics(
       label: '$title，$state${detail.isEmpty ? '' : '，$detail'}',
       checked: selected,
@@ -907,7 +954,7 @@ class _JobRow extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                '第 ${job.episode.number} 集',
+                                '第 ${job.episode.number} ${job.comic ? '话' : '集'}',
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: colors.onSurfaceVariant,

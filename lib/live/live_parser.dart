@@ -314,6 +314,7 @@ class LiveParser {
                 : channel.number.padLeft(3, '0'),
             headers: channel.headers,
             logo: channel.logo,
+            cover: channel.logo,
             group: group.name,
             source: source,
             tvgId: channel.tvgId,

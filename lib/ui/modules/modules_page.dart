@@ -65,6 +65,48 @@ List<SourceModule> _arranged(List<SourceModule> modules, List<String> order) {
   return [for (final id in order) ?byId.remove(id), ...byId.values];
 }
 
+/// 模組分組（同探索頁來源選擇器一致）：漫畫優先，其次限制級，
+/// 其餘正常影視。回傳 0/1/2 對應 [_groupTitles] 次序。
+int _moduleGroup({required bool adult, required bool comic}) => comic
+    ? 2
+    : adult
+    ? 1
+    : 0;
+
+const _groupTitles = ['正常影视', '限制级', '漫画'];
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, required this.count});
+  final String title;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 2),
+      child: Row(
+        spacing: 8,
+        children: [
+          Text(
+            zh(title),
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Text(
+            '$count',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 const _tabLabels = ['已安装', '在线仓库', '内置', '手动'];
 
 class _ModulesPageState extends State<ModulesPage>
@@ -97,13 +139,14 @@ class _ModulesPageState extends State<ModulesPage>
   void _syncLibrary(String source) {
     if (!mounted) return;
     unawaited(
-      LibrarySync(_repository, _store)
-          .run(source)
-          .catchError((Object _) => const LibrarySyncResult()),
+      LibrarySync(
+        _repository,
+        _store,
+      ).run(source).catchError((Object _) => const LibrarySyncResult()),
     );
   }
 
-  bool get _canInstall => _store.profile.admin && !_store.locked && !_busy;
+  bool get _canInstall => !_store.locked && !_busy;
 
   @override
   void initState() {
@@ -216,10 +259,7 @@ class _ModulesPageState extends State<ModulesPage>
           _repository,
           _store,
           entries,
-          canContinue: () =>
-              _store.profile.admin &&
-              !_store.locked &&
-              _store.profileEpoch == epoch,
+          canContinue: () => !_store.locked && _store.profileEpoch == epoch,
         )).message,
       ),
     );
@@ -266,9 +306,7 @@ class _ModulesPageState extends State<ModulesPage>
       context: context,
       builder: (context) => AlertDialog(
         title: Text(zh('卸载 ${module.name}？')),
-        content: Text(
-          zh('该站源的追剧、观看记录和已下载视频会保留，但在重新安装前不再显示，正在下载的集会暂停。'),
-        ),
+        content: Text(zh('该站源的追剧、观看记录和已下载视频会保留，但在重新安装前不再显示，正在下载的集会暂停。')),
         actions: [
           FocusRing(
             radius: 20,
@@ -310,9 +348,7 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   ValueChanged<bool>? _toggleFor(SourceModule module) =>
-      _store.profile.admin &&
-          module.error.isEmpty &&
-          SourceSite.isAvailable(module.id)
+      module.error.isEmpty && SourceSite.isAvailable(module.id)
       ? (value) => _toggle(module, value)
       : null;
 
@@ -333,7 +369,6 @@ class _ModulesPageState extends State<ModulesPage>
               update: update,
               enabled: _store.sourceEnabled(module.id),
               onToggle: _toggleFor(module),
-              admin: _store.profile.admin,
               store: _store,
               onLibrarySync: () => _syncLibrary(module.id),
               onUpdate: update != null && enabled
@@ -373,36 +408,84 @@ class _ModulesPageState extends State<ModulesPage>
     if (mounted) setState(() => _moving = null);
   }
 
+  /// 分組顯示次序：組內跟 [modules] 原次序，組間按正常影視→
+  /// 限制級→漫畫。拖動排序以此顯示次序為準寫回 sourceOrder。
+  List<SourceModule> _grouped(List<SourceModule> modules) => [
+    for (var group = 0; group < _groupTitles.length; group++)
+      for (final module in modules)
+        if (_moduleGroup(adult: module.adult, comic: module.comic) == group)
+          module,
+  ];
+
   Widget _reorderable(
     List<SourceModule> modules,
     List<Widget> header,
     Widget Function(SourceModule) card,
-  ) => ReorderableListView(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-    buildDefaultDragHandles: false,
-    header: header.isEmpty
-        ? null
-        : Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Column(spacing: 12, children: header),
-          ),
-    onReorderItem: (from, to) => _reorder(modules, from, to),
-    proxyDecorator: (child, _, animation) => ScaleTransition(
-      scale: Tween(begin: 1.0, end: 1.03).animate(animation),
-      child: Material(type: MaterialType.transparency, child: child),
-    ),
-    children: [
-      for (final (index, module) in modules.indexed)
-        ReorderableDelayedDragStartListener(
-          key: ValueKey(module.id),
-          index: index,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: card(module),
+  ) {
+    final display = _grouped(modules);
+    // children 混入分組標題（不可拖）；拖動索引要換算回模組索引。
+    final children = <Widget>[];
+    final isModuleChild = <bool>[];
+    var childIndex = 0;
+    for (var group = 0; group < _groupTitles.length; group++) {
+      final members = [
+        for (final module in display)
+          if (_moduleGroup(adult: module.adult, comic: module.comic) == group)
+            module,
+      ];
+      if (members.isEmpty) continue;
+      children.add(
+        Padding(
+          key: ValueKey('group-$group'),
+          padding: const EdgeInsets.only(bottom: 12),
+          child: _SectionHeader(
+            title: _groupTitles[group],
+            count: members.length,
           ),
         ),
-    ],
-  );
+      );
+      isModuleChild.add(false);
+      childIndex++;
+      for (final module in members) {
+        children.add(
+          ReorderableDelayedDragStartListener(
+            key: ValueKey(module.id),
+            index: childIndex,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: card(module),
+            ),
+          ),
+        );
+        isModuleChild.add(true);
+        childIndex++;
+      }
+    }
+    int moduleIndexOf(int child) =>
+        isModuleChild.take(child).where((value) => value).length;
+    return ReorderableListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      buildDefaultDragHandles: false,
+      header: header.isEmpty
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(spacing: 12, children: header),
+            ),
+      onReorderItem: (from, to) {
+        final fromModule = moduleIndexOf(from);
+        var toModule = moduleIndexOf(to);
+        if (from < to && isModuleChild[from]) toModule--;
+        if (fromModule == toModule) return;
+        _reorder(display, fromModule, toModule);
+      },
+      proxyDecorator: (child, _, animation) => ScaleTransition(
+        scale: Tween(begin: 1.0, end: 1.03).animate(animation),
+        child: Material(type: MaterialType.transparency, child: child),
+      ),
+      children: children,
+    );
+  }
 
   Widget _installedTab() {
     final modules = switch (_modules) {
@@ -426,7 +509,6 @@ class _ModulesPageState extends State<ModulesPage>
       update: _updateFor(module, latest[module.id]),
       enabled: _store.sourceEnabled(module.id),
       onToggle: _toggleFor(module),
-      admin: _store.profile.admin,
       store: _store,
       onLibrarySync: () => _syncLibrary(module.id),
       onDetails: AppScope.of(context).television
@@ -438,7 +520,6 @@ class _ModulesPageState extends State<ModulesPage>
     final header = [if (_error case final error?) _Note(error)];
     if (modules != null &&
         modules.length > 1 &&
-        _store.profile.admin &&
         !_store.locked &&
         !AppScope.of(context).television) {
       return _reorderable(modules, header, card);
@@ -450,7 +531,29 @@ class _ModulesPageState extends State<ModulesPage>
       else if (modules != null && modules.isEmpty)
         _Note(zh('还没有安装模块。站源以模块的形式提供，可以从在线仓库、内置或手动安装。'))
       else if (modules != null)
-        for (final module in modules) card(module),
+        for (var group = 0; group < _groupTitles.length; group++)
+          if (modules.any(
+            (module) =>
+                _moduleGroup(adult: module.adult, comic: module.comic) == group,
+          )) ...[
+            _SectionHeader(
+              title: _groupTitles[group],
+              count: modules
+                  .where(
+                    (module) =>
+                        _moduleGroup(
+                          adult: module.adult,
+                          comic: module.comic,
+                        ) ==
+                        group,
+                  )
+                  .length,
+            ),
+            for (final module in modules)
+              if (_moduleGroup(adult: module.adult, comic: module.comic) ==
+                  group)
+                card(module),
+          ],
     ]);
   }
 
@@ -463,15 +566,26 @@ class _ModulesPageState extends State<ModulesPage>
       for (final entry in _index?.entries ?? const <ModuleIndexEntry>[])
         if (entry.bundled == bundled) entry,
     ];
-    final entries =
-        [
-          for (final entry in listed)
-            if (!installed.contains(entry.id)) entry,
-        ]..sort(
-          (a, b) => (missing.containsKey(a.id) ? 0 : 1).compareTo(
-            missing.containsKey(b.id) ? 0 : 1,
-          ),
-        );
+    final unordered = [
+      for (final entry in listed)
+        if (!installed.contains(entry.id)) entry,
+    ];
+    // 組內排序：有待恢復記錄的排前，其餘跟索引原次序（Dart sort
+    // 唔穩定，加原索引做 tiebreak）。
+    final entries = [
+      for (var group = 0; group < _groupTitles.length; group++)
+        ...([
+              for (final (index, entry) in unordered.indexed)
+                if (_moduleGroup(adult: entry.adult, comic: entry.comic) ==
+                    group)
+                  (index, entry),
+            ]..sort((a, b) {
+              final byMissing = (missing.containsKey(a.$2.id) ? 0 : 1)
+                  .compareTo(missing.containsKey(b.$2.id) ? 0 : 1);
+              return byMissing != 0 ? byMissing : a.$1.compareTo(b.$1);
+            }))
+            .map((pair) => pair.$2),
+    ];
     return _list([
       if (warning.isNotEmpty) _Note(warning),
       if (!bundled && entries.isNotEmpty)
@@ -495,12 +609,29 @@ class _ModulesPageState extends State<ModulesPage>
       else if (entries.isEmpty && listed.isNotEmpty)
         _Note(zh(bundled ? '内置模块都已安装。' : '仓库里的模块都已安装。'))
       else
-        for (final entry in entries)
-          _IndexCard(
-            entry: entry,
-            records: missing[entry.id],
-            onInstall: enabled ? () => _installIndexed(entry) : null,
-          ),
+        for (var group = 0; group < _groupTitles.length; group++)
+          if (entries.any(
+            (entry) =>
+                _moduleGroup(adult: entry.adult, comic: entry.comic) == group,
+          )) ...[
+            _SectionHeader(
+              title: _groupTitles[group],
+              count: entries
+                  .where(
+                    (entry) =>
+                        _moduleGroup(adult: entry.adult, comic: entry.comic) ==
+                        group,
+                  )
+                  .length,
+            ),
+            for (final entry in entries)
+              if (_moduleGroup(adult: entry.adult, comic: entry.comic) == group)
+                _IndexCard(
+                  entry: entry,
+                  records: missing[entry.id],
+                  onInstall: enabled ? () => _installIndexed(entry) : null,
+                ),
+          ],
     ]);
   }
 
@@ -885,7 +1016,6 @@ ButtonStyle _cardButton(ColorScheme colors, {bool primary = false}) =>
 /// 冇 account 能力或冇登入方式時回 null（唔出入口）。
 Widget? _loginEntry(
   SourceModule module, {
-  required bool admin,
   ButtonStyle? style,
   VoidCallback? onSaved,
 }) {
@@ -895,7 +1025,6 @@ Widget? _loginEntry(
     return captchaAccountAvailable(module.id)
         ? CaptchaAccountButton(
             source: module.id,
-            admin: admin,
             style: style,
             label: auth.entryLabel,
           )
@@ -904,7 +1033,6 @@ Widget? _loginEntry(
   if (auth.isForm) {
     return ModuleFormLoginButton(
       source: module.id,
-      admin: admin,
       style: style,
       label: auth.entryLabel,
       onSaved: onSaved,
@@ -965,7 +1093,6 @@ class _InstalledCard extends StatelessWidget {
     required this.update,
     required this.enabled,
     required this.onToggle,
-    required this.admin,
     required this.store,
     required this.onDetails,
     required this.onUpdate,
@@ -977,7 +1104,6 @@ class _InstalledCard extends StatelessWidget {
   final ModuleIndexEntry? update;
   final bool enabled;
   final ValueChanged<bool>? onToggle;
-  final bool admin;
   final VoidCallback onDetails;
   final VoidCallback? onUpdate;
   final VoidCallback? onUninstall;
@@ -1015,7 +1141,6 @@ class _InstalledCard extends StatelessWidget {
         if (!television)
           ?_loginEntry(
             module,
-            admin: admin,
             style: _cardButton(colors),
             onSaved: onLibrarySync,
           ),
@@ -1145,25 +1270,23 @@ List<(String, String, int)> _moduleFacts(
       zh('版本'),
       install && module.installed
           ? zh(
-            '${module.previous.isEmpty ? '未标注' : module.previous} → $version',
-          )
+              '${module.previous.isEmpty ? '未标注' : module.previous} → $version',
+            )
           : zh(version),
       1,
     ),
     (zh('标识'), module.id, 1),
     (zh('内容分级'), zh(module.adult ? '限制级' : '非限制级'), 1),
-    (
-      zh('可访问的域名'),
-      module.hosts.isEmpty ? zh('无') : module.hosts.join('\n'),
-      1,
-    ),
+    (zh('可访问的域名'), module.hosts.isEmpty ? zh('无') : module.hosts.join('\n'), 1),
     (
       zh('提供的功能'),
-      zh([
-        '目录、详情和播放',
-        for (final name in module.capabilities)
-          moduleCapabilityNames[name] ?? name,
-      ].join('、')),
+      zh(
+        [
+          '目录、详情和播放',
+          for (final name in module.capabilities)
+            moduleCapabilityNames[name] ?? name,
+        ].join('、'),
+      ),
       2,
     ),
   ];
@@ -1407,7 +1530,6 @@ class _ModuleMenu extends StatelessWidget {
     required this.update,
     required this.enabled,
     required this.onToggle,
-    required this.admin,
     required this.store,
     required this.onUpdate,
     required this.onUninstall,
@@ -1418,7 +1540,6 @@ class _ModuleMenu extends StatelessWidget {
   final ModuleIndexEntry? update;
   final bool enabled;
   final ValueChanged<bool>? onToggle;
-  final bool admin;
   final VoidCallback? onUpdate;
   final VoidCallback? onUninstall;
   final VoidCallback? onLibrarySync;
@@ -1443,7 +1564,7 @@ class _ModuleMenu extends StatelessWidget {
         ],
       ),
       actions: [
-        ?_loginEntry(module, admin: admin, onSaved: onLibrarySync),
+        ?_loginEntry(module, onSaved: onLibrarySync),
         if (module.browserFetch && WebViewBridge.supported)
           _BrowserVerifyButton(source: module.id),
         if (module.settings.isNotEmpty)

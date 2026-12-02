@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../sync_engine.dart';
+
 import '../core_bridge.dart';
 
 enum FormFactor { phone, pad, window, television }
@@ -18,12 +20,14 @@ class AppScope extends InheritedWidget {
   const AppScope({
     super.key,
     required this.repository,
+    this.syncEngine,
     this.formFactor,
     this.systemColorAvailable = false,
     this.version = '',
     required super.child,
   });
   final AppRepository repository;
+  final SyncEngine? syncEngine;
   final FormFactor? formFactor;
   final bool systemColorAvailable;
   final String version;

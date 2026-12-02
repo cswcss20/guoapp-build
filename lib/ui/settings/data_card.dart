@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../../local_store.dart';
 import '../app_scope.dart';
-import '../users/password_dialog.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
 import 'settings_rows.dart';
@@ -58,7 +57,7 @@ class _DataCardState extends State<DataCard> {
       builder: (context) => AlertDialog(
         title: const Text('删除全部数据？'),
         content: const Text(
-          '将删除所有用户、追剧、观看记录、设置、已安装模块、缓存和已下载的视频，无法恢复。已导出到相册的视频保留。完成后应用会退出。',
+          '将删除追剧、观看记录、设置、同步配对、已安装模块、缓存和已下载的视频，无法恢复。已导出到相册的视频保留。完成后应用会退出。',
         ),
         actions: [
           FocusRing(
@@ -85,14 +84,6 @@ class _DataCardState extends State<DataCard> {
     );
     if (confirmed != true || !mounted) return;
     final store = widget.store;
-    if (store.adminProtected &&
-        !await showPasswordDialog(
-          context,
-          title: '验证管理员',
-          onSubmit: store.verifyAdmin,
-        )) {
-      return;
-    }
     if (!mounted) return;
     final repository = AppScope.of(context).repository;
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -156,7 +147,6 @@ class _DataCardState extends State<DataCard> {
 
   @override
   Widget build(BuildContext context) {
-    final admin = widget.store.profile.admin;
     final bytes = _cacheBytes;
     return SettingsCard(
       children: [
@@ -171,8 +161,7 @@ class _DataCardState extends State<DataCard> {
         ),
         SettingsTile(
           title: '删除全部数据',
-          subtitle: admin ? '删除用户、记录、设置、模块、缓存和已下载的视频，完成后退出应用' : '需要管理员',
-          enabled: admin,
+          subtitle: '删除记录、设置、模块、缓存和已下载的视频，完成后退出应用',
           onTap: _deleteAll,
         ),
       ],

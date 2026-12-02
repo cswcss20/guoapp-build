@@ -32,6 +32,10 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
 
   List<Episode> get _episodes => widget.detail.episodes;
 
+  bool get _comic => SourceSite.byId(widget.detail.drama.source).comic;
+
+  String get _unit => _comic ? '话' : '集';
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -130,7 +134,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
       label: AnimatedSize(
         duration: Motion.of(context, Motion.short),
         curve: Motion.standard,
-        child: Text(_selected.isEmpty ? '下载' : '下载 ${_selected.length} 集'),
+        child: Text(_selected.isEmpty ? '下载' : '下载 ${_selected.length} $_unit'),
       ),
     ),
   );
@@ -190,7 +194,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
     if (form == FormFactor.phone) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('下载选集'),
+          title: Text(_comic ? '下载选话' : '下载选集'),
           actions: [_selectAllButton(), const SizedBox(width: 8)],
         ),
         body: SafeArea(
@@ -223,8 +227,8 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
                     Expanded(
                       child: Semantics(
                         header: true,
-                        child: const Text(
-                          '下载选集',
+                        child: Text(
+                          _comic ? '下载选话' : '下载选集',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

@@ -8,6 +8,7 @@ class LiveChannel {
     this.number = '',
     this.headers = const {},
     this.logo = '',
+    this.cover = '',
     this.group = '',
     this.source = '',
     this.tvgId = '',
@@ -21,11 +22,19 @@ class LiveChannel {
   final String number;
   final Map<String, String> headers;
   final String logo;
+
+  /// 直播間封面圖（房間截圖/封面），直播區卡片顯示用；冇封面時
+  /// 為空字串，卡片顯示佔位圖。舊記錄冇此欄位時以 [logo] 兜底，
+  /// 見 [coverUrl]。
+  final String cover;
   final String group;
   final String source;
   final String tvgId;
   final String token;
   final String subtitle;
+
+  /// 卡片實際用的封面地址：優先 [cover]，冇就退回 [logo]。
+  String get coverUrl => cover.isNotEmpty ? cover : logo;
 
   String get url => urls.isEmpty ? '' : urls.first;
   bool get playable => urls.any(isPlayableLiveUrl);
@@ -38,6 +47,7 @@ class LiveChannel {
     number: number,
     headers: headers,
     logo: logo,
+    cover: cover,
     group: group,
     source: source,
     tvgId: tvgId,
@@ -53,6 +63,7 @@ class LiveChannel {
         number: number,
         headers: mergeLiveHeaders(headers, values),
         logo: logo,
+        cover: cover,
         group: group,
         source: source,
         tvgId: tvgId,
@@ -72,6 +83,7 @@ class LiveChannel {
     'urls': urls,
     'headers': headers,
     'logo': logo,
+    'cover': cover,
     'number': number,
     'token': token,
     'subtitle': subtitle,
@@ -88,6 +100,7 @@ class LiveChannel {
       (key, value) => MapEntry(key.toString(), value.toString()),
     ),
     logo: json['logo'] as String? ?? '',
+    cover: json['cover'] as String? ?? '',
     group: json['group'] as String? ?? '',
     source: json['source'] as String? ?? '',
     number: json['number'] as String? ?? '',

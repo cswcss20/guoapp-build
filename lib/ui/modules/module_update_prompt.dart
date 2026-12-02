@@ -16,11 +16,7 @@ Future<void> checkModuleUpdatesAtStartup(
   BuildContext context,
   LocalStore store,
 ) async {
-  bool allowed() =>
-      context.mounted &&
-      store.profile.admin &&
-      !store.locked &&
-      store.checkUpdates;
+  bool allowed() => context.mounted && !store.locked && store.checkUpdates;
   if (_checked || _checking || !allowed()) return;
   _checking = true;
   final epoch = store.profileEpoch;
@@ -112,8 +108,7 @@ Future<void> checkModuleUpdatesAtStartup(
         [for (final update in updates) update.latest],
         enable: false,
         verb: '更新',
-        canContinue: () =>
-            store.profile.admin && !store.locked && store.profileEpoch == epoch,
+        canContinue: () => !store.locked && store.profileEpoch == epoch,
       );
       if (allowed() && store.profileEpoch == epoch) {
         final text = result.succeeded == 0 && result.failed > 0

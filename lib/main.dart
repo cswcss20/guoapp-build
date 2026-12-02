@@ -15,6 +15,7 @@ import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'local_files.dart';
 import 'local_store.dart';
+import 'sync_engine.dart';
 import 'mini_edge_snap.dart';
 import 'picture_in_picture.dart';
 import 'portable_data.dart';
@@ -80,6 +81,7 @@ class _AppBootstrapState extends State<AppBootstrap>
     with WidgetsBindingObserver {
   final repository = NativeRepository();
   LocalStore? store;
+  SyncEngine? syncEngine;
   Object? error;
   late AppDevice device = widget.device;
 
@@ -93,6 +95,7 @@ class _AppBootstrapState extends State<AppBootstrap>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    syncEngine?.dispose();
     store?.dispose();
     super.dispose();
   }
@@ -100,6 +103,8 @@ class _AppBootstrapState extends State<AppBootstrap>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     DiaryService.add('[App] 生命周期：${state.name}');
+    if (state == AppLifecycleState.resumed) syncEngine?.onResume();
+    if (state == AppLifecycleState.paused) syncEngine?.flush();
     if (state == AppLifecycleState.resumed && Platform.isAndroid) {
       unawaited(_refreshDevice());
     }
@@ -139,6 +144,7 @@ class _AppBootstrapState extends State<AppBootstrap>
       setState(() {
         store = local;
         repository.access = local;
+        syncEngine = SyncEngine(local, repository);
       });
       // 模組設定值同步入核心（host.settings() 讀取）；失敗唔阻
       // 啟動，核心有 module-settings.json 後備。
@@ -156,6 +162,7 @@ class _AppBootstrapState extends State<AppBootstrap>
   Widget build(BuildContext context) => DuanjuApp(
     repository: repository,
     store: store,
+    syncEngine: syncEngine,
     bootstrapError: error?.toString(),
     onRetry: _initialize,
     television: device.television,

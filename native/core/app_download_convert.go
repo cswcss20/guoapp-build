@@ -111,6 +111,9 @@ func (manager *nativeDownloads) outputPathLocked(record nativeDownloadRecord) st
 }
 
 func (manager *nativeDownloads) resumeState(record nativeDownloadRecord) string {
+	if record.Kind == nativeComicKind {
+		return "queued"
+	}
 	if record.File != "" && manager.rawFilesValid(record) {
 		return "converting"
 	}

@@ -496,6 +496,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 	case "enqueueDownloads":
 		added, err := engine.downloads.enqueueContext(ctx, input)
 		return map[string]int{"added": added}, err
+	case "exportComicCBZ":
+		return engine.downloads.exportComicCBZ(input.JobID)
 	case "controlDownloads":
 		return true, engine.downloads.control(input.JobID, input.Command)
 	case "beginConversion":

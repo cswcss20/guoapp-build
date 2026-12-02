@@ -12,7 +12,11 @@ bool validSourceId(String id) => RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(id);
 /// id='favorites' 是協議約定的同步/寫入 kind（拉取存 site list＋
 /// 詳情頁收藏掣 write-through 對象），其餘 kind 即時攞、不存檔。
 class LibraryKind {
-  const LibraryKind({required this.id, required this.name, this.style = 'cover'});
+  const LibraryKind({
+    required this.id,
+    required this.name,
+    this.style = 'cover',
+  });
 
   factory LibraryKind.fromJson(Map<String, dynamic> json) {
     final id = (json['id'] as String? ?? '').trim();
@@ -37,8 +41,7 @@ class LibraryKind {
     final seen = <String>{};
     return [
       for (final row in value as List? ?? const [])
-        if (row is Map)
-          LibraryKind.fromJson(Map<String, dynamic>.from(row)),
+        if (row is Map) LibraryKind.fromJson(Map<String, dynamic>.from(row)),
     ].where((kind) => kind.id.isNotEmpty && seen.add(kind.id)).toList();
   }
 }
@@ -88,8 +91,7 @@ class ModuleAuth {
   bool get isBrowser => type == 'browser';
   bool get isForm => type == 'form';
   bool get isCaptcha => type == 'captcha';
-  bool get isValid =>
-      isBrowser || isCaptcha || (isForm && fields.isNotEmpty);
+  bool get isValid => isBrowser || isCaptcha || (isForm && fields.isNotEmpty);
   bool get autoSave => saveMode == 'auto';
   String get entryLabel =>
       label.isNotEmpty ? label : (autoSave ? '浏览器验证' : '登录');
@@ -112,8 +114,12 @@ class ModuleAuthField {
     return ModuleAuthField(
       id: id,
       label: label.isEmpty ? id : label,
-      type: (json['type'] as String? ?? '').trim() == 'pass' 'word'
-          ? 'pass' 'word'
+      type:
+          (json['type'] as String? ?? '').trim() ==
+              'pass'
+                  'word'
+          ? 'pass'
+                'word'
           : 'text',
       required: json['required'] == true,
       hint: (json['hint'] as String? ?? '').trim(),
@@ -126,7 +132,10 @@ class ModuleAuthField {
   final bool required;
   final String hint;
 
-  bool get isSecret => type == 'pass' 'word';
+  bool get isSecret =>
+      type ==
+      'pass'
+          'word';
 
   static List<ModuleAuthField> listFromJson(Object? value) {
     final seen = <String>{};
@@ -179,10 +188,12 @@ class ModuleSetting {
   static List<ModuleSetting> listFromJson(Object? value) {
     final seen = <String>{};
     return [
-      for (final row in value as List? ?? const [])
-        if (row is Map)
-          ModuleSetting.fromJson(Map<String, dynamic>.from(row)),
-    ].where((setting) => setting.id.isNotEmpty && seen.add(setting.id)).toList();
+          for (final row in value as List? ?? const [])
+            if (row is Map)
+              ModuleSetting.fromJson(Map<String, dynamic>.from(row)),
+        ]
+        .where((setting) => setting.id.isNotEmpty && seen.add(setting.id))
+        .toList();
   }
 }
 
@@ -403,6 +414,7 @@ class SourceSite {
     }
     return null;
   }
+
   bool get onlineSearch => pagedSearch;
   String get groupId => group.isEmpty ? id : group;
   String get groupName => groupLabel.isEmpty ? name : groupLabel;
@@ -969,10 +981,17 @@ class DownloadJob {
     this.created = 0,
     this.revision = 0,
     this.archived = false,
+    this.kind = '',
+    this.pagesDone = 0,
+    this.pagesTotal = 0,
   });
   final int created;
   final int revision;
   final bool archived;
+  final String kind;
+  final int pagesDone;
+  final int pagesTotal;
+  bool get comic => kind == 'comic';
   final String id;
   final Drama drama;
   final Episode episode;
@@ -1014,6 +1033,9 @@ class DownloadJob {
     created: intValue(value['created']),
     revision: intValue(value['revision']),
     archived: value['archived'] == true,
+    kind: value['kind'] as String? ?? '',
+    pagesDone: intValue(value['pagesDone']),
+    pagesTotal: intValue(value['pagesTotal']),
   );
 }
 

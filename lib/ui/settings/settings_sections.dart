@@ -19,7 +19,6 @@ import '../../window_on_top.dart';
 import '../app_scope.dart';
 import '../player/danmaku_settings.dart';
 import '../update_prompt.dart';
-import '../users/users_view.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
@@ -28,6 +27,7 @@ import 'backup_actions.dart';
 import 'boss_key_tile.dart';
 import 'diary_view.dart';
 import 'settings_rows.dart';
+import 'sync_account_view.dart';
 import 'storage_view.dart';
 
 enum SettingsGroup {
@@ -38,7 +38,7 @@ enum SettingsGroup {
   download('下载', Icons.download_rounded),
   storage('存储', Icons.folder_outlined),
   proxy('代理', Icons.language_rounded),
-  users('用户', Icons.manage_accounts_outlined),
+  sync('账号同步', Icons.sync_rounded),
   about('关于', Icons.info_outline_rounded),
   diagnostics('诊断', Icons.receipt_long_outlined);
 
@@ -52,8 +52,7 @@ enum SettingsGroup {
 
 typedef OpenSubpage = void Function(String title, WidgetBuilder body);
 
-const adminOnly = '需要管理员';
-const _noDownload = '当前用户没有下载权限';
+const _noDownload = '记录已锁定';
 const _proxyModes = {'auto': '自动', 'direct': '直连', 'manual': '手动代理'};
 const _sourceProxyModes = {'follow': '跟随全局', ..._proxyModes};
 const _counts = {1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6'};
@@ -68,10 +67,7 @@ const _androidDecoders = {
   TelevisionDecoder.hardwareDirect: '硬解（直通）',
 };
 const _links = [
-  [
-    ('GitHub · 重建版', String.fromEnvironment('PROJECT_URL')),
-    ('GitHub · 原作者', 'https://github.com/fish2018'),
-  ],
+  [('GitHub · 重建版', String.fromEnvironment('PROJECT_URL'))],
   [
     ('Telegram · 交流群组', String.fromEnvironment('TELEGRAM_GROUP_URL')),
     ('Telegram · 更新频道', String.fromEnvironment('TELEGRAM_CHANNEL_URL')),
@@ -109,7 +105,7 @@ class SettingsSection extends StatelessWidget {
               SettingsGroup.download => _download(context),
               SettingsGroup.storage => _storage(),
               SettingsGroup.proxy => _proxy(context),
-              SettingsGroup.users => [UsersView(store: store, open: open)],
+              SettingsGroup.sync => [SyncAccountView(store: store)],
               SettingsGroup.about => _about(context),
               SettingsGroup.diagnostics => _diagnostics(),
               _ => const [],
@@ -410,7 +406,6 @@ class SettingsSection extends StatelessWidget {
 
   List<Widget> _download(BuildContext context) {
     final canDownload = store.canDownload;
-    final admin = store.profile.admin;
     final preferences = store.downloadPreferences;
     final settings = editor.settings;
     final editable = settings != null && !editor.saving;
@@ -448,7 +443,6 @@ class SettingsSection extends StatelessWidget {
           ?_editorError(),
           ValueTile<int>(
             title: '同时下载数量',
-            subtitle: admin ? null : adminOnly,
             options: _counts,
             value: settings?.downloadConcurrency,
             onChanged: editable
@@ -460,7 +454,7 @@ class SettingsSection extends StatelessWidget {
           ),
           SwitchTile(
             title: '按站源分类保存',
-            subtitle: admin ? '新任务放入各站源的子目录，已有下载继续使用原位置' : adminOnly,
+            subtitle: '新任务放入各站源的子目录，已有下载继续使用原位置',
             value: settings?.downloadBySource ?? false,
             onChanged: editable
                 ? (value) => _saveResource(
@@ -526,7 +520,6 @@ class SettingsSection extends StatelessWidget {
   ];
 
   List<Widget> _proxy(BuildContext context) {
-    final admin = store.profile.admin;
     final settings = editor.settings;
     final editable = settings != null && !editor.saving;
     final mode = settings?.proxyMode;
@@ -538,9 +531,7 @@ class SettingsSection extends StatelessWidget {
           ?_editorError(),
           ValueTile<String>(
             title: '连接方式',
-            subtitle: !admin
-                ? adminOnly
-                : switch (mode) {
+            subtitle: switch (mode) {
                     'auto' when settings!.systemProxyStatus.isNotEmpty =>
                       settings.systemProxyStatus,
                     'auto' => '使用系统静态代理；未配置时使用环境变量或直连',
@@ -769,21 +760,18 @@ class _BackupCardState extends State<_BackupCard> {
 
   @override
   Widget build(BuildContext context) {
-    final admin = widget.store.profile.admin;
     return SettingsCard(
       children: [
         SettingsTile(
           title: '导出备份',
-          subtitle: admin ? '包含本地用户、追剧、观看记录、设置、站源开关和已安装模块，不含视频文件' : adminOnly,
-          enabled: admin && !_busy,
+          subtitle: '包含追剧、观看记录、设置、站源开关和已安装模块，不含视频文件',
+          enabled: !_busy,
           onTap: () => _run(() => exportBackupFile(context, widget.store)),
         ),
         SettingsTile(
           title: '恢复备份',
-          subtitle: admin
-              ? '替换本机的用户、追剧、观看记录、设置和站源开关，已下载视频保留，完成后可安装备份里的模块'
-              : adminOnly,
-          enabled: admin && !_busy,
+          subtitle: '替换本机的追剧、观看记录、设置和站源开关，已下载视频保留，完成后可安装备份里的模块；恢复后需重新配对同步',
+          enabled: !_busy,
           onTap: () => _run(() => restoreBackupFile(context, widget.store)),
         ),
       ],

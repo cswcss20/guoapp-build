@@ -16,6 +16,9 @@ func (manager *nativeDownloads) jobDirectory(job nativeDownloadJob) string {
 }
 
 func (manager *nativeDownloads) localFilesValid(record nativeDownloadRecord) bool {
+	if record.Kind == nativeComicKind {
+		return manager.comicFilesValid(record)
+	}
 	if record.Output != "" {
 		info, err := os.Stat(manager.outputFile(record.Output))
 		return err == nil && info.Mode().IsRegular() && info.Size() > 0 && (record.Bytes <= 0 || info.Size() == record.Bytes)

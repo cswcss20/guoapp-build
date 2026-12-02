@@ -163,6 +163,12 @@ class AppShellState extends State<AppShell> {
         await offerRestoredModules(context, widget.store);
       } catch (_) {}
       if (mounted) await runStartupChecks(context, widget.store);
+      if (!mounted) return;
+      final engine = AppScope.of(context).syncEngine;
+      engine?.start();
+      if (engine != null && engine.paired && engine.state.autoSync) {
+        unawaited(engine.syncNow());
+      }
     });
   }
 

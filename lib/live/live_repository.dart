@@ -174,6 +174,7 @@ class LiveRepository {
       name: drama.title,
       urls: const [],
       logo: drama.cover,
+      cover: drama.cover,
       group: platform.name,
       source: source.id,
       token: drama.sourceId,
@@ -297,6 +298,7 @@ class LiveRepository {
         number: number.toString().padLeft(3, '0'),
         headers: source.headers,
         logo: '${row['img'] ?? ''}'.trim(),
+        cover: '${row['img'] ?? ''}'.trim(),
         group: platform.name,
         source: source.id,
       );

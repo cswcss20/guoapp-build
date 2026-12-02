@@ -1,0 +1,389 @@
+import 'dart:convert';
+
+/// 帳號同步的純邏輯層（唔依賴 Flutter / 檔案系統，方便單元測試）。
+///
+/// Server 契約（hopeapp-sync-server/server.py）：collections 固定
+/// {tracking, favorites, history, settings, modules}；item 形狀
+/// {collection, id, data, updatedAt(ms), deleted}；merge 規則係
+/// per (collection,id) 嚴格大於的 updatedAt 先贏，相等保留舊行；
+/// tombstone（deleted=true）會保留並喺 pull 回傳；每 request
+/// ≤1000 items、data ≤64KB、body ≤2MB。
+
+const syncCollections = {
+  'tracking',
+  'favorites',
+  'history',
+  'settings',
+  'modules',
+};
+
+const defaultSyncServerUrl = 'http://152.69.197.88:8788';
+
+/// 全域設定入面唔同步的 key（裝置/版本級狀態）。
+const syncExcludedGlobalKeys = {'acceptedTerms', 'ignoredUpdate'};
+
+/// 單用戶設定入面唔同步的 key（裝置級：當前探索來源、搜尋記錄）。
+const syncExcludedUserKeys = {'source', 'recentSearches'};
+
+class SyncItem {
+  const SyncItem({
+    required this.collection,
+    required this.id,
+    this.data,
+    required this.updatedAt,
+    this.deleted = false,
+  });
+
+  final String collection;
+  final String id;
+  final Object? data;
+  final int updatedAt;
+  final bool deleted;
+
+  Map<String, dynamic> toJson() => {
+    'collection': collection,
+    'id': id,
+    'data': data,
+    'updatedAt': updatedAt,
+    'deleted': deleted,
+  };
+
+  factory SyncItem.fromJson(Map<String, dynamic> json) => SyncItem(
+    collection: json['collection'] as String? ?? '',
+    id: json['id'] as String? ?? '',
+    data: json['data'],
+    updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+    deleted: json['deleted'] == true,
+  );
+
+  bool get valid =>
+      syncCollections.contains(collection) &&
+      id.isNotEmpty &&
+      id.length <= 256 &&
+      updatedAt >= 0;
+
+  @override
+  String toString() =>
+      'SyncItem($collection/$id@$updatedAt${deleted ? ' deleted' : ''})';
+}
+
+/// LWW 判斷：遠端嚴格大於本地先贏，相等保留本地（同 server 一致）。
+bool syncRemoteWins(int localMs, int remoteMs) => remoteMs > localMs;
+
+/// 純函數 union merge：同 (collection,id) 以 updatedAt 大者勝，
+/// 相等保留本地。首次配對的 union 語意同 tombstone 蓋過舊
+/// upsert 都係呢條規則的自然結果。
+List<SyncItem> mergeSyncItems(List<SyncItem> local, List<SyncItem> remote) {
+  final byKey = <String, SyncItem>{};
+  for (final item in local) {
+    byKey['${item.collection}\u0000${item.id}'] = item;
+  }
+  for (final item in remote) {
+    final key = '${item.collection}\u0000${item.id}';
+    final current = byKey[key];
+    if (current == null || syncRemoteWins(current.updatedAt, item.updatedAt)) {
+      byKey[key] = item;
+    }
+  }
+  return byKey.values.toList();
+}
+
+/// Push 分批：每批 ≤[maxItems] 項且 JSON 估算 ≤[maxBytes]，
+/// 避免撞 server 的 1000 items / 2MB 上限。
+List<List<SyncItem>> chunkSyncItems(
+  List<SyncItem> items, {
+  int maxItems = 1000,
+  int maxBytes = 1500000,
+}) {
+  final chunks = <List<SyncItem>>[];
+  var current = <SyncItem>[];
+  var bytes = 0;
+  for (final item in items) {
+    final size = utf8.encode(jsonEncode(item.toJson())).length + 1;
+    if (current.isNotEmpty &&
+        (current.length >= maxItems || bytes + size > maxBytes)) {
+      chunks.add(current);
+      current = <SyncItem>[];
+      bytes = 0;
+    }
+    current.add(item);
+    bytes += size;
+  }
+  if (current.isNotEmpty) chunks.add(current);
+  return chunks;
+}
+
+/// 本地 sync 書記（syncMeta.json）：per-item updatedAt、待推
+/// tombstone、dirty 集合。唔改現有資料檔形狀，全部放呢度。
+class SyncMeta {
+  SyncMeta({
+    this.lastIssuedMs = 0,
+    this.migratedAt,
+    Map<String, Map<String, int>>? items,
+    List<SyncItem>? tombstones,
+    Map<String, Set<String>>? dirty,
+    Map<String, String>? modulePayloads,
+  }) : items = items ?? {},
+       tombstones = tombstones ?? [],
+       dirty = dirty ?? {},
+       modulePayloads = modulePayloads ?? {};
+
+  int lastIssuedMs;
+  int? migratedAt;
+  final Map<String, Map<String, int>> items;
+  final List<SyncItem> tombstones;
+  final Map<String, Set<String>> dirty;
+
+  /// modules collection 上次見到的 payload（JSON 字串，key 為
+  /// module id）：diff 已安裝清單時用嚟判斷邊個模組真係變咗，
+  /// 避免每次啟動全量 bump 令已卸載模組復活。
+  final Map<String, String> modulePayloads;
+
+  /// 嚴格遞增的時間戳發生器：同毫秒內多次改動唔會撞車俾
+  /// server 靜默丟棄。
+  int nextUpdatedAt(int nowMs) {
+    final value = nowMs > lastIssuedMs ? nowMs : lastIssuedMs + 1;
+    lastIssuedMs = value;
+    return value;
+  }
+
+  int localUpdatedAt(String collection, String id) =>
+      items[collection]?[id] ?? 0;
+
+  bool isDirty(String collection, String id) =>
+      dirty[collection]?.contains(id) ?? false;
+
+  bool get hasDirty => dirty.values.any((ids) => ids.isNotEmpty);
+
+  int get dirtyCount =>
+      dirty.values.fold(0, (sum, ids) => sum + ids.length);
+
+  /// 記錄一次使用者意圖改動。 [updatedAt] 唔傳就用嚴格遞增
+  /// 發生器出新時間；history 用 WatchEntry 自身時間傳入。
+  void touch(String collection, String id, {int? updatedAt, int? nowMs}) {
+    final ts = updatedAt ?? nextUpdatedAt(nowMs ?? 0);
+    if (ts > lastIssuedMs) lastIssuedMs = ts;
+    (items[collection] ??= {})[id] = ts;
+    tombstones.removeWhere(
+      (item) => item.collection == collection && item.id == id,
+    );
+    (dirty[collection] ??= {}).add(id);
+  }
+
+  /// 記錄刪除：出 tombstone 並標 dirty，push 成功後由
+  /// [clearPushed] 清走 dirty（tombstone 記錄保留一段時間）。
+  void tombstone(String collection, String id, {int? nowMs}) {
+    final ts = nextUpdatedAt(nowMs ?? 0);
+    (items[collection] ??= {})[id] = ts;
+    tombstones.removeWhere(
+      (item) => item.collection == collection && item.id == id,
+    );
+    tombstones.add(
+      SyncItem(collection: collection, id: id, updatedAt: ts, deleted: true),
+    );
+    (dirty[collection] ??= {}).add(id);
+  }
+
+  /// 套用遠端 item 後更新書記：用遠端 updatedAt，唔標 dirty
+  /// （echo 抑制）。遠端 tombstone 同步記入。
+  void applyRemote(SyncItem item) {
+    if (item.updatedAt > lastIssuedMs) lastIssuedMs = item.updatedAt;
+    (items[item.collection] ??= {})[item.id] = item.updatedAt;
+    dirty[item.collection]?.remove(item.id);
+    tombstones.removeWhere(
+      (entry) => entry.collection == item.collection && entry.id == item.id,
+    );
+    if (item.deleted) tombstones.add(item);
+  }
+
+  /// 移除書記（例如 history 300 截斷：唔出 tombstone，
+  /// 只清走本地記錄）。
+  void forget(String collection, String id) {
+    items[collection]?.remove(id);
+    dirty[collection]?.remove(id);
+    tombstones.removeWhere(
+      (item) => item.collection == collection && item.id == id,
+    );
+  }
+
+  /// Push 成功後清 dirty：只清 updatedAt 同推送時一致的項
+  /// （推送期間又有新改動的保留 dirty，下輪再推）。
+  void clearPushed(List<SyncItem> pushed) {
+    for (final item in pushed) {
+      if (localUpdatedAt(item.collection, item.id) == item.updatedAt) {
+        dirty[item.collection]?.remove(item.id);
+      }
+    }
+    // 已推 tombstone 保留最多 500 條，避免無限增長；server 側
+    // 本身保留 tombstone，清走舊的唔影響正確性。
+    if (tombstones.length > 500) {
+      tombstones.removeRange(0, tombstones.length - 500);
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+    'version': 1,
+    'lastIssuedMs': lastIssuedMs,
+    'migratedAt': migratedAt,
+    'items': {
+      for (final entry in items.entries) entry.key: entry.value,
+    },
+    'tombstones': [for (final item in tombstones) item.toJson()],
+    'dirty': {
+      for (final entry in dirty.entries) entry.key: entry.value.toList(),
+    },
+    'modulePayloads': modulePayloads,
+  };
+
+  factory SyncMeta.fromJson(Map<String, dynamic> json) {
+    final items = <String, Map<String, int>>{};
+    final rawItems = json['items'];
+    if (rawItems is Map) {
+      for (final entry in rawItems.entries) {
+        if (entry.key is! String || entry.value is! Map) continue;
+        items[entry.key as String] = {
+          for (final row in (entry.value as Map).entries)
+            if (row.key is String && row.value is num)
+              row.key as String: (row.value as num).toInt(),
+        };
+      }
+    }
+    final dirty = <String, Set<String>>{};
+    final rawDirty = json['dirty'];
+    if (rawDirty is Map) {
+      for (final entry in rawDirty.entries) {
+        if (entry.key is! String || entry.value is! List) continue;
+        dirty[entry.key as String] = {
+          for (final value in entry.value as List)
+            if (value is String) value,
+        };
+      }
+    }
+    final payloads = <String, String>{};
+    final rawPayloads = json['modulePayloads'];
+    if (rawPayloads is Map) {
+      for (final entry in rawPayloads.entries) {
+        if (entry.key is String && entry.value is String) {
+          payloads[entry.key as String] = entry.value as String;
+        }
+      }
+    }
+    return SyncMeta(
+      lastIssuedMs: (json['lastIssuedMs'] as num?)?.toInt() ?? 0,
+      migratedAt: (json['migratedAt'] as num?)?.toInt(),
+      items: items,
+      tombstones: [
+        for (final row in json['tombstones'] as List? ?? const [])
+          if (row is Map)
+            SyncItem.fromJson(Map<String, dynamic>.from(row)),
+      ],
+      dirty: dirty,
+      modulePayloads: payloads,
+    );
+  }
+}
+
+/// 同步連線狀態（syncState.json）：配對憑證同同步進度。
+/// 唔入備份；備份還原後會重置（見 LocalStore）。
+class SyncState {
+  SyncState({
+    this.token = '',
+    this.serverUrl = defaultSyncServerUrl,
+    this.lastPullTs = 0,
+    this.lastSyncAt = 0,
+    this.deviceId = '',
+    this.autoSync = true,
+    this.lastError = '',
+  });
+
+  String token;
+  String serverUrl;
+  int lastPullTs;
+  int lastSyncAt;
+  String deviceId;
+  bool autoSync;
+  String lastError;
+
+  bool get paired => token.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+    'version': 1,
+    'token': token,
+    'serverUrl': serverUrl,
+    'lastPullTs': lastPullTs,
+    'lastSyncAt': lastSyncAt,
+    'deviceId': deviceId,
+    'autoSync': autoSync,
+    'lastError': lastError,
+  };
+
+  factory SyncState.fromJson(Map<String, dynamic> json) => SyncState(
+    token: json['token'] as String? ?? '',
+    serverUrl: (json['serverUrl'] as String? ?? '').isEmpty
+        ? defaultSyncServerUrl
+        : json['serverUrl'] as String,
+    lastPullTs: (json['lastPullTs'] as num?)?.toInt() ?? 0,
+    lastSyncAt: (json['lastSyncAt'] as num?)?.toInt() ?? 0,
+    deviceId: json['deviceId'] as String? ?? '',
+    autoSync: json['autoSync'] != false,
+    lastError: json['lastError'] as String? ?? '',
+  );
+}
+
+/// settings collection 的 item id 規則。
+String syncGlobalSettingId(String key) => 'global:$key';
+String syncUserSettingId(String key) => 'user:$key';
+String syncModuleSettingId(String source, String settingId) =>
+    'global:moduleSettings:$source:$settingId';
+String syncFavoriteTagId(String source, String tag) =>
+    'user:favoriteTag:$source:$tag';
+
+/// 解析 settings item id。回傳 scope：
+/// global / user / moduleSetting / favoriteTag，解析唔到回 null。
+({String scope, String key, String source, String sub})? parseSyncSettingId(
+  String id,
+) {
+  if (id.startsWith('global:moduleSettings:')) {
+    final rest = id.substring('global:moduleSettings:'.length);
+    final at = rest.indexOf(':');
+    if (at <= 0 || at == rest.length - 1) return null;
+    return (
+      scope: 'moduleSetting',
+      key: 'moduleSettings',
+      source: rest.substring(0, at),
+      sub: rest.substring(at + 1),
+    );
+  }
+  if (id.startsWith('user:favoriteTag:')) {
+    final rest = id.substring('user:favoriteTag:'.length);
+    final at = rest.indexOf(':');
+    if (at <= 0 || at == rest.length - 1) return null;
+    return (
+      scope: 'favoriteTag',
+      key: 'favoriteTags',
+      source: rest.substring(0, at),
+      sub: rest.substring(at + 1),
+    );
+  }
+  if (id.startsWith('global:')) {
+    final key = id.substring('global:'.length);
+    if (key.isEmpty) return null;
+    return (scope: 'global', key: key, source: '', sub: '');
+  }
+  if (id.startsWith('user:')) {
+    final key = id.substring('user:'.length);
+    if (key.isEmpty) return null;
+    return (scope: 'user', key: key, source: '', sub: '');
+  }
+  return null;
+}
+
+/// favorites（站方收藏）collection 的 item id：源 + drama id，
+/// 以 \u0000 分隔（drama id 本身已含源前綴，加源前綴防撞名）。
+String syncFavoriteId(String source, String dramaId) => '$source\u0000$dramaId';
+
+({String source, String dramaId})? parseSyncFavoriteId(String id) {
+  final at = id.indexOf('\u0000');
+  if (at <= 0 || at == id.length - 1) return null;
+  return (source: id.substring(0, at), dramaId: id.substring(at + 1));
+}

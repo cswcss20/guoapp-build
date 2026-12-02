@@ -566,6 +566,24 @@ class MainActivity : FlutterActivity() {
                                 }.start()
                             }
                         }
+                        "exportFile" -> {
+                            val source = call.argument<String>("source")
+                            val folder = call.argument<String>("folder")
+                            val name = call.argument<String>("name")
+                            if (source.isNullOrEmpty() || folder.isNullOrEmpty() || name.isNullOrEmpty()) {
+                                result.error("invalid_export", "导出参数无效", null)
+                            } else {
+                                Thread {
+                                    val outcome = runCatching { exportFile(File(source), folder, name) }
+                                    runOnUiThread {
+                                        outcome.fold(
+                                            { result.success(null) },
+                                            { result.error("export_failed", "导出失败：${it.message}", null) }
+                                        )
+                                    }
+                                }.start()
+                            }
+                        }
                         else -> result.notImplemented()
                     }
                 }
@@ -600,6 +618,44 @@ class MainActivity : FlutterActivity() {
             result.success(true)
         } catch (e: Exception) {
             result.error("install_failed", "无法启动安装：${e.message}", null)
+        }
+    }
+
+    private fun exportFile(source: File, folder: String, name: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
+            val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val directory = File(downloads, folder)
+            if (!directory.isDirectory && !directory.mkdirs()) throw IOException("无法创建 Downloads/$folder")
+            source.copyTo(File(directory, name), overwrite = true)
+            return
+        }
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$folder/"
+        val existing = contentResolver.query(
+            collection,
+            arrayOf(MediaStore.Downloads._ID),
+            "${MediaStore.Downloads.RELATIVE_PATH}=? AND ${MediaStore.Downloads.DISPLAY_NAME}=?",
+            arrayOf(relativePath, name),
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) ContentUris.withAppendedId(collection, cursor.getLong(0)) else null
+        }
+        val uri = existing ?: contentResolver.insert(collection, ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/x-cbz")
+            put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }) ?: throw IOException("无法在 Downloads 中创建文件")
+        try {
+            val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("无法写入 Downloads")
+            output.use { stream -> source.inputStream().use { it.copyTo(stream) } }
+            contentResolver.update(uri, ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }, null, null)
+        } catch (e: Exception) {
+            if (existing == null) runCatching { contentResolver.delete(uri, null, null) }
+            throw e
         }
     }
 

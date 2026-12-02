@@ -3,10 +3,8 @@ import 'package:flutter/material.dart';
 import '../../local_store.dart';
 import '../app_scope.dart';
 import '../settings/backup_actions.dart';
-import '../settings/settings_rows.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
-import 'users_view.dart';
 
 class UnlockPage extends StatefulWidget {
   const UnlockPage({super.key, required this.store});
@@ -71,31 +69,9 @@ class _UnlockPageState extends State<UnlockPage> {
                     id: 'heading',
                     played: _entered,
                     index: 1,
-                    child: _Heading(
-                      title: error == null ? '选择用户' : '本地记录已锁定',
-                      message: error,
-                    ),
+                    child: _Heading(title: '本地记录已锁定', message: error),
                   ),
-                  if (error == null)
-                    EnterOnce(
-                      id: 'profiles',
-                      played: _entered,
-                      index: 2,
-                      child: SettingsCard(
-                        children: [
-                          for (final (index, profile) in store.profiles.indexed)
-                            ProfileTile(
-                              key: ValueKey('profile-${profile.id}'),
-                              profile: profile,
-                              subtitle: profile.admin ? '管理员' : '普通用户',
-                              autofocus: index == 0,
-                              onTap: () =>
-                                  switchToProfile(context, store, profile),
-                            ),
-                        ],
-                      ),
-                    )
-                  else ...[
+                  ...[
                     FocusRing(
                       radius: 24,
                       child: FilledButton(

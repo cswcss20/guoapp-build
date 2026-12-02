@@ -76,7 +76,7 @@ Future<void> offerRestoredModules(
   LocalStore store,
 ) async {
   final wanted = store.takeRestoredModules();
-  if (wanted.isEmpty || !store.profile.admin || store.locked) return;
+  if (wanted.isEmpty || store.locked) return;
   final epoch = store.profileEpoch;
   final repository = AppScope.of(context).repository;
   final messenger = ScaffoldMessenger.of(context);
@@ -111,7 +111,6 @@ Future<void> offerRestoredModules(
   }
   if (entries.isEmpty ||
       !context.mounted ||
-      !store.profile.admin ||
       store.locked ||
       store.profileEpoch != epoch) {
     return;
@@ -129,19 +128,19 @@ Future<void> offerRestoredModules(
   );
   if (accepted != true ||
       !context.mounted ||
-      !store.profile.admin ||
       store.locked ||
       store.profileEpoch != epoch) {
     return;
   }
-  messenger.showSnackBar(SnackBar(content: Text(zh('正在安装 ${entries.length} 个模块'))));
+  messenger.showSnackBar(
+    SnackBar(content: Text(zh('正在安装 ${entries.length} 个模块'))),
+  );
   final result = await installIndexedModules(
     repository,
     store,
     entries,
     enable: false,
-    canContinue: () =>
-        store.profile.admin && !store.locked && store.profileEpoch == epoch,
+    canContinue: () => !store.locked && store.profileEpoch == epoch,
   );
   if (context.mounted && store.profileEpoch == epoch) {
     messenger.showSnackBar(SnackBar(content: Text(result.message)));
@@ -177,9 +176,7 @@ class BatchInstallDialog extends StatelessWidget {
               Row(
                 spacing: 8,
                 children: [
-                  Expanded(
-                    child: Text(zh('${entry.name} · ${entry.version}')),
-                  ),
+                  Expanded(child: Text(zh('${entry.name} · ${entry.version}'))),
                   if (entry.adult)
                     Text(zh('限制级'), style: TextStyle(color: colors.error)),
                 ],

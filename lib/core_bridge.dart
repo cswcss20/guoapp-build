@@ -175,6 +175,7 @@ abstract class AppRepository {
     String source, {
     String category = '',
   }) async => const [];
+
   /// 跨源聚合搜索：启动一轮搜索并立刻返回首个快照，
   /// 之后用 [searchPoll] 增量取结果，无需等所有站源搜完。
   Future<SearchProgress> searchStart(List<String> sources, String query) =>
@@ -215,6 +216,10 @@ abstract class AppRepository {
     List<Episode> episodes, {
     int quality = 0,
   }) async => throw AppFailure('当前环境不支持下载');
+
+  /// 將已下載漫畫一話打包成 CBZ，回傳檔案路徑。
+  Future<String> exportComicCBZ(String jobId) async =>
+      throw AppFailure('当前环境不支持导出');
   Future<void> controlDownloads(String command, {String id = ''}) async {}
   Future<DownloadConversion> beginConversion(String id) async =>
       throw AppFailure('当前环境不支持处理下载');
@@ -251,12 +256,14 @@ abstract class AppRepository {
   Future<AppUpdate?> checkUpdate(String version) async => null;
   Future<bool> sourceDevices(String source, {bool register = false}) async =>
       true;
+
   /// 调用站源模块的 account(command, payload)，用于浏览器验证后回写 Cookie/UA。
   Future<Map<String, dynamic>> sourceAccount(
     String source,
     String command,
     Map<String, dynamic> payload,
   ) async => throw AppFailure('当前版本不支持站源账号验证');
+
   /// 拉取站源模組站方個人收藏列表的一頁（library 能力），供追劇
   /// 同步引擎逐頁拉齊後與本地收藏做 diff 合併。
   Future<CatalogPage> libraryItems(
@@ -264,6 +271,7 @@ abstract class AppRepository {
     String kind = 'favorites',
     int page = 1,
   }) async => throw AppFailure('当前版本不支持收藏同步');
+
   /// 將本地收藏的新增/移除推送回站方（library 能力）。模組未實作
   /// 寫入時拋 code 為 library_write_unsupported 的 AppFailure，
   /// 同步引擎保留本地狀態下次再試。
@@ -273,6 +281,7 @@ abstract class AppRepository {
     String kind = 'favorites',
     required bool add,
   }) async => throw AppFailure('当前版本不支持收藏同步');
+
   /// 執行模組申報的詳情頁自訂動作（detailActions）：回
   /// {ok, message}，前端彈 snackbar。
   Future<Map<String, dynamic>> detailAction(
@@ -280,12 +289,15 @@ abstract class AppRepository {
     String actionId,
     Drama drama,
   ) async => throw AppFailure('当前版本不支持此动作');
+
   /// 拉取漫畫一章的頁圖清單（comic 能力），按閱讀次序。
   Future<List<ComicPage>> comicPages(Drama drama, Episode episode) async =>
       throw AppFailure('当前版本不支持漫画阅读');
+
   /// 攞一頁漫畫圖（核心負責下載、還原同快取），回本地檔案路徑。
   Future<String> comicPageImage(Drama drama, ComicPage page) async =>
       throw AppFailure('当前版本不支持漫画阅读');
+
   /// 將前端 LocalStore 的模組設定值成份同步入核心，供模組經
   /// host.settings() 讀取。
   Future<void> syncModuleSettings(
@@ -339,6 +351,7 @@ abstract class AppRepository {
     }
     return plan;
   }
+
   Future<void> cancelPlayback();
   Future<void> release(String session);
 
@@ -374,8 +387,8 @@ class NativeRepository extends AppRepository {
   final _activeReads = <String, int>{};
 
   void _adminPermission() {
-    if (access != null && (access!.locked || !access!.profile.admin)) {
-      throw AppFailure('仅管理员可修改本机资源设置');
+    if (access != null && access!.locked) {
+      throw AppFailure('记录已锁定');
     }
   }
 
@@ -574,13 +587,16 @@ class NativeRepository extends AppRepository {
   }) async {
     _authorize(source);
     return CatalogPage.fromJson(
-      await _read('recommendations-$source-$genre${lane.isEmpty ? '' : '-$lane'}', {
-        'action': 'recommendations',
-        'source': source,
-        'category': genre,
-        'command': more ? 'more' : '',
-        'force': force,
-      }),
+      await _read(
+        'recommendations-$source-$genre${lane.isEmpty ? '' : '-$lane'}',
+        {
+          'action': 'recommendations',
+          'source': source,
+          'category': genre,
+          'command': more ? 'more' : '',
+          'force': force,
+        },
+      ),
     );
   }
 
@@ -647,13 +663,13 @@ class NativeRepository extends AppRepository {
     if (access!.locked ||
         !access!.allowsSource(source) ||
         download && !access!.canDownload) {
-      throw AppFailure('当前用户没有此操作权限');
+      throw AppFailure('没有此操作权限');
     }
   }
 
   void _downloadPermission() {
     if (access != null && (access!.locked || !access!.canDownload)) {
-      throw AppFailure('当前用户仅支持在线观看');
+      throw AppFailure('记录已锁定，仅支持在线观看');
     }
   }
 
@@ -685,9 +701,6 @@ class NativeRepository extends AppRepository {
   @override
   Future<({String path, String reason})> moveDownloads(String directory) async {
     _downloadPermission();
-    if (access != null && !access!.profile.admin) {
-      throw AppFailure('仅管理员可更改下载目录');
-    }
     await BackgroundDownloads.ensureStarted();
     await workLease('storage', 'start');
     try {
@@ -726,9 +739,6 @@ class NativeRepository extends AppRepository {
 
   @override
   Future<List<String>> deleteAllData() async {
-    if (access != null && !access!.profile.admin) {
-      throw AppFailure('仅管理员可删除全部数据');
-    }
     await workLease('storage', 'start');
     try {
       final result = await _call({'action': 'deleteAllData'});
@@ -876,8 +886,8 @@ class NativeRepository extends AppRepository {
       WebViewBridge.verifySource(this, source);
 
   void _accountPermission() {
-    if (access != null && (access!.locked || !access!.profile.admin)) {
-      throw AppFailure('仅管理员可登录或退出站源账号');
+    if (access != null && access!.locked) {
+      throw AppFailure('记录已锁定');
     }
   }
 
@@ -958,7 +968,7 @@ class NativeRepository extends AppRepository {
                 'disconnect',
               }.contains(input['command']);
       final epoch = access?.profileEpoch;
-      if (!unrestricted && access?.locked == true) throw AppFailure('请先解锁当前用户');
+      if (!unrestricted && access?.locked == true) throw AppFailure('记录已锁定');
       if ({
         'catalog',
         'cached',
@@ -1032,7 +1042,7 @@ class NativeRepository extends AppRepository {
         if (action == 'workLease' && input['command'] == 'start') {
           await workLease(input['jobId'] as String, 'end');
         }
-        throw AppFailure('用户已切换，请重新操作');
+        throw AppFailure('数据已变更，请重新操作');
       }
       return data is Map ? Map<String, dynamic>.from(data) : {};
     } on AppFailure {
@@ -1271,19 +1281,21 @@ class NativeRepository extends AppRepository {
         }),
       );
   @override
-  Future<SearchProgress> searchStart(List<String> sources, String query) async =>
-      SearchProgress.fromJson(
-        // Plain _call, not _read: the core session runs on its own
-        // background context and polls are cheap snapshots, so there is
-        // no read scope to cancel — cancellation is the explicit
-        // searchCancel below plus the page's generation guard.
-        await _call({
-          'action': 'searchStart',
-          'sources': sources,
-          'query': query,
-          'page': 1,
-        }),
-      );
+  Future<SearchProgress> searchStart(
+    List<String> sources,
+    String query,
+  ) async => SearchProgress.fromJson(
+    // Plain _call, not _read: the core session runs on its own
+    // background context and polls are cheap snapshots, so there is
+    // no read scope to cancel — cancellation is the explicit
+    // searchCancel below plus the page's generation guard.
+    await _call({
+      'action': 'searchStart',
+      'sources': sources,
+      'query': query,
+      'page': 1,
+    }),
+  );
   @override
   Future<SearchProgress> searchPoll(String id) async => SearchProgress.fromJson(
     await _call({'action': 'searchPoll', 'search': id}),
@@ -1296,6 +1308,7 @@ class NativeRepository extends AppRepository {
       // 会话已结束或核心正在重启：取消失败不算错误。
     }
   }
+
   @override
   bool coverCached(Drama drama) =>
       _coverPaths.containsKey('${drama.id}\u0000${drama.cover}');
@@ -1328,7 +1341,7 @@ class NativeRepository extends AppRepository {
       force: force,
     );
     _authorize(drama.source);
-    if (epoch != access?.profileEpoch) throw AppFailure('用户已切换，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure('数据已变更，请重新操作');
     return _rememberCover(key, converted);
   }
 
@@ -1360,6 +1373,13 @@ class NativeRepository extends AppRepository {
 
   @override
   Future<String> comicPageImage(Drama drama, ComicPage page) async {
+    // 已下載章節的頁圖 URL 是本地絕對路徑，直接用，唔經橋接。
+    if ((page.url.startsWith('/') ||
+            RegExp(r'^[A-Za-z]:[\\/]').hasMatch(page.url)) &&
+        await File(page.url).exists()) {
+      _authorize(drama.source);
+      return page.url;
+    }
     final key = '${page.url}\u0000${page.bands}\u0000${page.referer}';
     final known = _comicPaths[key];
     if (known != null) {
@@ -1468,9 +1488,10 @@ class NativeRepository extends AppRepository {
     _authorize(detail.drama.source, download: true);
     final epoch = access?.profileEpoch;
     await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('用户已切换，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure('数据已变更，请重新操作');
     final result = await _call({
       'action': 'enqueueDownloads',
+      'kind': SourceSite.byId(detail.drama.source).comic ? 'comic' : '',
       'drama': detail.drama.toJson(),
       'quality': quality,
       'entries': episodes
@@ -1478,6 +1499,14 @@ class NativeRepository extends AppRepository {
           .toList(),
     });
     return intValue(result['added']);
+  }
+
+  @override
+  Future<String> exportComicCBZ(String jobId) async {
+    final result = await _call({'action': 'exportComicCBZ', 'jobId': jobId});
+    final file = result['path'] as String? ?? '';
+    if (file.isEmpty) throw AppFailure('导出失败，请重试');
+    return file;
   }
 
   @override
@@ -1489,10 +1518,11 @@ class NativeRepository extends AppRepository {
     _authorize(detail.drama.source, download: true);
     final epoch = access?.profileEpoch;
     await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('用户已切换，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure('数据已变更，请重新操作');
     final result = await _call({
       'action': 'enqueueDownloads',
       'force': true,
+      'kind': SourceSite.byId(detail.drama.source).comic ? 'comic' : '',
       'drama': detail.drama.toJson(),
       'quality': quality,
       'entries': episodes
@@ -1512,10 +1542,10 @@ class NativeRepository extends AppRepository {
     if (ids.isEmpty || ids.length > 500) throw AppFailure('每批请选择 1 至 500 个任务');
     final visible = (await downloads()).map((job) => job.id).toSet();
     if (ids.any((id) => !visible.contains(id))) {
-      throw AppFailure('部分任务已删除或当前用户无权操作，请刷新');
+      throw AppFailure('部分任务已删除，请刷新');
     }
     if (command == 'resume') await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('用户已切换，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure('数据已变更，请重新操作');
     return DownloadBatchResult.fromJson(
       await _call({
         'action': 'controlDownloadBatch',
@@ -1530,24 +1560,6 @@ class NativeRepository extends AppRepository {
     _downloadPermission();
     if (command == 'resume' || command == 'resumeAll') {
       await BackgroundDownloads.ensureStarted();
-    }
-    if (access != null && !access!.profile.admin) {
-      final visible = await downloads();
-      if (command == 'pauseAll' || command == 'resumeAll') {
-        for (final job in visible.where(
-          (job) => command == 'pauseAll' ? job.active : job.resumable,
-        )) {
-          await _call({
-            'action': 'controlDownloads',
-            'command': command == 'pauseAll' ? 'pause' : 'resume',
-            'jobId': job.id,
-          });
-        }
-        return;
-      }
-      if (!visible.any((job) => job.id == id)) {
-        throw AppFailure('当前用户没有此下载任务权限');
-      }
     }
     await _call({
       'action': 'controlDownloads',

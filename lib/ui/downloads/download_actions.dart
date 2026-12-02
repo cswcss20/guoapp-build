@@ -30,8 +30,11 @@ Future<bool> downloadEpisodes(
       detail,
       episodes,
     );
+    final unit = SourceSite.byId(detail.drama.source).comic ? '话' : '集';
     messenger.showSnackBar(
-      SnackBar(content: Text(added == 0 ? '所选剧集已在下载列表中' : '已加入下载 $added 集')),
+      SnackBar(
+        content: Text(added == 0 ? '所选剧集已在下载列表中' : '已加入下载 $added $unit'),
+      ),
     );
     return true;
   } catch (error) {

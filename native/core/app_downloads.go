@@ -27,6 +27,9 @@ type nativeDownloadJob struct {
 	Drama         LibraryDrama `json:"drama"`
 	Chapter       Chapter      `json:"chapter"`
 	Index         int          `json:"index"`
+	Kind          string       `json:"kind,omitempty"`
+	PagesDone     int          `json:"pagesDone,omitempty"`
+	PagesTotal    int          `json:"pagesTotal,omitempty"`
 	Quality       int          `json:"quality"`
 	ActualQuality int          `json:"actualQuality"`
 	State         string       `json:"state"`
@@ -42,9 +45,10 @@ type nativeDownloadJob struct {
 
 type nativeDownloadRecord struct {
 	nativeDownloadJob
-	File   string `json:"file,omitempty"`
-	Key    string `json:"key,omitempty"`
-	Output string `json:"output,omitempty"`
+	File       string      `json:"file,omitempty"`
+	Key        string      `json:"key,omitempty"`
+	Output     string      `json:"output,omitempty"`
+	ComicPages []ComicPage `json:"comicPages,omitempty"`
 }
 
 type nativeDownloadResult struct {
@@ -123,7 +127,11 @@ func (manager *nativeDownloads) load() error {
 		if record.Folder != "" && record.Folder != record.Drama.Source+"/"+record.ID {
 			return errors.New("下载目录记录无效，原文件已保留")
 		}
-		if record.File != "" && record.File != "media.mp4" && record.File != "index.m3u8" {
+		if record.Kind == nativeComicKind {
+			if record.File != "" || record.Output != "" || record.PagesTotal < 0 || record.PagesDone < 0 || record.PagesDone > record.PagesTotal {
+				return errors.New("下载记录文件信息无效，原索引和文件已保留")
+			}
+		} else if record.File != "" && record.File != "media.mp4" && record.File != "index.m3u8" {
 			return errors.New("下载记录文件信息无效，原索引和文件已保留")
 		}
 		if record.Output != "" && !nativeDownloadOutputValid(record.nativeDownloadJob, record.Output) {
@@ -244,6 +252,9 @@ func (manager *nativeDownloads) snapshotSince(since string) (map[string]any, err
 }
 
 func (manager *nativeDownloads) enqueueContext(ctx context.Context, input nativeInput) (int, error) {
+	if input.Kind == nativeComicKind {
+		return manager.enqueueComic(ctx, input)
+	}
 	if !nativeDramaAvailable(input.Drama) {
 		return 0, errNativeBuildSource
 	}
@@ -468,6 +479,10 @@ func (manager *nativeDownloads) progress(id string, downloaded, total int64, pro
 
 func (manager *nativeDownloads) run(ctx context.Context, job nativeDownloadJob) {
 	defer manager.workers.Done()
+	if job.Kind == nativeComicKind {
+		manager.runComic(ctx, job)
+		return
+	}
 	result, err := manager.transfer(ctx, job)
 	interrupted := ctx.Err() != nil
 	manager.mu.Lock()
@@ -535,7 +550,7 @@ func (manager *nativeDownloads) localPlan(drama string, index int) (nativePlan, 
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	record := manager.jobs[nativeDownloadID(drama, index)]
-	if record == nil {
+	if record == nil || record.Kind == nativeComicKind {
 		return nativePlan{}, false, nil
 	}
 	if !nativeDownloadAvailable(record.nativeDownloadJob) {

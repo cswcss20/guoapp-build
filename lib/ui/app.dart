@@ -12,6 +12,7 @@ import '../core_bridge.dart';
 import '../web_verify.dart';
 import '../webview_bridge.dart';
 import '../local_store.dart';
+import '../sync_engine.dart';
 import '../theme_color.dart';
 import '../zh_script.dart';
 import 'app_scope.dart';
@@ -30,6 +31,7 @@ class DuanjuApp extends StatefulWidget {
     super.key,
     required this.repository,
     this.store,
+    this.syncEngine,
     this.bootstrapError,
     this.onRetry,
     this.television = false,
@@ -37,6 +39,7 @@ class DuanjuApp extends StatefulWidget {
   });
   final AppRepository repository;
   final LocalStore? store;
+  final SyncEngine? syncEngine;
   final String? bootstrapError;
   final VoidCallback? onRetry;
   final bool television;
@@ -343,6 +346,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
               ): ActivateIntent(),
             },
             child: AppScope(
+              syncEngine: widget.syncEngine,
               repository: widget.repository,
               formFactor: formFactor,
               systemColorAvailable: _systemColor != null,

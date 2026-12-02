@@ -219,6 +219,26 @@ class AppDevice {
     }
   }
 
+  /// 將檔案匯出到使用者可見位置（Android：Downloads 目錄下對應劇名資料夾）。
+  /// 其他平台檔案已在下載目錄 exports 之下，視為完成。
+  static Future<void> exportFile(
+    String source,
+    String folder,
+    String name,
+  ) async {
+    try {
+      await channel.invokeMethod<void>('exportFile', {
+        'source': source,
+        'folder': folder,
+        'name': name,
+      });
+    } on MissingPluginException {
+      // Windows/iOS：CBZ 已寫入下載目錄 exports，使用者可直接取用。
+    } on PlatformException catch (error) {
+      throw AppFailure(error.message ?? '导出失败');
+    }
+  }
+
   static Future<void> deleteDocument(String uri) async {
     try {
       await channel.invokeMethod<bool>('deleteDocument', {'uri': uri});

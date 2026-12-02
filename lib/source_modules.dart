@@ -118,6 +118,7 @@ class ModuleIndexEntry {
     this.description = '',
     this.repo = '',
     this.adult = false,
+    this.comic = false,
     this.bundled = false,
   });
   factory ModuleIndexEntry.fromJson(Map<String, dynamic> json) =>
@@ -128,6 +129,7 @@ class ModuleIndexEntry {
         description: json['description'] as String? ?? '',
         repo: json['repo'] as String? ?? '',
         adult: json['adult'] == true,
+        comic: json['comic'] == true,
         bundled: json['bundled'] == true,
       );
   final String id;
@@ -136,6 +138,10 @@ class ModuleIndexEntry {
   final String description;
   final String repo;
   final bool adult;
+
+  /// 漫畫源申報（索引 comic 欄位）：模組頁分組用，漫畫組優先於
+  /// 限制級組。舊索引冇此欄位時為 false。
+  final bool comic;
   final bool bundled;
 }
 

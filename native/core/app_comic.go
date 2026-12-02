@@ -123,6 +123,10 @@ func newNativeComicCache(directory string, downloader *Downloader) *nativeComicC
 }
 
 func (engine *nativeEngine) nativeComicPages(ctx context.Context, input nativeInput) (any, error) {
+	// 已下載章節優先用本地頁圖（離線可讀，唔使行模組 JS）。
+	if pages, ok := engine.downloads.comicLocalPages(input.Drama.ID, input.Index); ok {
+		return map[string]any{"pages": pages, "local": true}, nil
+	}
 	source, _, valid := SplitProviderDramaID(input.Drama.ID)
 	if !valid {
 		return nil, errors.New("剧集信息无效，请刷新剧库")
@@ -147,6 +151,14 @@ func (engine *nativeEngine) nativeComicPages(ctx context.Context, input nativeIn
 }
 
 func (engine *nativeEngine) nativeComicPage(ctx context.Context, input nativeInput) (any, error) {
+	// 本地已下載頁圖：URL 為下載目錄內的絕對路徑，直接回傳。
+	if engine.downloads.comicLocalFile(input.URL) {
+		width, height, err := nativeComicDimensions(input.URL)
+		if err != nil {
+			return nil, errors.New("本地页面文件损坏，请重新下载")
+		}
+		return map[string]any{"path": input.URL, "width": width, "height": height}, nil
+	}
 	path, width, height, err := engine.comics.load(ctx, input)
 	if err != nil {
 		return nil, err

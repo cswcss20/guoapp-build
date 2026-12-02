@@ -15,6 +15,7 @@ import '../../download_overview.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
+import '../comic/comic_reader_page.dart';
 import '../detail/detail_page.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
@@ -119,7 +120,51 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     });
   }
 
+  bool _comic(DownloadedDrama item) => item.episodes.any((job) => job.comic);
+
+  String _unit(DownloadedDrama item) => _comic(item) ? '话' : '集';
+
+  Future<void> _exportComic(DownloadedDrama item, Set<String> ids) async {
+    final repository = AppScope.of(context).repository;
+    final messenger = ScaffoldMessenger.of(context);
+    final jobs = [
+      for (final job in item.episodes)
+        if (ids.contains(job.id)) job,
+    ];
+    setState(() => _busy = true);
+    var done = 0;
+    final failures = <String>[];
+    for (final job in jobs) {
+      try {
+        final file = await repository.exportComicCBZ(job.id);
+        await AppDevice.exportFile(
+          file,
+          safeFileName(item.drama.title),
+          file.split(Platform.pathSeparator).last,
+        );
+        done++;
+      } catch (error) {
+        failures.add('$error');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _selection = null;
+    });
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          failures.isEmpty
+              ? '已导出 $done 话 CBZ 到 Downloads/${safeFileName(item.drama.title)}'
+              : '${failures.length} 话未能导出：${failures.first}',
+        ),
+      ),
+    );
+  }
+
   Future<void> _export(DownloadedDrama item, Set<String> ids) async {
+    if (_comic(item)) return _exportComic(item, ids);
     final repository = AppScope.of(context).repository;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -195,6 +240,21 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
   Future<void> _play(DownloadedDrama item, int index) async {
     if (_playing) return;
     _playing = true;
+    if (_comic(item)) {
+      await Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ComicReaderPage(
+            store: widget.store,
+            drama: item.drama,
+            episodes: [for (final job in item.episodes) job.episode],
+            initialIndex: index,
+            resume: true,
+          ),
+        ),
+      );
+      _playing = false;
+      return;
+    }
     final episode = item.episodes[index].episode;
     final watch = widget.store.watched(item.drama.id);
     final position = watch?.episode == episode.number && !watch!.finished
@@ -301,7 +361,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
               ? null
               : () => _export(item, selection),
           icon: const Icon(Icons.drive_folder_upload_outlined, size: 18),
-          label: const Text('导出'),
+          label: Text(_comic(item) ? '导出 CBZ' : '导出'),
         ),
       );
 
@@ -368,8 +428,9 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 12,
                     children: [
-                      Expanded(child: _mergeButton(item, selection)),
-                      if (Platform.isAndroid)
+                      if (!_comic(item))
+                        Expanded(child: _mergeButton(item, selection)),
+                      if (Platform.isAndroid || _comic(item))
                         Expanded(child: _exportButton(item, selection)),
                       Expanded(child: _deleteButton(item, selection)),
                     ],
@@ -441,8 +502,9 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                               children: [
                                 _fillButton(drama),
                                 _selectAll(item, selection),
-                                _mergeButton(item, selection),
-                                if (Platform.isAndroid)
+                                if (!_comic(item))
+                                  _mergeButton(item, selection),
+                                if (Platform.isAndroid || _comic(item))
                                   _exportButton(item, selection),
                                 _deleteButton(item, selection),
                                 _textButton(
@@ -498,8 +560,8 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
             children: [
               SourceTag(item.drama.source),
               Text(
-                '已下载 ${item.episodes.length} 集 · ${formatBytes(item.bytes)}'
-                '${item.pending > 0 ? ' · 另有 ${item.pending} 集在下载中' : ''}',
+                '已下载 ${item.episodes.length} ${_unit(item)} · ${formatBytes(item.bytes)}'
+                '${item.pending > 0 ? ' · 另有 ${item.pending} ${_unit(item)}在下载中' : ''}',
                 style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
               ),
             ],
@@ -946,14 +1008,16 @@ class _EpisodeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final episode = job.episode;
-    final meta = job.actualQuality > 0
+    final meta = job.comic
+        ? '${job.pagesTotal} 页 · ${formatBytes(job.bytes)}'
+        : job.actualQuality > 0
         ? '${job.actualQuality}P · ${formatBytes(job.bytes)}'
         : formatBytes(job.bytes);
     return Semantics(
       button: true,
       checked: selected,
       label:
-          '第 ${episode.number} 集${episode.vip ? '，VIP' : ''}'
+          '第 ${episode.number} ${job.comic ? '话' : '集'}${episode.vip ? '，VIP' : ''}'
           '${watching ? '，看到这里' : ''}，$meta',
       excludeSemantics: true,
       child: FocusRing(
@@ -987,7 +1051,7 @@ class _EpisodeCard extends StatelessWidget {
                           spacing: 6,
                           children: [
                             Text(
-                              '第 ${episode.number} 集',
+                              '第 ${episode.number} ${job.comic ? '话' : '集'}',
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,

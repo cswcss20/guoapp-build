@@ -21,18 +21,17 @@ Future<Map<String, dynamic>?> showModuleFormLogin(
   barrierDismissible: false,
   builder: (_) => _ModuleFormLoginDialog(source: source),
 );
+
 class ModuleFormLoginButton extends StatefulWidget {
   const ModuleFormLoginButton({
     super.key,
     required this.source,
-    required this.admin,
     this.style,
     this.label,
     this.onSaved,
   });
 
   final String source;
-  final bool admin;
   final ButtonStyle? style;
   final String? label;
   final VoidCallback? onSaved;
@@ -109,7 +108,7 @@ class _ModuleFormLoginButtonState extends State<ModuleFormLoginButton> {
       radius: 20,
       child: FilledButton.tonalIcon(
         style: widget.style,
-        onPressed: widget.admin && _status != null && !_busy ? _toggle : null,
+        onPressed: _status != null && !_busy ? _toggle : null,
         icon: Icon(_loggedIn ? Icons.logout_rounded : Icons.login_rounded),
         label: Text(label),
       ),
@@ -218,10 +217,7 @@ class _ModuleFormLoginDialogState extends State<_ModuleFormLoginDialog> {
           onPressed: _busy ? null : () => Navigator.pop(context),
           child: Text(zh('取消')),
         ),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: Text(zh('登录')),
-        ),
+        FilledButton(onPressed: _busy ? null : _submit, child: Text(zh('登录'))),
       ],
     );
   }

@@ -16,33 +16,31 @@ import '../widgets/form_text_field.dart';
 /// 帳號密碼，再完成滑塊拼圖驗證，經模組 account 的
 /// captcha/login/logout 指令行。泛用於任何申報此登入方式的
 /// 模組，唔綁死個別站源。
-Future<CaptchaAccount?> showCaptchaLogin(
-  BuildContext context,
-  String source,
-) => showDialog<CaptchaAccount>(
-  context: context,
-  barrierDismissible: false,
-  builder: (_) => _CaptchaLoginDialog(
-    repository: AppScope.of(context).repository,
-    source: source,
-  ),
-);
+Future<CaptchaAccount?> showCaptchaLogin(BuildContext context, String source) =>
+    showDialog<CaptchaAccount>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _CaptchaLoginDialog(
+        repository: AppScope.of(context).repository,
+        source: source,
+      ),
+    );
 
 bool captchaAccountAvailable(String source) {
   final site = SourceSite.byId(source);
-  return site.available && site.account && (site.effectiveAuth?.isCaptcha ?? false);
+  return site.available &&
+      site.account &&
+      (site.effectiveAuth?.isCaptcha ?? false);
 }
 
 class CaptchaAccountButton extends StatefulWidget {
   const CaptchaAccountButton({
     super.key,
     required this.source,
-    required this.admin,
     this.style,
     this.label,
   });
   final String source;
-  final bool admin;
   final ButtonStyle? style;
   final String? label;
 
@@ -63,9 +61,9 @@ class _CaptchaAccountButtonState extends State<CaptchaAccountButton> {
   }
 
   Future<void> _load() async {
-    final account = await _repository.captchaAccount(widget.source).catchError(
-      (_) => const CaptchaAccount(),
-    );
+    final account = await _repository
+        .captchaAccount(widget.source)
+        .catchError((_) => const CaptchaAccount());
     if (mounted) setState(() => _account = account);
   }
 
@@ -103,7 +101,7 @@ class _CaptchaAccountButtonState extends State<CaptchaAccountButton> {
       radius: 20,
       child: FilledButton.tonalIcon(
         style: widget.style,
-        onPressed: widget.admin && _account != null && !_busy ? _toggle : null,
+        onPressed: _account != null && !_busy ? _toggle : null,
         icon: Icon(loggedIn ? Icons.logout_rounded : Icons.login_rounded),
         label: Text(zh(loggedIn ? '退出登录' : (widget.label ?? '登录'))),
       ),

@@ -6,10 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'live_models.dart';
 
 class LiveStore extends ChangeNotifier {
-  LiveStore(this.preferences, this.profileId);
+  LiveStore(this.preferences);
 
   final SharedPreferences preferences;
-  final String profileId;
   final List<LiveChannel> _favourites = [];
   final List<LiveChannel> _recent = [];
   bool _ready = false;
@@ -19,8 +18,7 @@ class LiveStore extends ChangeNotifier {
   List<LiveChannel> get recent => List.unmodifiable(_recent);
   bool isFavourite(String key) => _favourites.any((entry) => entry.key == key);
 
-  String _scope(String key) =>
-      profileId == 'default' ? key : 'profile.$profileId.$key';
+  String _scope(String key) => key;
 
   void load() {
     _favourites

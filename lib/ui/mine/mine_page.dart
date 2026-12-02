@@ -9,18 +9,13 @@ import '../../download_overview.dart';
 import '../../live/live_page.dart';
 import '../../local_store.dart';
 import '../../zh_script.dart';
-import '../../models.dart';
 import '../app_scope.dart';
-import '../detail/detail_page.dart';
 import '../downloads/downloads_page.dart';
-import '../history/history_page.dart';
 import '../modules/modules_page.dart';
 import '../shell/app_shell.dart';
 import '../settings/settings_page.dart';
-import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/page_header.dart';
-import '../widgets/group_card.dart';
 
 class MinePage extends StatelessWidget {
   const MinePage({
@@ -54,9 +49,6 @@ class MinePage extends StatelessWidget {
     ),
   );
 
-  void _openHistory(BuildContext context) =>
-      openPage<void>(context, (_) => HistoryPage(store: store));
-
   void _openDownloads(BuildContext context) => openPage<void>(
     context,
     (_) => DownloadsPage(
@@ -68,7 +60,7 @@ class MinePage extends StatelessWidget {
   );
 
   Widget _userCard(BuildContext context) =>
-      _UserCard(store: store, onTap: () => openUsers(context, store));
+      _SyncCard(store: store, onTap: () => openSyncAccount(context, store));
 
   void _openModules(BuildContext context) =>
       openPage<void>(context, (_) => ModulesPage(store: store));
@@ -91,12 +83,11 @@ class MinePage extends StatelessWidget {
           title: '下载',
           onTap: () => _openDownloads(context),
         ),
-      if (store.profile.admin)
-        _Entry(
-          icon: Icons.extension_outlined,
-          title: '模块',
-          onTap: () => _openModules(context),
-        ),
+      _Entry(
+        icon: Icons.extension_outlined,
+        title: '模块',
+        onTap: () => _openModules(context),
+      ),
       _Entry(
         icon: Icons.settings_outlined,
         title: '设置',
@@ -105,34 +96,7 @@ class MinePage extends StatelessWidget {
     ],
   );
 
-  Widget _poster(
-    BuildContext context,
-    WatchEntry entry,
-    double width, {
-    FocusNode? focusNode,
-  }) {
-    final drama = entry.drama;
-    final total = drama.episodes;
-    return ProgressPoster(
-      drama: drama,
-      width: width,
-      coverAspect: store.coverCardAspect,
-      focusNode: focusNode,
-      progress: total > 0 ? entry.episode / total : 0,
-      caption: total > 0 && entry.episode >= total && entry.finished
-          ? '已看完'
-          : '看到第 ${entry.episode} 集',
-      tag: SourceSite.byId(drama.source).name,
-      onTap: () => openPage<void>(
-        context,
-        (_) => DetailPage(store: store, drama: drama),
-      ),
-    );
-  }
-
   Widget _phone(BuildContext context) {
-    final width = store.coverCardAspect == 'landscape' ? 160.0 : 100.0;
-    final history = store.history.take(20).toList();
     return ListView(
       padding: const EdgeInsets.only(bottom: 24),
       children: [
@@ -141,33 +105,6 @@ class MinePage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: _userCard(context),
         ),
-        SectionHeader(
-          title: '最近观看',
-          action: '全部',
-          onAction: () => _openHistory(context),
-        ),
-        const SizedBox(height: 6),
-        if (history.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: _EmptyHistory(height: 150),
-          )
-        else
-          SizedBox(
-            height: ProgressPoster.extentFor(
-              context,
-              width,
-              coverAspect: store.coverCardAspect,
-            ),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: history.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) =>
-                  _poster(context, history[index], width),
-            ),
-          ),
         const SizedBox(height: 16),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -180,234 +117,101 @@ class MinePage extends StatelessWidget {
   Widget _wide(BuildContext context) {
     final desktop = AppScope.formFactorOf(context) == FormFactor.window;
     final side = desktop ? 360.0 : 340.0;
-    final gap = desktop ? 32.0 : 28.0;
-    const sectionPadding = EdgeInsets.fromLTRB(4, 12, 0, 0);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth - 48;
-        final split = width >= side + gap + 400;
-        final summary = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _userCard(context),
-            const SizedBox(height: 16),
-            _entries(context),
-          ],
-        );
-        final recent = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SectionHeader(
-              title: '最近观看',
-              action: '全部',
-              onAction: () => _openHistory(context),
-              padding: split ? const EdgeInsets.only(left: 4) : sectionPadding,
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        const PageHeader(title: '我的'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: side),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _userCard(context),
+                  const SizedBox(height: 16),
+                  _entries(context),
+                ],
+              ),
             ),
-            const SizedBox(height: 10),
-            _historyGrid(
-              context,
-              split ? width - side - gap : width,
-              desktop: desktop,
-            ),
-          ],
-        );
-        return ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            const PageHeader(title: '我的'),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-              child: split
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: gap,
-                      children: [
-                        SizedBox(width: side, child: summary),
-                        Expanded(child: recent),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 12,
-                      children: [summary, recent],
-                    ),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 
   Widget _television(BuildContext context) {
-    const columns = 7;
-    const gap = 20.0;
     const padding = EdgeInsets.fromLTRB(
       televisionInset,
       14,
       televisionInset,
       27,
     );
-    final history = store.history;
-    final recent = history.take(columns - 1).toList();
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final tile =
-            (constraints.maxWidth - padding.horizontal - gap * (columns - 1)) /
-            columns;
-        final page = SingleChildScrollView(
-          padding: padding,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: constraints.maxHeight - padding.vertical,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              spacing: 22,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 14,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        zh('最近观看'),
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (recent.isEmpty)
-                      const _EmptyHistory(height: 200)
-                    else
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: gap,
-                        children: [
-                          for (final (index, entry) in recent.indexed)
-                            _poster(
-                              context,
-                              entry,
-                              tile,
-                              focusNode: index == 0 ? entryFocus : null,
-                            ),
-                          SizedBox(
-                            width: tile,
-                            child: _AllHistoryTile(
-                              count: history.length,
-                              onTap: () => _openHistory(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                Row(
-                  spacing: 20,
-                  children: [
-                    Expanded(
-                      child: _TelevisionEntry(
-                        icon: Icons.person_rounded,
-                        primary: true,
-                        focusNode: recent.isEmpty ? entryFocus : null,
-                        title: zh(store.profile.name),
-                        subtitle:
-                            zh('${store.profile.admin ? '管理员' : '普通用户'} · 切换用户'),
-                        onTap: () => openUsers(context, store),
-                      ),
-                    ),
-                    if (store.profile.admin)
-                      Expanded(
-                        child: _TelevisionEntry(
-                          icon: Icons.extension_outlined,
-                          title: '模块',
-                          subtitle: '安装与管理站源模块',
-                          onTap: () => _openModules(context),
-                        ),
-                      ),
-                    Expanded(
-                      child: _TelevisionEntry(
-                        icon: Icons.settings_outlined,
-                        title: '设置',
-                        subtitle: '外观、播放、站源与网络',
-                        onTap: () => _openSettings(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+    final page = SingleChildScrollView(
+      padding: padding,
+      child: Row(
+        spacing: 20,
+        children: [
+          Expanded(
+            child: _TelevisionEntry(
+              icon: Icons.sync_rounded,
+              primary: true,
+              focusNode: entryFocus,
+              title: '账号同步',
+              subtitle: '多设备同步追剧与进度',
+              onTap: () => openSyncAccount(context, store),
             ),
           ),
+          Expanded(
+            child: _TelevisionEntry(
+              icon: Icons.extension_outlined,
+              title: '模块',
+              subtitle: '安装与管理站源模块',
+              onTap: () => _openModules(context),
+            ),
+          ),
+          Expanded(
+            child: _TelevisionEntry(
+              icon: Icons.settings_outlined,
+              title: '设置',
+              subtitle: '外观、播放、站源与网络',
+              onTap: () => _openSettings(context),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyUpEvent ||
+            event.logicalKey != LogicalKeyboardKey.arrowUp) {
+          return KeyEventResult.ignored;
+        }
+        final moved = FocusManager.instance.primaryFocus?.focusInDirection(
+          TraversalDirection.up,
         );
-        return Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: (_, event) {
-            if (event is KeyUpEvent ||
-                event.logicalKey != LogicalKeyboardKey.arrowUp) {
-              return KeyEventResult.ignored;
-            }
-            final moved = FocusManager.instance.primaryFocus?.focusInDirection(
-              TraversalDirection.up,
-            );
-            if (moved != true) onExitUp();
-            return KeyEventResult.handled;
-          },
-          child: page,
-        );
+        if (moved != true) onExitUp();
+        return KeyEventResult.handled;
       },
-    );
-  }
-
-  Widget _historyGrid(
-    BuildContext context,
-    double width, {
-    required bool desktop,
-  }) {
-    final minimum =
-        (desktop ? 140.0 : 120.0) *
-        (store.coverCardAspect == 'landscape' ? 1.6 : 1.0);
-    final columnGap = desktop ? 18.0 : 16.0;
-    final rowGap = desktop ? 22.0 : 20.0;
-    final columns = ((width + columnGap) / (minimum + columnGap)).floor().clamp(
-      1,
-      99,
-    );
-    final tile = (width - columnGap * (columns - 1)) / columns;
-    final history = store.history.take(columns * 2).toList();
-    if (history.isEmpty) return const _EmptyHistory(height: 240);
-    return Column(
-      spacing: rowGap,
-      children: [
-        for (var start = 0; start < history.length; start += columns)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: columnGap,
-            children: [
-              for (var index = start; index < start + columns; index++)
-                Expanded(
-                  child: index < history.length
-                      ? _poster(context, history[index], tile)
-                      : const SizedBox.shrink(),
-                ),
-            ],
-          ),
-      ],
+      child: page,
     );
   }
 }
 
-class _UserCard extends StatelessWidget {
-  const _UserCard({required this.store, required this.onTap});
+class _SyncCard extends StatelessWidget {
+  const _SyncCard({required this.store, required this.onTap});
   final LocalStore store;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final profile = store.profile;
+    final engine = AppScope.of(context).syncEngine;
+    final paired = engine?.paired ?? false;
     return FocusRing(
       radius: 20,
       child: Material(
@@ -429,7 +233,7 @@ class _UserCard extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    Icons.person_rounded,
+                    Icons.sync_rounded,
                     size: 26,
                     color: colors.onPrimaryContainer,
                   ),
@@ -440,7 +244,7 @@ class _UserCard extends StatelessWidget {
                     spacing: 2,
                     children: [
                       Text(
-                        zh(profile.name),
+                        zh('账号同步'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -449,7 +253,7 @@ class _UserCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        zh('${profile.admin ? '管理员' : '普通用户'} · 轻点切换用户'),
+                        zh(paired ? '已配对 · 轻点查看同步状态' : '未配对 · 轻点创建或加入账号'),
                         style: TextStyle(
                           fontSize: 13,
                           color: colors.onSurfaceVariant,
@@ -511,61 +315,6 @@ class _Entry extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AllHistoryTile extends StatelessWidget {
-  const _AllHistoryTile({required this.count, required this.onTap});
-  final int count;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return FocusRing(
-      radius: 12,
-      child: Material(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: AspectRatio(
-            aspectRatio: 2 / 3,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: colors.secondaryContainer,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.chevron_right_rounded,
-                    color: colors.onSecondaryContainer,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  '全部',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '$count 部',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
             ),
           ),
         ),
@@ -665,30 +414,3 @@ class _TelevisionEntry extends StatelessWidget {
   }
 }
 
-class _EmptyHistory extends StatelessWidget {
-  const _EmptyHistory({required this.height});
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        spacing: 8,
-        children: [
-          Icon(Icons.history_rounded, size: 32, color: colors.onSurfaceVariant),
-          Text(
-            zh('还没有观看记录'),
-            style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
-          ),
-        ],
-      ),
-    );
-  }
-}

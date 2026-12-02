@@ -10,15 +10,26 @@ import 'download_preferences.dart';
 import 'follow_state.dart';
 import 'hongguo_series.dart';
 import 'local_files.dart';
-import 'local_profiles.dart';
 import 'local_snapshot.dart';
 import 'models.dart';
 import 'playback_preferences.dart';
+import 'sync_models.dart';
 import 'theme_color.dart';
 import 'zh_script.dart';
 
 const _usersFile = LocalFiles.marker;
 const _settingsFile = 'settings.json';
+// 單用戶佈局（+155 起）：資料檔直接放 store 根目錄。舊多用戶
+// 佈局的 users/<profile>/ 目錄遷移後原地保留做備份，唔刪除。
+const _historyFile = 'history.json';
+const _favoritesFile = 'favorites.json';
+const _followStatesFile = 'followStates.json';
+const _followChecksFile = 'followChecks.json';
+const _librarySyncFile = 'librarySync.json';
+const _librarySiteFile = 'librarySite.json';
+const _userSettingsFile = 'userSettings.json';
+const _syncMetaFile = 'syncMeta.json';
+const _syncStateFile = 'syncState.json';
 const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
 const _themeModes = {'light', 'dark', 'system'};
 const coverBlurLaunchModes = {'off': '关闭', 'adult': '仅限制级', 'all': '全部'};
@@ -49,7 +60,27 @@ const _backupFlags = {
 const _blocked = '本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。';
 const _unreadable = '读写本地记录时系统报错，已锁定访问，原有记录已保留。请稍后重新读取；反复出现时请查看日记里的报错内容。';
 
-String _userFile(String id, String name) => 'users/$id/$name.json';
+/// 舊多用戶佈局的 per-profile 檔案路徑（只供遷移/舊備份讀取）。
+String _legacyUserFile(String id, String name) => 'users/$id/$name.json';
+
+/// 舊備份/舊佈局入面的一個 profile 記錄（遷移用，寬容解析）。
+class _LegacyProfile {
+  const _LegacyProfile(this.id, this.admin, this.row);
+  final String id;
+  final bool admin;
+  final Map<String, dynamic> row;
+}
+
+/// 一個 profile 的完整資料（遷移合併用）。
+typedef _LibraryData = ({
+  Map<String, WatchEntry> history,
+  Map<String, Drama> favorites,
+  Map<String, FollowState> states,
+  Map<String, FollowCheck> checks,
+  Map<String, Set<String>> librarySynced,
+  Map<String, List<Drama>> librarySite,
+  Map<String, Object?> userSettings,
+});
 
 List<Object?> _list(Object? value) => value is List ? value : const [];
 Map<String, Object?> _map(Object? value) =>
@@ -58,48 +89,51 @@ Iterable<Map<String, dynamic>> _rows(Object? value) =>
     _list(value).whereType<Map>().map(Map<String, dynamic>.from);
 
 class LocalStore extends ChangeNotifier {
-  LocalStore._(this.preferences, this.files, this._pinHasher);
+  LocalStore._(this.preferences, this.files);
 
   static Future<LocalStore> open(
     SharedPreferences preferences,
-    LocalFiles files, {
-    Future<String> Function(String, String)? pinHasher,
-  }) async {
-    final store = LocalStore._(preferences, files, pinHasher ?? hashProfilePin);
+    LocalFiles files,
+  ) async {
+    final store = LocalStore._(preferences, files);
     await store._initialize();
     return store;
   }
 
   final SharedPreferences preferences;
   final LocalFiles files;
-  final Future<String> Function(String pin, String salt) _pinHasher;
   final Map<String, WatchEntry> _history = {};
   final Map<String, Drama> _favorites = {};
   final Map<String, FollowState> _followStates = {};
   Map<String, FollowCheck> _followChecks = {};
   // 站方收藏同步的已同步 id 集合（source → drama id 集合）：同步引擎
   // 用它分辨「本地新加」同「網站已刪」，做雙向 diff。存
-  // users/<profile>/librarySync.json。
+  // librarySync.json。
   Map<String, Set<String>> _librarySynced = {};
   // 站方帳號收藏清單（source → 站方收藏 Drama 列表，次序跟站方
   // 拉取次序）：pull-only 同步拉齊後成份替換，詳情頁「收藏」掣
   // write-through 成功後逐項更新。與本地追劇完全分開，唔入
-  // _favorites。存 users/<profile>/librarySite.json，結構為
+  // _favorites。存 librarySite.json，結構為
   // {sourceId: [dramaJson, ...]}。
   Map<String, List<Drama>> _librarySite = {};
   Map<String, Object?> _settings = {};
   Map<String, Object?> _userSettings = {};
   Future<void> _writes = Future<void>.value();
-  List<LocalProfile> _profiles = [];
-  String _current = 'default';
-  bool? _forceLogin;
-  bool _locked = false;
   bool _disposed = false;
   bool _erased = false;
   String? _configurationError;
+  // 資料世代：備份還原/重新讀取時遞增，令 in-flight 非同步操作
+  // （播放、下載、同步）自動作廢。沿用舊名 profileEpoch。
   int _epoch = 0;
-  int _failures = 0;
-  DateTime _retryAfter = DateTime(2000);
+
+  // ---- 帳號同步書記（syncMeta.json / syncState.json）----
+  SyncMeta _syncMeta = SyncMeta();
+  SyncState _syncState = SyncState();
+  bool _applyingSync = false;
+
+  /// 同步引擎註冊的 dirty 回調：本地改動標 dirty 後通知引擎
+  /// 做 debounce push。未配對時引擎會自行忽略。
+  void Function()? onSyncDirty;
 
   Future<void> _initialize() async {
     try {
@@ -124,25 +158,265 @@ class LocalStore extends ChangeNotifier {
     try {
       final users = await files.read(_usersFile);
       if (users is! Map) throw const FormatException('用户配置无效');
-      _profiles = _readProfiles(users['profiles']);
-      _current = users['active'] is String
-          ? users['active'] as String
-          : 'default';
-      _forceLogin = users['forceLogin'] is bool
-          ? users['forceLogin'] as bool
-          : null;
+      if (users['version'] != 2) {
+        // 舊多用戶佈局：將當前 profile 資料遷入單用戶佈局，
+        // 其他 profile 按 updatedAt/union 合併；舊目錄原地保留。
+        await _migrateProfiles(Map<String, dynamic>.from(users));
+      }
     } on FileSystemException {
       rethrow;
     } catch (_) {
       _block(_blocked);
       return;
     }
-    if (!_profiles.any((profile) => profile.id == _current)) {
-      _current = _profiles.firstWhere((profile) => profile.admin).id;
-    }
     _configurationError = null;
-    _locked = forceLogin && profile.protected;
     await _loadUser();
+  }
+
+  /// 舊多用戶 → 單用戶遷移（一次性、冪等）：users.json 改寫成
+  /// version 2 marker 後唔會再行。寫入次序係先寫資料檔、最後
+  /// 寫 marker，中途失敗重開會重做（舊目錄未郁過，安全）。
+  Future<void> _migrateProfiles(Map<String, dynamic> users) async {
+    final profiles = _readLegacyProfiles(users['profiles']);
+    var active = users['active'] is String
+        ? users['active'] as String
+        : profiles.firstWhere((profile) => profile.admin).id;
+    if (!profiles.any((profile) => profile.id == active)) {
+      active = profiles.firstWhere((profile) => profile.admin).id;
+    }
+    var merged = await _readLegacyLibrary(active);
+    for (final profile in profiles) {
+      if (profile.id == active) continue;
+      merged = _mergeLibraries(
+        merged,
+        await _readLegacyLibrary(profile.id),
+      );
+    }
+    await _writeLibraryFiles(merged);
+    await _write(_usersFile, {
+      'version': 2,
+      'singleUser': true,
+      'migratedFrom': active,
+      'migratedAt': DateTime.now().millisecondsSinceEpoch,
+      'legacyProfiles': [for (final profile in profiles) profile.id],
+    });
+    DiaryService.add('[存储] 已將多用戶資料遷移為單用戶（原 profile 目錄保留）');
+  }
+
+  static List<_LegacyProfile> _readLegacyProfiles(dynamic records) {
+    if (records is! List || records.isEmpty || records.length > 20) {
+      throw const FormatException('用户配置无效');
+    }
+    final profiles = <_LegacyProfile>[];
+    final seen = <String>{};
+    for (final row in records) {
+      if (row is! Map) throw const FormatException('用户配置无效');
+      final map = Map<String, dynamic>.from(row);
+      final id = map['id'];
+      if (id is! String ||
+          !RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id) ||
+          !seen.add(id)) {
+        throw const FormatException('用户配置无效');
+      }
+      profiles.add(_LegacyProfile(id, map['admin'] == true, map));
+    }
+    if (!profiles.any((profile) => profile.admin)) {
+      final index = profiles.indexWhere((profile) => profile.id == 'default');
+      final at = index < 0 ? 0 : index;
+      final old = profiles[at];
+      profiles[at] = _LegacyProfile(old.id, true, old.row);
+    }
+    return profiles;
+  }
+
+  Future<_LibraryData> _readLegacyLibrary(String profileId) async =>
+      _parseLibrary(
+        history: await _readFile(_legacyUserFile(profileId, 'history')),
+        favorites: await _readFile(_legacyUserFile(profileId, 'favorites')),
+        states: await _readFile(_legacyUserFile(profileId, 'followStates')),
+        checks: await _readFile(_legacyUserFile(profileId, 'followChecks')),
+        synced: await _readFile(_legacyUserFile(profileId, 'librarySync')),
+        site: await _readFile(_legacyUserFile(profileId, 'librarySite')),
+        userSettings: await _readFile(_legacyUserFile(profileId, 'settings')),
+      );
+
+  _LibraryData _parseLibrary({
+    required Object? history,
+    required Object? favorites,
+    required Object? states,
+    required Object? checks,
+    required Object? synced,
+    required Object? site,
+    required Object? userSettings,
+  }) {
+    final parsedHistory = <String, WatchEntry>{};
+    for (final row in _rows(history)) {
+      try {
+        final entry = WatchEntry.fromJson(row);
+        parsedHistory[entry.drama.id] = entry;
+      } catch (_) {}
+    }
+    final parsedFavorites = <String, Drama>{};
+    for (final row in _rows(favorites)) {
+      try {
+        final drama = Drama.fromJson(row);
+        parsedFavorites[drama.id] = drama;
+      } catch (_) {}
+    }
+    final stateRows = _map(states);
+    final parsedStates = <String, FollowState>{};
+    for (final drama in parsedFavorites.values) {
+      try {
+        parsedStates[drama.id] = FollowState.fromJson(
+          Map<String, dynamic>.from(stateRows[drama.id] as Map),
+        );
+      } catch (_) {
+        parsedStates[drama.id] = FollowState.initial(drama);
+      }
+    }
+    final parsedChecks = <String, FollowCheck>{};
+    for (final entry in _map(checks).entries) {
+      try {
+        parsedChecks[entry.key] = FollowCheck.fromJson(entry.value);
+      } catch (_) {}
+    }
+    final parsedSynced = <String, Set<String>>{};
+    for (final entry in _map(synced).entries) {
+      try {
+        parsedSynced[entry.key] = {
+          for (final value in entry.value as List)
+            if (value is String && value.isNotEmpty) value,
+        };
+      } catch (_) {}
+    }
+    final parsedSite = <String, List<Drama>>{};
+    for (final entry in _map(site).entries) {
+      try {
+        final items = <Drama>[];
+        final seen = <String>{};
+        for (final row in _rows(entry.value)) {
+          try {
+            final drama = Drama.fromJson(row);
+            if (drama.id.isNotEmpty && seen.add(drama.id)) items.add(drama);
+          } catch (_) {}
+        }
+        if (items.isNotEmpty) parsedSite[entry.key] = items;
+      } catch (_) {}
+    }
+    return (
+      history: parsedHistory,
+      favorites: parsedFavorites,
+      states: parsedStates,
+      checks: parsedChecks,
+      librarySynced: parsedSynced,
+      librarySite: parsedSite,
+      userSettings: _map(userSettings),
+    );
+  }
+
+  /// 合併兩個 profile 的資料：history 按 updatedAt 取新；
+  /// 追劇/站方收藏 union（primary 優先，唔覆蓋）；followChecks
+  /// 取較新 checkedAt；favoriteTags union；其餘設定 primary 優先。
+  _LibraryData _mergeLibraries(_LibraryData primary, _LibraryData other) {
+    final history = Map.of(primary.history);
+    for (final entry in other.history.values) {
+      final current = history[entry.drama.id];
+      if (current == null || entry.updatedAt.isAfter(current.updatedAt)) {
+        history[entry.drama.id] = entry;
+      }
+    }
+    final favorites = Map.of(primary.favorites);
+    final states = Map.of(primary.states);
+    for (final drama in other.favorites.values) {
+      if (favorites.containsKey(drama.id)) continue;
+      favorites[drama.id] = drama;
+      states[drama.id] =
+          other.states[drama.id] ?? FollowState.initial(drama);
+    }
+    final checks = Map.of(primary.checks);
+    for (final entry in other.checks.entries) {
+      final current = checks[entry.key];
+      if (current == null ||
+          entry.value.checkedAt.isAfter(current.checkedAt)) {
+        checks[entry.key] = entry.value;
+      }
+    }
+    final synced = {
+      for (final entry in primary.librarySynced.entries)
+        entry.key: {...entry.value},
+    };
+    for (final entry in other.librarySynced.entries) {
+      (synced[entry.key] ??= {}).addAll(entry.value);
+    }
+    final site = {
+      for (final entry in primary.librarySite.entries)
+        entry.key: [...entry.value],
+    };
+    for (final entry in other.librarySite.entries) {
+      final items = site[entry.key] ??= [];
+      final seen = {for (final drama in items) drama.id};
+      for (final drama in entry.value) {
+        if (seen.add(drama.id)) items.add(drama);
+      }
+    }
+    final userSettings = Map.of(primary.userSettings);
+    final tags = <String, Object?>{
+      for (final row in _rows(userSettings['favoriteTags']))
+        '${row['source']}:${row['tag']}': row,
+    };
+    for (final row in _rows(other.userSettings['favoriteTags'])) {
+      tags.putIfAbsent('${row['source']}:${row['tag']}', () => row);
+    }
+    if (tags.isNotEmpty) userSettings['favoriteTags'] = tags.values.toList();
+    final searches = <String>[
+      ..._list(userSettings['recentSearches']).whereType<String>(),
+    ];
+    for (final value
+        in _list(other.userSettings['recentSearches']).whereType<String>()) {
+      if (!searches.contains(value)) searches.add(value);
+    }
+    if (searches.isNotEmpty) {
+      userSettings['recentSearches'] = searches.take(20).toList();
+    }
+    return (
+      history: history,
+      favorites: favorites,
+      states: states,
+      checks: checks,
+      librarySynced: synced,
+      librarySite: site,
+      userSettings: userSettings,
+    );
+  }
+
+  Future<void> _writeLibraryFiles(_LibraryData data) async {
+    final history = data.history.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    await _write(_historyFile, [
+      for (final entry in history.take(300)) entry.toJson(),
+    ]);
+    await _write(_favoritesFile, [
+      for (final drama in data.favorites.values) drama.toJson(),
+    ]);
+    await _write(_followStatesFile, {
+      for (final entry in data.states.entries)
+        if (data.favorites.containsKey(entry.key))
+          entry.key: entry.value.toJson(),
+    });
+    await _write(_followChecksFile, {
+      for (final entry in data.checks.entries)
+        if (data.favorites.containsKey(entry.key))
+          entry.key: entry.value.toJson(),
+    });
+    await _write(_librarySyncFile, {
+      for (final entry in data.librarySynced.entries)
+        entry.key: entry.value.toList(),
+    });
+    await _write(_librarySiteFile, {
+      for (final entry in data.librarySite.entries)
+        entry.key: [for (final drama in entry.value) drama.toJson()],
+    });
+    await _write(_userSettingsFile, data.userSettings);
   }
 
   Future<void> _migrate() async {
@@ -166,8 +440,18 @@ class LocalStore extends ChangeNotifier {
       throw const FormatException('已有用户配置缺失');
     }
     final profiles = rawProfiles == null
-        ? [const LocalProfile(id: 'default', name: '管理员', admin: true)]
-        : _readProfiles(jsonDecode(rawProfiles));
+        ? const [
+            _LegacyProfile('default', true, {
+              'id': 'default',
+              'name': '管理员',
+              'admin': true,
+              'sources': <String>[],
+              'download': true,
+              'salt': '',
+              'pinHash': '',
+            }),
+          ]
+        : _readLegacyProfiles(jsonDecode(rawProfiles));
     final contents = <String, Object?>{
       _settingsFile: {
         'displayMode': ?text('displayMode'),
@@ -180,7 +464,7 @@ class LocalStore extends ChangeNotifier {
           if (preferences.get(name) case final String value) name: value,
       },
       _usersFile: {
-        'profiles': [for (final profile in profiles) profile.toJson()],
+        'profiles': [for (final profile in profiles) profile.row],
         'active': text('activeProfile') ?? 'default',
         'forceLogin': ?snapshot.getBool('forceLogin'),
       },
@@ -189,17 +473,19 @@ class LocalStore extends ChangeNotifier {
       final id = profile.id;
       final checks = preferences.get('followChecks.$id');
       contents.addAll({
-        _userFile(id, 'history'): readJsonList(text(key('history', id))),
-        _userFile(id, 'favorites'): readJsonList(text(key('favorites', id))),
-        _userFile(id, 'followStates'): decoded<Map>(
+        _legacyUserFile(id, 'history'): readJsonList(text(key('history', id))),
+        _legacyUserFile(id, 'favorites'): readJsonList(
+          text(key('favorites', id)),
+        ),
+        _legacyUserFile(id, 'followStates'): decoded<Map>(
           text(key('followStates', id)),
           {},
         ),
-        _userFile(id, 'followChecks'): decoded<Map>(
+        _legacyUserFile(id, 'followChecks'): decoded<Map>(
           checks is String ? checks : null,
           {},
         ),
-        _userFile(id, 'settings'): {
+        _legacyUserFile(id, 'settings'): {
           'source': ?text(key('source', id)),
           'playback': decoded<Map>(text(key('playback', id)), {}),
           'downloadPreferences': decoded<Map>(
@@ -246,87 +532,98 @@ class LocalStore extends ChangeNotifier {
     _librarySite = {};
     _userSettings = {};
     if (_configurationError != null) return;
-    final id = _current;
-    _userSettings = await _readMap(_userFile(id, 'settings'));
-    for (final row in _rows(await _readFile(_userFile(id, 'history')))) {
-      try {
-        final entry = WatchEntry.fromJson(row);
-        _history[entry.drama.id] = entry;
-      } catch (_) {}
-    }
-    for (final row in _rows(await _readFile(_userFile(id, 'favorites')))) {
-      try {
-        final drama = Drama.fromJson(row);
-        _favorites[drama.id] = drama;
-      } catch (_) {}
-    }
-    final states = _map(await _readFile(_userFile(id, 'followStates')));
-    for (final drama in _favorites.values) {
-      try {
-        _followStates[drama.id] = FollowState.fromJson(
-          Map<String, dynamic>.from(states[drama.id] as Map),
-        );
-      } catch (_) {
-        _followStates[drama.id] = FollowState.initial(drama);
-      }
-    }
-    final checks = _map(await _readFile(_userFile(id, 'followChecks')));
-    for (final entry in checks.entries) {
-      try {
-        _followChecks[entry.key] = FollowCheck.fromJson(entry.value);
-      } catch (_) {}
-    }
-    final synced = _map(await _readFile(_userFile(id, 'librarySync')));
-    for (final entry in synced.entries) {
-      try {
-        _librarySynced[entry.key] = {
-          for (final value in entry.value as List)
-            if (value is String && value.isNotEmpty) value,
-        };
-      } catch (_) {}
-    }
-    final siteLists = _map(await _readFile(_userFile(id, 'librarySite')));
-    for (final entry in siteLists.entries) {
-      try {
-        final items = <Drama>[];
-        final seen = <String>{};
-        for (final row in _rows(entry.value)) {
-          try {
-            final drama = Drama.fromJson(row);
-            if (drama.id.isNotEmpty && seen.add(drama.id)) items.add(drama);
-          } catch (_) {}
-        }
-        if (items.isNotEmpty) _librarySite[entry.key] = items;
-      } catch (_) {}
-    }
+    final data = _parseLibrary(
+      history: await _readFile(_historyFile),
+      favorites: await _readFile(_favoritesFile),
+      states: await _readFile(_followStatesFile),
+      checks: await _readFile(_followChecksFile),
+      synced: await _readFile(_librarySyncFile),
+      site: await _readFile(_librarySiteFile),
+      userSettings: await _readFile(_userSettingsFile),
+    );
+    _history.addAll(data.history);
+    _favorites.addAll(data.favorites);
+    _followStates.addAll(data.states);
+    _followChecks = data.checks;
+    _librarySynced = data.librarySynced;
+    _librarySite = data.librarySite;
+    _userSettings = data.userSettings;
+    await _loadSyncFiles();
   }
 
-  static List<LocalProfile> _readProfiles(dynamic records) {
-    final profiles = (records as List)
-        .map(
-          (row) => LocalProfile.fromJson(Map<String, dynamic>.from(row as Map)),
-        )
-        .toList();
-    if (profiles.isEmpty ||
-        profiles.length > 20 ||
-        profiles.map((profile) => profile.id).toSet().length !=
-            profiles.length ||
-        profiles.where((profile) => profile.admin).length != 1 ||
-        (profiles.length > 1 &&
-            !profiles.firstWhere((profile) => profile.admin).protected)) {
-      throw const FormatException('用户配置无效');
+  Future<void> _loadSyncFiles() async {
+    final stateRaw = await _readFile(_syncStateFile);
+    _syncState = stateRaw is Map
+        ? SyncState.fromJson(Map<String, dynamic>.from(stateRaw))
+        : SyncState();
+    if (_syncState.deviceId.isEmpty) {
+      _syncState.deviceId =
+          DateTime.now().microsecondsSinceEpoch.toRadixString(16);
     }
-    return profiles;
+    final metaRaw = await _readFile(_syncMetaFile);
+    if (metaRaw is Map) {
+      _syncMeta = SyncMeta.fromJson(Map<String, dynamic>.from(metaRaw));
+      return;
+    }
+    // 首次啟用同步書記：為現有資料賦 updatedAt（history 用
+    // WatchEntry 自身時間、favoriteTags 用 addedAt、其餘用
+    // 遷移時刻 T0）並全部標 dirty，首次配對時全量推送。
+    final t0 = DateTime.now().millisecondsSinceEpoch;
+    final meta = SyncMeta(lastIssuedMs: t0, migratedAt: t0);
+    for (final entry in _history.values) {
+      meta.touch(
+        'history',
+        entry.drama.id,
+        updatedAt: entry.updatedAt.millisecondsSinceEpoch,
+      );
+    }
+    for (final drama in _favorites.values) {
+      meta.touch('tracking', drama.id, updatedAt: t0);
+    }
+    for (final entry in _librarySite.entries) {
+      for (final drama in entry.value) {
+        meta.touch(
+          'favorites',
+          syncFavoriteId(entry.key, drama.id),
+          updatedAt: t0,
+        );
+      }
+    }
+    for (final key in _settings.keys) {
+      if (syncExcludedGlobalKeys.contains(key)) continue;
+      if (key == 'moduleSettings') {
+        for (final source in moduleSettingsMap.entries) {
+          for (final settingId in source.value.keys) {
+            meta.touch(
+              'settings',
+              syncModuleSettingId(source.key, settingId),
+              updatedAt: t0,
+            );
+          }
+        }
+      } else {
+        meta.touch('settings', syncGlobalSettingId(key), updatedAt: t0);
+      }
+    }
+    for (final key in _userSettings.keys) {
+      if (syncExcludedUserKeys.contains(key) || key == 'favoriteTags') {
+        continue;
+      }
+      meta.touch('settings', syncUserSettingId(key), updatedAt: t0);
+    }
+    for (final tag in _allStoredFavoriteTags()) {
+      meta.touch(
+        'settings',
+        syncFavoriteTagId(tag.source, tag.tag),
+        updatedAt: tag.addedAt > 0 ? tag.addedAt : t0,
+      );
+    }
+    _syncMeta = meta;
+    await _write(_syncMetaFile, meta.toJson());
   }
 
   void _block(String message) {
     _configurationError = message;
-    _locked = true;
-    _profiles = [
-      const LocalProfile(id: 'default', name: '配置待恢复', download: false),
-    ];
-    _current = 'default';
-    _forceLogin = null;
     _history.clear();
     _favorites.clear();
     _followStates.clear();
@@ -371,29 +668,18 @@ class LocalStore extends ChangeNotifier {
   }
 
   String? get configurationError => _configurationError;
-  List<LocalProfile> get profiles => List.unmodifiable(_profiles);
-  LocalProfile get profile =>
-      _profiles.firstWhere((profile) => profile.id == _current);
-  bool get locked => _locked || _configurationError != null;
+
+  /// 本地記錄鎖定狀態：只喺配置損壞待恢復時成立（單用戶後
+  /// 已冇登入閘門）。
+  bool get locked => _configurationError != null;
   int get profileEpoch => _epoch;
-  bool get forceLogin {
-    if (_configurationError != null) return true;
-    final admin = _profiles.firstWhere((profile) => profile.admin);
-    return _forceLogin ?? admin.protected;
-  }
 
-  bool get canDownload => !locked && (profile.admin || profile.download);
-  bool get adminProtected =>
-      _profiles.firstWhere((profile) => profile.admin).protected;
-
-  Future<void> verifyAdmin(String pin) => _queue(
-    () => _checkPin(_profiles.firstWhere((profile) => profile.admin), pin),
-  );
+  bool get canDownload => !locked;
 
   Future<List<String>> eraseAll(Future<List<String>> Function() wipe) async {
     var leftover = const <String>[];
     await _queue(() async {
-      _requireAdmin();
+      _requireWritable();
       leftover = await wipe();
       _erased = true;
       await preferences.clear();
@@ -402,10 +688,7 @@ class LocalStore extends ChangeNotifier {
   }
 
   bool allowsSource(String source) =>
-      !locked &&
-      SourceSite.isAvailable(source) &&
-      profile.allows(source) &&
-      sourceEnabled(source);
+      !locked && SourceSite.isAvailable(source) && sourceEnabled(source);
   List<SourceSite> get sources =>
       SourceSite.values.where((site) => allowsSource(site.id)).toList();
 
@@ -414,8 +697,7 @@ class LocalStore extends ChangeNotifier {
   List<SourceSite> get exploreSources =>
       sources.where((site) => !site.live).toList();
   List<SourceSite> get permittedSources => [
-    for (final site in SourceSite.values)
-      if (!locked && profile.allows(site.id)) site,
+    if (!locked) ...SourceSite.values,
   ];
 
   bool sourceEnabled(String source) => switch (_settings['sourceSwitches']) {
@@ -430,8 +712,8 @@ class LocalStore extends ChangeNotifier {
     }
     final epoch = _epoch;
     return _queue(() async {
-      _requireAdmin();
-      if (epoch != _epoch) throw StateError('当前用户已变更，请重试');
+      _requireWritable();
+      if (epoch != _epoch) throw StateError('数据已变更，请重试');
       final switches = {..._map(_settings['sourceSwitches']), source: enabled};
       await _saveSettings({..._settings, 'sourceSwitches': switches});
     });
@@ -446,8 +728,8 @@ class LocalStore extends ChangeNotifier {
     }
     final epoch = _epoch;
     return _queue(() async {
-      _requireAdmin();
-      if (epoch != _epoch) throw StateError('当前用户已变更，请重试');
+      _requireWritable();
+      if (epoch != _epoch) throw StateError('数据已变更，请重试');
       final merged = {...order, ...sourceOrder}.take(100).toList();
       await _saveSettings({..._settings, 'sourceOrder': merged});
     });
@@ -525,7 +807,7 @@ class LocalStore extends ChangeNotifier {
     } else {
       next[source] = {...ids};
     }
-    await _write(_userFile(_current, 'librarySync'), {
+    await _write(_librarySyncFile, {
       for (final entry in next.entries) entry.key: entry.value.toList(),
     });
     _librarySynced = next;
@@ -563,11 +845,33 @@ class LocalStore extends ChangeNotifier {
     } else {
       next[source] = kept;
     }
-    await _write(_userFile(_current, 'librarySite'), {
+    if (!_applyingSync) {
+      final previous = _librarySite[source] ?? const <Drama>[];
+      final newIds = {for (final drama in kept) drama.id};
+      for (final drama in kept) {
+        // 站方拉取刷新一律 bump：收藏以最新拉取為準（LWW）。
+        _syncMeta.touch(
+          'favorites',
+          syncFavoriteId(source, drama.id),
+          nowMs: _nowMs(),
+        );
+      }
+      for (final drama in previous) {
+        if (!newIds.contains(drama.id)) {
+          _syncMeta.tombstone(
+            'favorites',
+            syncFavoriteId(source, drama.id),
+            nowMs: _nowMs(),
+          );
+        }
+      }
+    }
+    await _write(_librarySiteFile, {
       for (final entry in next.entries)
         entry.key: [for (final drama in entry.value) drama.toJson()],
     });
     _librarySite = next;
+    if (!_applyingSync) await _saveSyncMeta();
     _notify();
   });
 
@@ -601,11 +905,20 @@ class LocalStore extends ChangeNotifier {
     } else {
       next[source] = items;
     }
-    await _write(_userFile(_current, 'librarySite'), {
+    if (!_applyingSync) {
+      final id = syncFavoriteId(source, drama.id);
+      if (present) {
+        _syncMeta.touch('favorites', id, nowMs: _nowMs());
+      } else {
+        _syncMeta.tombstone('favorites', id, nowMs: _nowMs());
+      }
+    }
+    await _write(_librarySiteFile, {
       for (final entry in next.entries)
         entry.key: [for (final item in entry.value) item.toJson()],
     });
     _librarySite = next;
+    if (!_applyingSync) await _saveSyncMeta();
     _notify();
   });
 
@@ -618,7 +931,7 @@ class LocalStore extends ChangeNotifier {
       for (final entry in checks.entries)
         if (_favorites.containsKey(entry.key)) entry.key: entry.value,
     };
-    await _write(_userFile(_current, 'followChecks'), {
+    await _write(_followChecksFile, {
       for (final entry in kept.entries) entry.key: entry.value.toJson(),
     });
     _followChecks = kept;
@@ -831,10 +1144,135 @@ class LocalStore extends ChangeNotifier {
     );
   }
 
+  // ---- 同步 diff 捕捉（寫入層 old-vs-new 對比，唔改呼叫點）----
+
+  int _nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+  Future<void> _saveSyncMeta() async {
+    await _write(_syncMetaFile, _syncMeta.toJson());
+    if (_syncMeta.hasDirty) onSyncDirty?.call();
+  }
+
+  void _diffGlobalSettings(
+    Map<String, Object?> oldSettings,
+    Map<String, Object?> newSettings,
+  ) {
+    final keys = {...oldSettings.keys, ...newSettings.keys};
+    for (final key in keys) {
+      if (syncExcludedGlobalKeys.contains(key)) continue;
+      if (key == 'moduleSettings') {
+        final oldMap = _map(oldSettings[key]);
+        final newMap = _map(newSettings[key]);
+        for (final source in {...oldMap.keys, ...newMap.keys}) {
+          final oldValues = _map(oldMap[source]);
+          final newValues = _map(newMap[source]);
+          for (final settingId in {...oldValues.keys, ...newValues.keys}) {
+            final id = syncModuleSettingId(source, settingId);
+            if (!newValues.containsKey(settingId)) {
+              _syncMeta.tombstone('settings', id, nowMs: _nowMs());
+            } else if (jsonEncode(oldValues[settingId]) !=
+                jsonEncode(newValues[settingId])) {
+              _syncMeta.touch('settings', id, nowMs: _nowMs());
+            }
+          }
+        }
+        continue;
+      }
+      if (!newSettings.containsKey(key)) {
+        _syncMeta.tombstone(
+          'settings',
+          syncGlobalSettingId(key),
+          nowMs: _nowMs(),
+        );
+      } else if (jsonEncode(oldSettings[key]) !=
+          jsonEncode(newSettings[key])) {
+        _syncMeta.touch(
+          'settings',
+          syncGlobalSettingId(key),
+          nowMs: _nowMs(),
+        );
+      }
+      if (key == 'sourceSwitches' || key == 'sourceOrder') {
+        final ids = <String>{
+          ..._map(oldSettings['sourceSwitches']).keys,
+          ..._map(newSettings['sourceSwitches']).keys,
+          ..._list(oldSettings['sourceOrder']).whereType<String>(),
+          ..._list(newSettings['sourceOrder']).whereType<String>(),
+        };
+        for (final id in ids) {
+          _syncMeta.touch('modules', id, nowMs: _nowMs());
+        }
+      }
+    }
+  }
+
+  void _diffUserSettings(
+    Map<String, Object?> oldSettings,
+    Map<String, Object?> newSettings,
+  ) {
+    final keys = {...oldSettings.keys, ...newSettings.keys};
+    for (final key in keys) {
+      if (syncExcludedUserKeys.contains(key)) continue;
+      if (key == 'favoriteTags') {
+        Map<String, FavoriteTag> byId(Object? raw) {
+          final result = <String, FavoriteTag>{};
+          for (final row in _rows(raw)) {
+            try {
+              final tag = FavoriteTag.fromJson(row);
+              if (tag.source.isNotEmpty && tag.tag.isNotEmpty) {
+                result[tag.id] = tag;
+              }
+            } catch (_) {}
+          }
+          return result;
+        }
+
+        final oldTags = byId(oldSettings[key]);
+        final newTags = byId(newSettings[key]);
+        for (final tag in newTags.values) {
+          final id = syncFavoriteTagId(tag.source, tag.tag);
+          final previous = oldTags[tag.id];
+          if (previous == null || previous.addedAt != tag.addedAt) {
+            _syncMeta.touch(
+              'settings',
+              id,
+              updatedAt: tag.addedAt > 0 ? tag.addedAt : _nowMs(),
+            );
+          }
+        }
+        for (final tag in oldTags.values) {
+          if (!newTags.containsKey(tag.id)) {
+            _syncMeta.tombstone(
+              'settings',
+              syncFavoriteTagId(tag.source, tag.tag),
+              nowMs: _nowMs(),
+            );
+          }
+        }
+        continue;
+      }
+      if (!newSettings.containsKey(key)) {
+        _syncMeta.tombstone('settings', syncUserSettingId(key), nowMs: _nowMs());
+      } else if (jsonEncode(oldSettings[key]) !=
+          jsonEncode(newSettings[key])) {
+        _syncMeta.touch('settings', syncUserSettingId(key), nowMs: _nowMs());
+      }
+    }
+  }
+
+  Future<void> _writeUserSettings(Map<String, Object?> settings) async {
+    if (!_applyingSync) _diffUserSettings(_userSettings, settings);
+    await _write(_userSettingsFile, settings);
+    _userSettings = settings;
+    if (!_applyingSync) await _saveSyncMeta();
+  }
+
   Future<void> _saveSettings(Map<String, Object?> settings) async {
+    if (!_applyingSync) _diffGlobalSettings(_settings, settings);
     await _write(_settingsFile, settings);
     _settings = settings;
     SourceSite.arrange(sourceOrder);
+    if (!_applyingSync) await _saveSyncMeta();
     _notify();
   }
 
@@ -844,10 +1282,8 @@ class LocalStore extends ChangeNotifier {
   Future<void> _userSetting(String key, Object value) {
     final epoch = _epoch;
     return _queue(() async {
-      if (locked || epoch != _epoch) throw StateError('当前用户已变更，请重试');
-      final settings = {..._userSettings, key: value};
-      await _write(_userFile(_current, 'settings'), settings);
-      _userSettings = settings;
+      if (locked || epoch != _epoch) throw StateError('数据已变更，请重试');
+      await _writeUserSettings({..._userSettings, key: value});
       _notify();
     });
   }
@@ -864,9 +1300,7 @@ class LocalStore extends ChangeNotifier {
           (entry) => normalizedSearchText(entry) != normalizedSearchText(query),
         ),
       ].take(20).toList();
-      final settings = {..._userSettings, 'recentSearches': entries};
-      await _write(_userFile(_current, 'settings'), settings);
-      _userSettings = settings;
+      await _writeUserSettings({..._userSettings, 'recentSearches': entries});
       _notify();
     });
   }
@@ -904,12 +1338,10 @@ class LocalStore extends ChangeNotifier {
       if (!had && updated.length > 500) {
         throw StateError('收藏标签数量已达上限，请先整理');
       }
-      final settings = {
+      await _writeUserSettings({
         ..._userSettings,
         'favoriteTags': [for (final item in updated) item.toJson()],
-      };
-      await _write(_userFile(_current, 'settings'), settings);
-      _userSettings = settings;
+      });
       added = !had;
       _notify();
     }).then((_) => added);
@@ -926,25 +1358,16 @@ class LocalStore extends ChangeNotifier {
           if (!ids.contains(item.id)) item,
       ];
       if (updated.length == existing.length) return;
-      final settings = {
+      await _writeUserSettings({
         ..._userSettings,
         'favoriteTags': [for (final item in updated) item.toJson()],
-      };
-      await _write(_userFile(_current, 'settings'), settings);
-      _userSettings = settings;
+      });
       _notify();
     });
   }
 
-  Future<void> setForceLogin(bool value) => _queue(() async {
-    _requireAdmin();
-    await _saveUsers(_profiles, _current, value);
-    _forceLogin = value;
-    _notify();
-  });
-
   Future<void> setSource(String value) {
-    if (!allowsSource(value)) return Future.error(StateError('当前用户没有此站源权限'));
+    if (!allowsSource(value)) return Future.error(StateError('站源不可用'));
     return _userSetting('source', value);
   }
 
@@ -1049,31 +1472,88 @@ class LocalStore extends ChangeNotifier {
   }
 
   Future<void> _saveStates(Map<String, FollowState> states) async {
-    await _write(_userFile(_current, 'followStates'), {
+    if (!_applyingSync) {
+      for (final entry in states.entries) {
+        final previous = _followStates[entry.key];
+        if (previous == null ||
+            previous.knownEpisodes != entry.value.knownEpisodes ||
+            previous.readEpisodes != entry.value.readEpisodes ||
+            jsonEncode(previous.seriesSeasons) !=
+                jsonEncode(entry.value.seriesSeasons)) {
+          // 只追劇狀態變化先 bump；drama 元數據（標題/封面）
+          // 刷新唔 bump（_saveFavorites 只處理增刪）。
+          _syncMeta.touch('tracking', entry.key, nowMs: _nowMs());
+        }
+      }
+    }
+    await _write(_followStatesFile, {
       for (final entry in states.entries) entry.key: entry.value.toJson(),
     });
     _followStates
       ..clear()
       ..addAll(states);
+    if (!_applyingSync) await _saveSyncMeta();
   }
 
   Future<void> _saveFavorites(Map<String, Drama> favorites) async {
-    await _write(_userFile(_current, 'favorites'), [
+    if (!_applyingSync) {
+      for (final id in favorites.keys) {
+        if (!_favorites.containsKey(id)) {
+          _syncMeta.touch('tracking', id, nowMs: _nowMs());
+        }
+      }
+      for (final id in _favorites.keys) {
+        if (!favorites.containsKey(id)) {
+          _syncMeta.tombstone('tracking', id, nowMs: _nowMs());
+        }
+      }
+    }
+    await _write(_favoritesFile, [
       for (final drama in favorites.values) drama.toJson(),
     ]);
     _favorites
       ..clear()
       ..addAll(favorites);
+    if (!_applyingSync) await _saveSyncMeta();
   }
 
-  Future<void> _saveHistory(Iterable<WatchEntry> entries) async {
+  Future<void> _saveHistory(
+    Iterable<WatchEntry> entries, {
+    bool tombstoneRemoved = false,
+  }) async {
     final rows = entries.toList();
-    await _write(_userFile(_current, 'history'), [
+    if (!_applyingSync) {
+      final newById = {for (final entry in rows) entry.drama.id: entry};
+      for (final entry in rows) {
+        final previous = _history[entry.drama.id];
+        if (previous == null ||
+            previous.episode != entry.episode ||
+            previous.position != entry.position ||
+            previous.duration != entry.duration) {
+          _syncMeta.touch(
+            'history',
+            entry.drama.id,
+            updatedAt: entry.updatedAt.millisecondsSinceEpoch,
+          );
+        }
+      }
+      for (final id in _history.keys) {
+        if (newById.containsKey(id)) continue;
+        if (tombstoneRemoved) {
+          _syncMeta.tombstone('history', id, nowMs: _nowMs());
+        } else {
+          // 300 項截斷唔係刪除：只清書記，唔發墓碑。
+          _syncMeta.forget('history', id);
+        }
+      }
+    }
+    await _write(_historyFile, [
       for (final entry in rows) entry.toJson(),
     ]);
     _history
       ..clear()
       ..addEntries(rows.map((entry) => MapEntry(entry.drama.id, entry)));
+    if (!_applyingSync) await _saveSyncMeta();
   }
 
   Future<void> toggleFavorite(Drama drama) {
@@ -1188,7 +1668,7 @@ class LocalStore extends ChangeNotifier {
     final epoch = _epoch;
     return _queue(() async {
       if (locked || epoch != _epoch) return;
-      await _saveHistory(const []);
+      await _saveHistory(const [], tombstoneRemoved: true);
       _notify();
     });
   }
@@ -1206,6 +1686,7 @@ class LocalStore extends ChangeNotifier {
       if (removed.isEmpty) return;
       await _saveHistory(
         _history.values.where((entry) => !removed.contains(entry.drama.id)),
+        tombstoneRemoved: true,
       );
       _notify();
     });
@@ -1286,164 +1767,21 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
-  void _requireAdmin() {
-    if (locked || !profile.admin) throw StateError('仅管理员可以修改此设置');
+  void _requireWritable() {
+    if (locked) throw StateError('记录已锁定');
   }
-
-  Future<void> _checkPin(LocalProfile target, String pin) async {
-    if (DateTime.now().isBefore(_retryAfter)) {
-      throw StateError('密码输入过于频繁，请稍后再试');
-    }
-    if (!await checkProfilePin(target, pin)) {
-      _failures++;
-      if (_failures >= 3) {
-        _retryAfter = DateTime.now().add(
-          Duration(seconds: (_failures * 2).clamp(0, 30)),
-        );
-      }
-      throw StateError('密码不正确');
-    }
-    _failures = 0;
-  }
-
-  Future<void> _saveUsers(
-    List<LocalProfile> profiles,
-    String active,
-    bool? forceLogin,
-  ) => _write(_usersFile, {
-    'profiles': [for (final profile in profiles) profile.toJson()],
-    'active': active,
-    'forceLogin': ?forceLogin,
-  });
-
-  Future<void> switchProfile(String id, {String pin = ''}) => _queue(() async {
-    if (_configurationError != null) throw StateError(_configurationError!);
-    final target = _profiles.firstWhere((profile) => profile.id == id);
-    await _checkPin(target, pin);
-    await _saveUsers(_profiles, id, _forceLogin);
-    _current = id;
-    _locked = false;
-    try {
-      await _loadUser();
-    } on FileSystemException catch (error) {
-      DiaryService.add('[存储] 读写本地记录失败，原有记录已保留：$error');
-      _block(_unreadable);
-    }
-    _epoch++;
-    _notify();
-  });
-  void lock() {
-    if (!profile.protected) return;
-    _locked = true;
-    _epoch++;
-    _notify();
-  }
-
-  Future<void> saveProfile({
-    String? id,
-    required String name,
-    required List<String> sources,
-    required bool download,
-    String? pin,
-  }) => _queue(() async {
-    _requireAdmin();
-    final old = _profiles.where((profile) => profile.id == id).firstOrNull;
-    final targetId = old?.id ?? randomProfileToken();
-    final cleanName = name.trim();
-    if (cleanName.isEmpty || cleanName.length > 40) {
-      throw StateError('用户名需要 1 至 40 个字符');
-    }
-    if (sources.any((source) => !validSourceId(source))) {
-      throw StateError('站源无效');
-    }
-    if (targetId != 'default' &&
-        !_profiles.firstWhere((profile) => profile.admin).protected) {
-      throw StateError('请先为管理员设置密码，再创建或修改其他用户');
-    }
-    if (old == null && _profiles.length >= 20) {
-      throw StateError('最多支持 20 个本地用户');
-    }
-    var salt = old?.salt ?? '', hash = old?.pinHash ?? '';
-    if (pin != null) {
-      if (pin.isEmpty) {
-        if (targetId == 'default' && _profiles.length > 1) {
-          throw StateError('存在其他用户时不能取消管理员密码');
-        }
-        salt = '';
-        hash = '';
-      } else {
-        if (pin.length < 6 || pin.length > 128) {
-          throw StateError('密码需要 6 至 128 个字符');
-        }
-        salt = randomProfileToken();
-        hash = await _pinHasher(pin, salt);
-      }
-    }
-    _requireAdmin();
-    final updated = LocalProfile(
-      id: targetId,
-      name: cleanName,
-      admin: targetId == 'default',
-      sources: sources.toSet().toList(),
-      download: download,
-      salt: salt,
-      pinHash: hash,
-    );
-    final profiles =
-        [
-          for (final profile in _profiles)
-            if (profile.id != targetId) profile,
-          updated,
-        ]..sort(
-          (a, b) => a.admin
-              ? -1
-              : b.admin
-              ? 1
-              : a.name.compareTo(b.name),
-        );
-    await _saveUsers(profiles, _current, _forceLogin);
-    _profiles = profiles;
-    _notify();
-  });
-  Future<void> deleteProfile(String id) => _queue(() async {
-    _requireAdmin();
-    if (id == 'default') throw StateError('不能删除管理员');
-    final profiles = _profiles.where((profile) => profile.id != id).toList();
-    await _saveUsers(profiles, _current, _forceLogin);
-    _profiles = profiles;
-    await files.remove('users/$id').catchError((Object _) {});
-    _notify();
-  });
 
   Future<String> exportBackup({Iterable<String> modules = const []}) async {
     await _writes.catchError((Object _) {});
-    _requireAdmin();
-    final libraries = <String, Object?>{};
-    for (final profile in _profiles) {
-      Future<Object?> read(String name) =>
-          _readFile(_userFile(profile.id, name));
-      final settings = _map(await read('settings'));
-      final favorites = _list(await read('favorites'));
-      final ids = {
-        for (final row in favorites)
-          if (row is Map) row['id'],
-      };
-      libraries[profile.id] = {
-        'history': _list(await read('history')),
-        'favorites': favorites,
-        'followStates': _map(await read('followStates'))
-          ..removeWhere((id, _) => !ids.contains(id)),
-        'source': settings['source'] is String ? settings['source'] : '',
-        'playback': _map(settings['playback']),
-        'downloadPreferences': _map(settings['downloadPreferences']),
-        'recentSearches': _list(settings['recentSearches']),
-        'favoriteTags': _list(settings['favoriteTags']),
-      };
-    }
+    _requireWritable();
+    final favorites = _list(await _readFile(_favoritesFile));
+    final ids = {
+      for (final row in favorites)
+        if (row is Map) row['id'],
+    };
     final content = jsonEncode({
-      'schema': 1,
+      'schema': 2,
       'app': 'zhenguojian',
-      'profiles': _profiles.map((profile) => profile.toJson()).toList(),
       'displayMode': displayMode,
       'themeMode': themeMode,
       'chineseScript': chineseScript,
@@ -1456,7 +1794,6 @@ class LocalStore extends ChangeNotifier {
       'coverCardAspect': coverCardAspect,
       'coverCardAspects': _map(_settings['coverCardAspects']),
       'coverCardAspectSearch': coverCardAspectSearch,
-      'forceLogin': forceLogin,
       'checkUpdates': checkUpdates,
       'shareUsage': shareUsage,
       'exportAfterDownload': autoExport,
@@ -1466,7 +1803,19 @@ class LocalStore extends ChangeNotifier {
       'sourceSwitches': _map(_settings['sourceSwitches']),
       'sourceOrder': sourceOrder,
       'modules': modules.where(validSourceId).toSet().toList(),
-      'libraries': libraries,
+      'library': {
+        'history': _list(await _readFile(_historyFile)),
+        'favorites': favorites,
+        'followStates': _map(await _readFile(_followStatesFile))
+          ..removeWhere((id, _) => !ids.contains(id)),
+        'source': _userSettings['source'] is String
+            ? _userSettings['source']
+            : '',
+        'playback': _map(_userSettings['playback']),
+        'downloadPreferences': _map(_userSettings['downloadPreferences']),
+        'recentSearches': _list(_userSettings['recentSearches']),
+        'favoriteTags': _list(_userSettings['favoriteTags']),
+      },
     });
     if (utf8.encode(content).length > 8 * 1024 * 1024) {
       throw StateError('备份超过 8 MiB 保存上限，请先整理记录；尚未写出备份文件');
@@ -1480,10 +1829,11 @@ class LocalStore extends ChangeNotifier {
       throw const FormatException('备份文件过大');
     }
     final data = jsonDecode(content) as Map<String, dynamic>;
-    if (data['schema'] != 1 || data['app'] != 'zhenguojian') {
+    if (data['app'] != 'zhenguojian' ||
+        (data['schema'] != 1 && data['schema'] != 2)) {
       throw const FormatException('不支持的备份格式');
     }
-    final profiles = _readProfiles(data['profiles']);
+    if (data['schema'] == 1) _readLegacyProfiles(data['profiles']);
     if (data.containsKey('themeMode') &&
         !_themeModes.contains(data['themeMode'])) {
       throw const FormatException('备份主题设置无效');
@@ -1522,9 +1872,6 @@ class LocalStore extends ChangeNotifier {
         throw const FormatException('备份卡片封面设置无效');
       }
     }
-    if (data.containsKey('forceLogin') && data['forceLogin'] is! bool) {
-      throw const FormatException('备份登录设置无效');
-    }
     if (_backupFlags.any(
       (key) => data.containsKey(key) && data[key] is! bool,
     )) {
@@ -1556,67 +1903,121 @@ class LocalStore extends ChangeNotifier {
         throw const FormatException('备份模块列表无效');
       }
     }
-    final libraries = data['libraries'] as Map;
-    for (final profile in profiles) {
-      final library = libraries[profile.id] as Map;
-      final history = library['history'] as List,
-          favorites = library['favorites'] as List;
-      if (history.length > 300 || favorites.length > 20000) {
-        throw const FormatException('备份记录过多');
-      }
-      for (final row in history) {
-        WatchEntry.fromJson(Map<String, dynamic>.from(row as Map));
-      }
-      for (final row in favorites) {
-        Drama.fromJson(Map<String, dynamic>.from(row as Map));
-      }
-      final states = library['followStates'] as Map? ?? {};
-      final favoriteIds = favorites.map((row) => (row as Map)['id']).toSet();
-      if (states.length > 20000 ||
-          states.keys.any((id) => id is! String || !favoriteIds.contains(id))) {
-        throw const FormatException('备份追剧状态无效');
-      }
-      for (final row in states.values) {
-        FollowState.fromJson(Map<String, dynamic>.from(row as Map));
-      }
-      if (library['source'] is! String) {
-        throw const FormatException('备份设置无效');
-      }
-      PlaybackPreferences.fromJson(
-        Map<String, dynamic>.from(library['playback'] as Map? ?? {}),
-      );
-      DownloadPreferences.fromJson(
-        Map<String, dynamic>.from(library['downloadPreferences'] as Map? ?? {}),
-      );
-      final searches = library['recentSearches'] as List? ?? [];
-      if (searches.length > 20 ||
-          searches.any(
-            (value) => value is! String || value.runes.length > 80,
-          )) {
-        throw const FormatException('备份搜索记录无效');
-      }
-      final savedTags = library['favoriteTags'] as List? ?? [];
-      if (savedTags.length > 500) {
-        throw const FormatException('备份收藏标签过多');
-      }
-      for (final row in savedTags) {
-        final item = FavoriteTag.fromJson(
-          Map<String, dynamic>.from(row as Map),
-        );
-        if (item.source.isEmpty ||
-            !validSourceId(item.source) ||
-            item.tag.isEmpty ||
-            item.tag.runes.length > 80) {
-          throw const FormatException('备份收藏标签无效');
-        }
+    if (data['schema'] == 2) {
+      _validateLibrary(data['library'] as Map);
+    } else {
+      final libraries = data['libraries'] as Map;
+      for (final profile in _readLegacyProfiles(data['profiles'])) {
+        _validateLibrary(libraries[profile.id] as Map);
       }
     }
     return data;
   }
 
+  void _validateLibrary(Map<dynamic, dynamic> library) {
+    final history = library['history'] as List,
+        favorites = library['favorites'] as List;
+    if (history.length > 300 || favorites.length > 20000) {
+      throw const FormatException('备份记录过多');
+    }
+    for (final row in history) {
+      WatchEntry.fromJson(Map<String, dynamic>.from(row as Map));
+    }
+    for (final row in favorites) {
+      Drama.fromJson(Map<String, dynamic>.from(row as Map));
+    }
+    final states = library['followStates'] as Map? ?? {};
+    final favoriteIds = favorites.map((row) => (row as Map)['id']).toSet();
+    if (states.length > 20000 ||
+        states.keys.any((id) => id is! String || !favoriteIds.contains(id))) {
+      throw const FormatException('备份追剧状态无效');
+    }
+    for (final row in states.values) {
+      FollowState.fromJson(Map<String, dynamic>.from(row as Map));
+    }
+    if (library['source'] is! String) {
+      throw const FormatException('备份设置无效');
+    }
+    PlaybackPreferences.fromJson(
+      Map<String, dynamic>.from(library['playback'] as Map? ?? {}),
+    );
+    DownloadPreferences.fromJson(
+      Map<String, dynamic>.from(library['downloadPreferences'] as Map? ?? {}),
+    );
+    final searches = library['recentSearches'] as List? ?? [];
+    if (searches.length > 20 ||
+        searches.any(
+          (value) => value is! String || value.runes.length > 80,
+        )) {
+      throw const FormatException('备份搜索记录无效');
+    }
+    final savedTags = library['favoriteTags'] as List? ?? [];
+    if (savedTags.length > 500) {
+      throw const FormatException('备份收藏标签过多');
+    }
+    for (final row in savedTags) {
+      final item = FavoriteTag.fromJson(
+        Map<String, dynamic>.from(row as Map),
+      );
+      if (item.source.isEmpty ||
+          !validSourceId(item.source) ||
+          item.tag.isEmpty ||
+          item.tag.runes.length > 80) {
+        throw const FormatException('备份收藏标签无效');
+      }
+    }
+  }
+
   Future<void> _installBackup(Map<String, dynamic> data) async {
-    final profiles = _readProfiles(data['profiles']);
-    final libraries = data['libraries'] as Map;
+    _LibraryData library;
+    if (data['schema'] == 2) {
+      final raw = data['library'] as Map;
+      library = _parseLibrary(
+        history: raw['history'],
+        favorites: raw['favorites'],
+        states: raw['followStates'] ?? {},
+        checks: const {},
+        synced: const {},
+        site: const {},
+        userSettings: {
+          'source': raw['source'],
+          'playback': raw['playback'] ?? {},
+          'downloadPreferences': raw['downloadPreferences'] ?? {},
+          'recentSearches': raw['recentSearches'] ?? [],
+          'favoriteTags': raw['favoriteTags'] ?? [],
+        },
+      );
+    } else {
+      // 舊版多用戶備份：以管理員 profile 為主、其餘合併。
+      final profiles = _readLegacyProfiles(data['profiles']);
+      final libraries = data['libraries'] as Map;
+      _LibraryData parse(_LegacyProfile profile) {
+        final raw = libraries[profile.id] as Map;
+        return _parseLibrary(
+          history: raw['history'],
+          favorites: raw['favorites'],
+          states: raw['followStates'] ?? {},
+          checks: const {},
+          synced: const {},
+          site: const {},
+          userSettings: {
+            'source': raw['source'],
+            'playback': raw['playback'] ?? {},
+            'downloadPreferences': raw['downloadPreferences'] ?? {},
+            'recentSearches': raw['recentSearches'] ?? [],
+            'favoriteTags': raw['favoriteTags'] ?? [],
+          },
+        );
+      }
+
+      library = parse(profiles.firstWhere((profile) => profile.admin));
+      for (final profile in profiles) {
+        if (profile.admin) continue;
+        library = _mergeLibraries(library, parse(profile));
+      }
+    }
+    final history = library.history.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final contents = <String, Object?>{
       _settingsFile: {
         ..._settings,
@@ -1647,28 +2048,27 @@ class LocalStore extends ChangeNotifier {
           'coverCardAspectSearch': aspect,
       },
       _usersFile: {
-        'profiles': [for (final profile in profiles) profile.toJson()],
-        'active': profiles.firstWhere((profile) => profile.admin).id,
-        if (data['forceLogin'] case final bool force) 'forceLogin': force,
+        'version': 2,
+        'singleUser': true,
+        'migratedFrom': 'backup',
+        'migratedAt': DateTime.now().millisecondsSinceEpoch,
       },
+      _historyFile: [for (final entry in history.take(300)) entry.toJson()],
+      _favoritesFile: [
+        for (final drama in library.favorites.values) drama.toJson(),
+      ],
+      _followStatesFile: {
+        for (final entry in library.states.entries)
+          if (library.favorites.containsKey(entry.key))
+            entry.key: entry.value.toJson(),
+      },
+      _followChecksFile: const {},
+      _librarySyncFile: const {},
+      _librarySiteFile: const {},
+      _userSettingsFile: library.userSettings,
     };
-    for (final profile in profiles) {
-      final library = libraries[profile.id] as Map;
-      contents.addAll({
-        _userFile(profile.id, 'history'): library['history'],
-        _userFile(profile.id, 'favorites'): library['favorites'],
-        _userFile(profile.id, 'followStates'): library['followStates'] ?? {},
-        _userFile(profile.id, 'followChecks'): const {},
-        _userFile(profile.id, 'settings'): {
-          'source': library['source'],
-          'playback': library['playback'] ?? {},
-          'downloadPreferences': library['downloadPreferences'] ?? {},
-          'recentSearches': library['recentSearches'] ?? [],
-          'favoriteTags': library['favoriteTags'] ?? [],
-        },
-      });
-    }
     try {
+      // replaceAll 會清走同步書記檔：還原後需重新配對、全量推送。
       await files.replaceAll(contents);
     } catch (_) {
       throw StateError('未能保存，原有记录已保留；请检查存储空间和权限后重试');
@@ -1683,54 +2083,14 @@ class LocalStore extends ChangeNotifier {
   }
 
   Future<void> importBackup(String content) => _queue(() async {
-    _requireAdmin();
+    _requireWritable();
     await _installBackup(validateBackup(content));
   });
 
-  Future<LocalProfile?> _originalAdmin() async {
-    Object? records;
-    try {
-      final users = await files.read(_usersFile);
-      if (users is Map) records = users['profiles'];
-    } catch (_) {}
-    if (records == null) {
-      try {
-        final raw = preferences.getString(LocalSnapshot.storageKey);
-        final values = raw == null
-            ? null
-            : (jsonDecode(raw) as Map)['values'] as Map;
-        records = jsonDecode(
-          (values?['profiles'] as String?) ??
-              preferences.getString('profiles') ??
-              '[]',
-        );
-      } catch (_) {}
-    }
-    for (final row in _list(records)) {
-      if (row is Map && row['admin'] == true) {
-        try {
-          return LocalProfile.fromJson(Map<String, dynamic>.from(row));
-        } catch (_) {}
-      }
-    }
-    return null;
-  }
-
-  Future<void> recoverBackup(String content, {required String pin}) =>
-      _queue(() async {
-        if (_configurationError == null) throw StateError('请从设置中恢复备份');
-        final data = validateBackup(content);
-        final originalAdmin = await _originalAdmin();
-        final backupAdmin = _readProfiles(
-          data['profiles'],
-        ).firstWhere((profile) => profile.admin);
-        final verifier = originalAdmin?.protected == true
-            ? originalAdmin!
-            : backupAdmin;
-        if (!verifier.protected) throw StateError('无法验证管理员身份，请使用包含管理员密码的备份恢复');
-        await _checkPin(verifier, pin);
-        await _installBackup(data);
-      });
+  Future<void> recoverBackup(String content) => _queue(() async {
+    if (_configurationError == null) throw StateError('请从设置中恢复备份');
+    await _installBackup(validateBackup(content));
+  });
 
   Future<String> exportRecoveryData() async {
     if (_configurationError == null) throw StateError('请从设置中导出备份');
@@ -1745,21 +2105,327 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
+  // ---- 帳號同步 API（同步引擎用）----
+
+  SyncState get syncState => _syncState;
+
+  Future<void> saveSyncState(SyncState state) => _queue(() async {
+    _syncState = state;
+    await _write(_syncStateFile, state.toJson());
+    _notify();
+  });
+
+  /// 各 collection 目前活項目數（同步狀態頁顯示）。
+  Map<String, int> syncCounts() => {
+    'tracking': _syncMeta.items['tracking']?.length ?? 0,
+    'favorites': _syncMeta.items['favorites']?.length ?? 0,
+    'history': _syncMeta.items['history']?.length ?? 0,
+    'settings': _syncMeta.items['settings']?.length ?? 0,
+    'modules': _syncMeta.items['modules']?.length ?? 0,
+  };
+
+  /// 模組清單變化時由引擎呼叫：以 payload JSON 做 diff，
+  /// 有變才 touch（payload 存書記檔，下次 diff 用）。
+  Future<void> syncTouchModules(Map<String, String> payloads) =>
+      _queue(() async {
+        if (locked) return;
+        var changed = false;
+        for (final entry in payloads.entries) {
+          if (_syncMeta.modulePayloads[entry.key] != entry.value) {
+            _syncMeta.modulePayloads[entry.key] = entry.value;
+            _syncMeta.touch('modules', entry.key, nowMs: _nowMs());
+            changed = true;
+          }
+        }
+        for (final id in _syncMeta.modulePayloads.keys.toList()) {
+          if (!payloads.containsKey(id)) {
+            _syncMeta.modulePayloads.remove(id);
+            _syncMeta.tombstone('modules', id, nowMs: _nowMs());
+            changed = true;
+          }
+        }
+        if (changed) await _saveSyncMeta();
+      });
+
+  /// 組出要推送的 dirty 項目（data 由現行資料即時生成；
+  /// 已不存在的項目轉墓碑）。
+  List<SyncItem> syncSnapshot() {
+    final items = <SyncItem>[];
+    final tombstoned = {
+      for (final item in _syncMeta.tombstones)
+        '${item.collection}\u0000${item.id}',
+    };
+    for (final entry in _syncMeta.dirty.entries) {
+      final collection = entry.key;
+      for (final id in entry.value) {
+        final ts = _syncMeta.localUpdatedAt(collection, id);
+        final deleted = tombstoned.contains('$collection\u0000$id');
+        Object? data;
+        if (!deleted) {
+          data = switch (collection) {
+            'tracking' => switch (_favorites[id]) {
+              final Drama drama => {
+                'drama': drama.toJson(),
+                'state': _followStates[id]?.toJson() ??
+                    FollowState.initial(drama).toJson(),
+              },
+              _ => null,
+            },
+            'history' => _history[id]?.toJson(),
+            'favorites' => switch (parseSyncFavoriteId(id)) {
+              final parsed? => _librarySite[parsed.source]
+                  ?.where((drama) => drama.id == parsed.dramaId)
+                  .firstOrNull
+                  ?.toJson(),
+              _ => null,
+            },
+            'settings' => _settingPayload(id),
+            'modules' => switch (_syncMeta.modulePayloads[id]) {
+              final String payload => jsonDecode(payload),
+              _ => null,
+            },
+            _ => null,
+          };
+        }
+        items.add(
+          SyncItem(
+            collection: collection,
+            id: id,
+            data: data,
+            updatedAt: ts,
+            deleted: deleted || data == null,
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  Object? _settingPayload(String id) {
+    final parsed = parseSyncSettingId(id);
+    if (parsed == null) return null;
+    return switch (parsed.scope) {
+      'global' => _settings[parsed.key],
+      'user' => _userSettings[parsed.key],
+      'moduleSetting' => moduleSettingsMap[parsed.source]?[parsed.sub],
+      'favoriteTag' => _allStoredFavoriteTags()
+          .where((tag) => tag.source == parsed.source && tag.tag == parsed.sub)
+          .firstOrNull
+          ?.toJson(),
+      _ => null,
+    };
+  }
+
+  /// 套用遠端項目（LWW，書記 applyRemote 把關 echo 抑制）：
+  /// 回傳模組套用計劃（install/uninstall 清單）畀引擎執行。
+  Future<({List<SyncItem> install, List<String> uninstall})> applySyncItems(
+    List<SyncItem> remote, {
+    required int epoch,
+  }) async {
+    var plan = (install: <SyncItem>[], uninstall: <String>[]);
+    await _queue(() async {
+      if (locked || epoch != _epoch) return;
+      final winners = <SyncItem>[];
+      for (final item in remote) {
+        if (!syncRemoteWins(
+          _syncMeta.localUpdatedAt(item.collection, item.id),
+          item.updatedAt,
+        )) {
+          continue;
+        }
+        _syncMeta.applyRemote(item);
+        winners.add(item);
+      }
+      if (winners.isEmpty) return;
+      _applyingSync = true;
+      try {
+        final favorites = Map.of(_favorites);
+        final states = Map.of(_followStates);
+        var favoritesChanged = false;
+        var statesChanged = false;
+        final history = Map.of(_history);
+        var historyChanged = false;
+        final site = Map.of(_librarySite);
+        var siteChanged = false;
+        var global = Map.of(_settings);
+        var globalChanged = false;
+        var user = Map.of(_userSettings);
+        var userChanged = false;
+        final install = <SyncItem>[];
+        final uninstall = <String>[];
+        for (final item in winners) {
+          try {
+            switch (item.collection) {
+              case 'tracking':
+                if (item.deleted) {
+                  if (favorites.remove(item.id) != null) {
+                    favoritesChanged = true;
+                  }
+                  if (states.remove(item.id) != null) statesChanged = true;
+                } else if (item.data is Map) {
+                  final map = Map<String, dynamic>.from(item.data as Map);
+                  final drama = Drama.fromJson(
+                    Map<String, dynamic>.from(map['drama'] as Map),
+                  );
+                  if (drama.id.isEmpty) break;
+                  final previous = favorites[drama.id];
+                  favorites[drama.id] =
+                      previous?.merge(drama) ?? drama;
+                  favoritesChanged = true;
+                  if (map['state'] is Map) {
+                    states[drama.id] = FollowState.fromJson(
+                      Map<String, dynamic>.from(map['state'] as Map),
+                    );
+                    statesChanged = true;
+                  }
+                }
+              case 'history':
+                if (item.deleted) {
+                  if (history.remove(item.id) != null) historyChanged = true;
+                } else if (item.data is Map) {
+                  final entry = WatchEntry.fromJson(
+                    Map<String, dynamic>.from(item.data as Map),
+                  );
+                  final previous = history[entry.drama.id];
+                  history[entry.drama.id] = previous == null
+                      ? entry
+                      : WatchEntry(
+                          drama: previous.drama.merge(entry.drama),
+                          episode: entry.episode,
+                          position: entry.position,
+                          duration: entry.duration,
+                          updatedAt: entry.updatedAt,
+                        );
+                  historyChanged = true;
+                }
+              case 'favorites':
+                final parsed = parseSyncFavoriteId(item.id);
+                if (parsed == null) break;
+                final list = [...?site[parsed.source]];
+                if (item.deleted) {
+                  final before = list.length;
+                  list.removeWhere((drama) => drama.id == parsed.dramaId);
+                  if (list.length != before) siteChanged = true;
+                } else if (item.data is Map) {
+                  final drama = Drama.fromJson(
+                    Map<String, dynamic>.from(item.data as Map),
+                  );
+                  final index = list.indexWhere((d) => d.id == drama.id);
+                  if (index >= 0) {
+                    list[index] = list[index].merge(drama);
+                  } else {
+                    list.add(drama);
+                  }
+                  siteChanged = true;
+                }
+                if (list.isEmpty) {
+                  site.remove(parsed.source);
+                } else {
+                  site[parsed.source] = list;
+                }
+              case 'settings':
+                final parsed = parseSyncSettingId(item.id);
+                if (parsed == null) break;
+                switch (parsed.scope) {
+                  case 'global':
+                    if (syncExcludedGlobalKeys.contains(parsed.key)) break;
+                    if (item.deleted) {
+                      if (global.remove(parsed.key) != null) {
+                        globalChanged = true;
+                      }
+                    } else {
+                      global[parsed.key] = item.data;
+                      globalChanged = true;
+                    }
+                  case 'user':
+                    if (syncExcludedUserKeys.contains(parsed.key)) break;
+                    if (parsed.key == 'playback' && !item.deleted) {
+                      PlaybackPreferences.fromJson(
+                        Map<String, dynamic>.from(item.data as Map),
+                      );
+                    }
+                    if (item.deleted) {
+                      if (user.remove(parsed.key) != null) userChanged = true;
+                    } else {
+                      user[parsed.key] = item.data;
+                      userChanged = true;
+                    }
+                  case 'moduleSetting':
+                    final modules = {
+                      for (final entry in moduleSettingsMap.entries)
+                        entry.key: Map<String, dynamic>.from(entry.value),
+                    };
+                    final values = modules[parsed.source] ??= {};
+                    if (item.deleted) {
+                      values.remove(parsed.sub);
+                    } else {
+                      values[parsed.sub] = item.data;
+                    }
+                    global['moduleSettings'] = modules;
+                    globalChanged = true;
+                  case 'favoriteTag':
+                    final tags = _allStoredFavoriteTags().toList();
+                    tags.removeWhere(
+                      (tag) =>
+                          tag.source == parsed.source && tag.tag == parsed.sub,
+                    );
+                    if (!item.deleted && item.data is Map) {
+                      tags.add(
+                        FavoriteTag.fromJson(
+                          Map<String, dynamic>.from(item.data as Map),
+                        ),
+                      );
+                    }
+                    user['favoriteTags'] = [
+                      for (final tag in tags) tag.toJson(),
+                    ];
+                    userChanged = true;
+                }
+              case 'modules':
+                if (item.deleted) {
+                  uninstall.add(item.id);
+                } else {
+                  install.add(item);
+                }
+            }
+          } catch (_) {}
+        }
+        if (statesChanged) await _saveStates(states);
+        if (favoritesChanged) await _saveFavorites(favorites);
+        if (historyChanged) {
+          final sorted = history.values.toList()
+            ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+          await _saveHistory(sorted.take(300));
+        }
+        if (siteChanged) {
+          await _write(_librarySiteFile, {
+            for (final entry in site.entries)
+              entry.key: [for (final drama in entry.value) drama.toJson()],
+          });
+          _librarySite = site;
+        }
+        if (globalChanged) await _saveSettings(global);
+        if (userChanged) await _writeUserSettings(user);
+        plan = (install: install, uninstall: uninstall);
+      } finally {
+        _applyingSync = false;
+      }
+      await _saveSyncMeta();
+      _notify();
+    });
+    return plan;
+  }
+
+  /// 引擎推送成功後清除 dirty（只清 ts 未變的）。
+  Future<void> syncClearPushed(List<SyncItem> pushed) => _queue(() async {
+    _syncMeta.clearPushed(pushed);
+    await _write(_syncMetaFile, _syncMeta.toJson());
+  });
+
   Future<void> reload() => _queue(() async {
-    final previousProfiles = _configurationError == null
-        ? jsonEncode(_profiles)
-        : null;
-    final previousId = _current;
-    final previousLocked = locked;
     await preferences.reload();
     await _initialize();
-    if (_configurationError == null &&
-        previousProfiles == jsonEncode(_profiles) &&
-        previousId == _current) {
-      _locked = previousLocked;
-    } else {
-      _epoch++;
-    }
+    _epoch++;
     _notify();
   });
 

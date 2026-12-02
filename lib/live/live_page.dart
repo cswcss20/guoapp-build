@@ -354,7 +354,7 @@ class _LivePageState extends State<LivePage> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 220,
-        mainAxisExtent: 64,
+        mainAxisExtent: 176,
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
       ),
@@ -504,11 +504,37 @@ class _ChannelTile extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              children: [
-                Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _LiveCover(channel: channel),
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,15 +558,75 @@ class _ChannelTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(
-                  Icons.play_circle_outline_rounded,
-                  color: colors.onSurfaceVariant,
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 直播間封面圖：用頻道自己的 headers（Referer/User-Agent）攞圖，
+/// 封面地址失效時退回 logo 地址再試，兩者都唔得就顯示佔位圖。
+/// 直播截圖會不斷更新，唔入海報磁碟快取，靠 Flutter 圖片快取。
+class _LiveCover extends StatefulWidget {
+  const _LiveCover({required this.channel});
+  final LiveChannel channel;
+
+  @override
+  State<_LiveCover> createState() => _LiveCoverState();
+}
+
+class _LiveCoverState extends State<_LiveCover> {
+  var _attempt = 0;
+
+  List<String> get _candidates => [
+    if (widget.channel.cover.isNotEmpty) widget.channel.cover,
+    if (widget.channel.logo.isNotEmpty &&
+        widget.channel.logo != widget.channel.cover)
+      widget.channel.logo,
+  ];
+
+  @override
+  void didUpdateWidget(covariant _LiveCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.channel.key != widget.channel.key ||
+        oldWidget.channel.coverUrl != widget.channel.coverUrl) {
+      _attempt = 0;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final placeholder = ColoredBox(
+      color: colors.surfaceContainerHighest,
+      child: Center(
+        child: Icon(
+          Icons.live_tv_outlined,
+          size: 32,
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+    );
+    final candidates = _candidates;
+    if (_attempt >= candidates.length) return placeholder;
+    final headers = widget.channel.headers;
+    return Image.network(
+      candidates[_attempt],
+      headers: headers.isEmpty ? null : headers,
+      fit: BoxFit.cover,
+      cacheWidth: 440,
+      excludeFromSemantics: true,
+      loadingBuilder: (_, child, progress) =>
+          progress == null ? child : placeholder,
+      errorBuilder: (_, _, _) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _attempt++);
+        });
+        return placeholder;
+      },
     );
   }
 }
@@ -551,18 +637,11 @@ LiveRepository? _shared;
 
 LiveRepository sharedLiveRepository() => _shared ??= LiveRepository();
 
-/// 按当前用户取直播收藏/最近观看存储；切换用户时重建，避免串号。
+/// 直播收藏/最近观看存储（單用戶，全局一份）。
 LiveStore? _liveStore;
-String _liveStoreProfile = '';
 
-LiveStore liveStoreFor(LocalStore owner) {
-  if (_liveStore == null || _liveStoreProfile != owner.profile.id) {
-    _liveStore?.dispose();
-    _liveStore = LiveStore(owner.preferences, owner.profile.id)..load();
-    _liveStoreProfile = owner.profile.id;
-  }
-  return _liveStore!;
-}
+LiveStore liveStoreFor(LocalStore owner) =>
+    _liveStore ??= LiveStore(owner.preferences)..load();
 
 /// 打开直播页（首页与我的页的入口都走这里）。
 Future<void> openLive(

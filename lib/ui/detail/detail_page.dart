@@ -225,7 +225,6 @@ class _DetailPageState extends State<DetailPage> {
   bool get _comic => SourceSite.byId(widget.drama.source).comic;
 
   bool get _canDownload =>
-      !_comic &&
       AppScope.of(context).repository.supportsDownloads &&
       widget.store.canDownload;
 
@@ -479,19 +478,14 @@ class _DetailPageState extends State<DetailPage> {
     if (query.isEmpty || !widget.store.allowsSource(drama.source)) return;
     unawaited(HapticFeedback.selectionClick());
     try {
-      final added = await widget.store.toggleFavoriteTag(
-        drama.source,
-        query,
-      );
+      final added = await widget.store.toggleFavoriteTag(drama.source, query);
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             persist: false,
-            content: Text(
-              zh(added ? '已收藏标签「$query」' : '已取消收藏标签「$query」'),
-            ),
+            content: Text(zh(added ? '已收藏标签「$query」' : '已取消收藏标签「$query」')),
           ),
         );
     } catch (failure) {
@@ -1046,10 +1040,7 @@ class _DetailPageState extends State<DetailPage> {
                       drama: details.drama,
                       height: m.follow,
                     ),
-                    DetailActionPills(
-                      drama: details.drama,
-                      height: m.follow,
-                    ),
+                    DetailActionPills(drama: details.drama, height: m.follow),
                   ],
                 ),
               ),
@@ -1124,9 +1115,7 @@ class _DetailPageState extends State<DetailPage> {
                               tag,
                               style: TextStyle(
                                 fontSize: m.tag,
-                                color: saved
-                                    ? colors.onPrimaryContainer
-                                    : null,
+                                color: saved ? colors.onPrimaryContainer : null,
                               ),
                             ),
                           ],
@@ -1338,10 +1327,7 @@ class _DetailPageState extends State<DetailPage> {
         ),
       ),
       if (details.currentIndex case final current?)
-        TextButton(
-          onPressed: () => _locate(current),
-          child: Text(zh('定位当前')),
-        ),
+        TextButton(onPressed: () => _locate(current), child: Text(zh('定位当前'))),
     ],
   );
 
@@ -1699,7 +1685,11 @@ class _EpisodeCell extends StatelessWidget {
       child: Semantics(
         button: true,
         label:
-            '${comic ? episode.title : named ? episode.label : '第 ${episode.number} 集'}'
+            '${comic
+                ? episode.title
+                : named
+                ? episode.label
+                : '第 ${episode.number} 集'}'
             '${episode.vip ? '，VIP' : ''}',
         excludeSemantics: true,
         child: Material(
