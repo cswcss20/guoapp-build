@@ -314,18 +314,34 @@ class SyncEngine extends ChangeNotifier {
         );
       }
       if (body != null) {
+        // Explicit Content-Length: some servers (incl. Python
+        // BaseHTTPRequestHandler) do not decode chunked request bodies.
+        final bytes = utf8.encode(jsonEncode(body));
         request.headers.contentType = ContentType.json;
-        request.write(jsonEncode(body));
+        request.contentLength = bytes.length;
+        request.add(bytes);
       }
       final response = await request.close().timeout(
         const Duration(seconds: 15),
       );
       final text = await response.transform(utf8.decoder).join();
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        throw const _SyncAuthFailure();
-      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError('服务器返回 ${response.statusCode}');
+        if (auth &&
+            (response.statusCode == 401 || response.statusCode == 403)) {
+          throw const _SyncAuthFailure();
+        }
+        var detail = '';
+        try {
+          final decodedError = jsonDecode(text);
+          if (decodedError is Map && decodedError['error'] is String) {
+            detail = decodedError['error'] as String;
+          }
+        } catch (_) {}
+        throw StateError(
+          detail.isEmpty
+              ? '服务器返回 ${response.statusCode}'
+              : '服务器返回 ${response.statusCode}：$detail',
+        );
       }
       final decoded = jsonDecode(text);
       return decoded is Map
