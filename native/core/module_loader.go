@@ -43,6 +43,7 @@ var moduleCapabilityTypes = map[string][]reflect.Type{
 	"catalogState":    {reflect.TypeFor[CatalogStateful]()},
 	"mediaAuth":       {reflect.TypeFor[MediaAuthorizer]()},
 	"library":         {reflect.TypeFor[LibraryProvider]()},
+	"comic":           {reflect.TypeFor[ComicProvider]()},
 }
 
 type ModuleRanking struct {
@@ -85,6 +86,7 @@ type ModuleManifest struct {
 	CoverAspect        string               `json:"coverAspect"`
 	Live               bool                 `json:"live"`
 	LivePublic         bool                 `json:"livePublic"`
+	Comic              bool                 `json:"comic"`
 
 	Rankings       []ModuleRanking `json:"rankings"`
 	MediaAuthPaths []string        `json:"mediaAuthPaths"`
@@ -213,6 +215,7 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		CoverAspect:        normalizeCoverAspect(module.manifest.CoverAspect),
 		Live:               module.manifest.Live,
 		LivePublic:         module.manifest.Live && module.manifest.LivePublic,
+		Comic:              module.manifest.Comic,
 	}
 }
 

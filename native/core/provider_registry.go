@@ -79,6 +79,10 @@ type SourceDescriptor struct {
 	// 未申報（預設 false）跟成人源一樣喺綠色模式整源隱藏。
 	// 只喺 Live 為 true 時有意義（descriptor 歸一化）。
 	LivePublic bool
+	// Comic 是模組申報「呢個係漫畫源」：前端詳情頁改開漫畫閱讀器
+	// （章節用 comicPages() 攞頁圖、核心負責攞圖同還原），唔入
+	// 播放器。未申報時為 false。
+	Comic              bool
 	ValidCategory      func(category string) bool
 	Rankings           []RankingBoard
 }
@@ -441,6 +445,23 @@ type AccountProvider interface {
 type LibraryProvider interface {
 	LibraryItems(ctx context.Context, kind string, page int) ([]Drama, bool, error)
 	LibraryWrite(ctx context.Context, kind string, drama LibraryDrama, add bool) error
+}
+
+// ComicPage 是漫畫一頁圖：URL 為絕對 http/https 地址，Referer 為
+// 攞圖時要帶的 Referer（可空），Bands 大於 1 時表示原圖按橫帶
+// 倒序打亂，核心攞圖後按帶數還原。帶數由模組自己計，核心只做
+// 通用還原，唔知站方算法。
+type ComicPage struct {
+	URL     string `json:"url"`
+	Referer string `json:"referer,omitempty"`
+	Bands   int    `json:"bands,omitempty"`
+}
+
+// ComicProvider 是模組申報的漫畫能力（manifest capability
+// "comic"）：ComicPages 按閱讀次序回傳一章的頁圖清單，task 形狀
+// 同 ResolveMedia 一致。
+type ComicProvider interface {
+	ComicPages(ctx context.Context, task Task) ([]ComicPage, error)
 }
 
 // DetailActionResult 是模組 detailAction 的回傳：OK 表示動作

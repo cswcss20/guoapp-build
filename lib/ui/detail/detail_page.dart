@@ -9,6 +9,7 @@ import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
+import '../comic/comic_reader_page.dart';
 import '../downloads/download_picker_page.dart';
 import '../player/playback_handle.dart';
 import '../../zh_script.dart';
@@ -221,7 +222,10 @@ class _DetailPageState extends State<DetailPage> {
     super.dispose();
   }
 
+  bool get _comic => SourceSite.byId(widget.drama.source).comic;
+
   bool get _canDownload =>
+      !_comic &&
       AppScope.of(context).repository.supportsDownloads &&
       widget.store.canDownload;
 
@@ -292,6 +296,11 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _autoplay() async {
     final details = _details!;
+    if (_comic) {
+      _autoplayPending = false;
+      if (_curtain && mounted) setState(() => _curtain = false);
+      return;
+    }
     if (!_autoplayPending || !mounted || details.loading) return;
     _autoplayPending = false;
     if (_ready && details.allowed) {
@@ -347,7 +356,8 @@ class _DetailPageState extends State<DetailPage> {
 
   void _preopen() {
     final details = _details!;
-    if (_handle != null ||
+    if (_comic ||
+        _handle != null ||
         _watching ||
         !mounted ||
         !_ready ||
@@ -362,8 +372,30 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
+  Future<void> _read(int index, {bool resume = false}) async {
+    final details = _details!;
+    if (!mounted || !details.allowed) return;
+    _watching = true;
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ComicReaderPage(
+          store: widget.store,
+          drama: details.drama,
+          episodes: details.episodes,
+          initialIndex: index,
+          resume: resume,
+        ),
+      ),
+    );
+    _watching = false;
+  }
+
   Future<bool> _play(int index, {bool resume = false}) async {
     final details = _details!;
+    if (_comic) {
+      await _read(index, resume: resume);
+      return true;
+    }
     final episode = details.episodes[index];
     if (episode.vip &&
         SourceSite.byId(details.drama.source).vipPrompt &&
@@ -1195,7 +1227,9 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Widget _playButton(DramaDetails details, _Metrics m) {
-    final label = details.watch != null && details.episodes.isNotEmpty
+    final label = _comic
+        ? zh('开始阅读')
+        : details.watch != null && details.episodes.isNotEmpty
         ? zh('继续播放 · 第 ${details.episodes[details.resumeIndex].number} 集')
         : zh('立即播放');
     return FocusRing(
@@ -1213,7 +1247,7 @@ class _DetailPageState extends State<DetailPage> {
             fontWeight: FontWeight.w700,
           ),
         ),
-        icon: const Icon(Icons.play_arrow_rounded),
+        icon: Icon(_comic ? Icons.menu_book_rounded : Icons.play_arrow_rounded),
         label: FadeSwitcher(
           child: Text(
             label,
@@ -1253,7 +1287,11 @@ class _DetailPageState extends State<DetailPage> {
   Widget _episodeError(DramaDetails details, bool autofocus) {
     return ErrorStatusView(
       key: const ValueKey('error'),
-      title: details.error != null ? '剧集信息暂时不可用' : '暂时没有可播放的集数',
+      title: details.error != null
+          ? '剧集信息暂时不可用'
+          : _comic
+          ? '暂时没有可阅读的话数'
+          : '暂时没有可播放的集数',
       message: details.error ?? '可以更新剧集信息后重试。',
       icon: Icons.error_outline_rounded,
       source: widget.drama.source,
@@ -1268,14 +1306,15 @@ class _DetailPageState extends State<DetailPage> {
   Widget _episodeTitle(DramaDetails details, _Metrics m) {
     final current = details.currentIndex;
     final summary = [
-      '${details.episodes.length} 集',
-      if (current != null) '当前第 ${details.episodes[current].number} 集',
+      '${details.episodes.length} ${_comic ? '话' : '集'}',
+      if (current != null)
+        '当前第 ${details.episodes[current].number} ${_comic ? '话' : '集'}',
     ].join(' · ');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          zh('选集'),
+          zh(_comic ? '选话' : '选集'),
           style: TextStyle(fontSize: m.section, fontWeight: FontWeight.w700),
         ),
         const SizedBox(width: 8),
@@ -1531,6 +1570,7 @@ class _DetailPageState extends State<DetailPage> {
             : ValueKey('episode-${episode.number}'),
         episode: episode,
         named: named,
+        comic: _comic,
         metrics: m,
         current: index == current,
         watched: current != null && index < current,
@@ -1621,6 +1661,7 @@ class _EpisodeCell extends StatelessWidget {
     super.key,
     required this.episode,
     required this.named,
+    this.comic = false,
     required this.metrics,
     required this.current,
     required this.watched,
@@ -1628,6 +1669,7 @@ class _EpisodeCell extends StatelessWidget {
   });
   final Episode episode;
   final bool named;
+  final bool comic;
   final _Metrics metrics;
   final bool current;
   final bool watched;
@@ -1657,7 +1699,7 @@ class _EpisodeCell extends StatelessWidget {
       child: Semantics(
         button: true,
         label:
-            '${named ? episode.label : '第 ${episode.number} 集'}'
+            '${comic ? episode.title : named ? episode.label : '第 ${episode.number} 集'}'
             '${episode.vip ? '，VIP' : ''}',
         excludeSemantics: true,
         child: Material(
@@ -1669,7 +1711,7 @@ class _EpisodeCell extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (named)
+                if (named || comic)
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       14,
@@ -1678,9 +1720,11 @@ class _EpisodeCell extends StatelessWidget {
                       0,
                     ),
                     child: Align(
-                      alignment: Alignment.centerLeft,
+                      alignment: comic && !named
+                          ? Alignment.center
+                          : Alignment.centerLeft,
                       child: Text(
-                        episode.label,
+                        comic ? episode.title : episode.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: style,

@@ -20,6 +20,7 @@ class SourceModule {
     this.coverAspect = '',
     this.live = false,
     this.livePublic = false,
+    this.comic = false,
     this.baseUrl = '',
     this.installed = false,
     this.previous = '',
@@ -51,6 +52,7 @@ class SourceModule {
     },
     live: json['live'] == true,
     livePublic: json['live'] == true && json['livePublic'] == true,
+    comic: json['comic'] == true,
     baseUrl: json['baseUrl'] as String? ?? '',
     installed: json['installed'] == true,
     previous: json['previous'] as String? ?? '',
@@ -77,6 +79,7 @@ class SourceModule {
   // 語意同 SourceSite.live/livePublic。
   final bool live;
   final bool livePublic;
+  final bool comic;
   final String baseUrl;
   final bool installed;
 
@@ -173,6 +176,7 @@ const moduleCapabilityNames = {
   'metadata': '补充信息',
   'catalogState': '目录状态',
   'library': '收藏同步',
+  'comic': '漫画阅读',
 };
 
 String? missingSourceHint(Map<String, int> counts, String unit) {

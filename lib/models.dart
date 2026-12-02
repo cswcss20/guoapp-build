@@ -261,6 +261,7 @@ class SourceSite {
     this.coverAspect = '',
     this.live = false,
     this.livePublic = false,
+    this.comic = false,
   });
   factory SourceSite.fromJson(Map<String, dynamic> json) => SourceSite(
     json['id'] as String? ?? '',
@@ -297,6 +298,7 @@ class SourceSite {
     },
     live: json['live'] == true,
     livePublic: json['live'] == true && json['livePublic'] == true,
+    comic: json['comic'] == true,
   );
   final String id;
   final String name;
@@ -356,6 +358,9 @@ class SourceSite {
   // 模組申報直播源屬公開平台（livePublic）：綠色模式下仍可見；
   // 未申報（預設 false）跟成人源一樣喺綠色模式整源隱藏。
   final bool livePublic;
+  // 模組申報自己係漫畫源（comic）：詳情頁改開漫畫閱讀器，章節
+  // 用 comicPages 攞頁圖。未申報為 false。
+  final bool comic;
 
   /// 實際生效的收藏種類：有申報用申報；有 library 能力但冇申報
   /// 時預設只有 favorites（向後相容舊模組）；冇 library 能力回空。
@@ -725,6 +730,19 @@ class DramaDetail {
       warning: json['warning'] as String? ?? '',
     );
   }
+}
+
+class ComicPage {
+  const ComicPage({required this.url, this.referer = '', this.bands = 0});
+  final String url;
+  final String referer;
+  final int bands;
+
+  factory ComicPage.fromJson(Map<String, dynamic> json) => ComicPage(
+    url: json['url'] as String? ?? '',
+    referer: json['referer'] as String? ?? '',
+    bands: intValue(json['bands']),
+  );
 }
 
 class DramaSeason {

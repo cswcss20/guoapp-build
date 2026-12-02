@@ -280,6 +280,12 @@ abstract class AppRepository {
     String actionId,
     Drama drama,
   ) async => throw AppFailure('当前版本不支持此动作');
+  /// 拉取漫畫一章的頁圖清單（comic 能力），按閱讀次序。
+  Future<List<ComicPage>> comicPages(Drama drama, Episode episode) async =>
+      throw AppFailure('当前版本不支持漫画阅读');
+  /// 攞一頁漫畫圖（核心負責下載、還原同快取），回本地檔案路徑。
+  Future<String> comicPageImage(Drama drama, ComicPage page) async =>
+      throw AppFailure('当前版本不支持漫画阅读');
   /// 將前端 LocalStore 的模組設定值成份同步入核心，供模組經
   /// host.settings() 讀取。
   Future<void> syncModuleSettings(
@@ -359,6 +365,7 @@ abstract class AppRepository {
 class NativeRepository extends AppRepository {
   static final _coverDecoder = CoverDecoder();
   static final _coverPaths = <String, String>{};
+  static final _comicPaths = <String, String>{};
   NativeRepository({this.background = false});
   final bool background;
   LocalStore? access;
@@ -714,6 +721,7 @@ class NativeRepository extends AppRepository {
   Future<void> clearCache() async {
     await _call({'action': 'clearCache'});
     _coverPaths.clear();
+    _comicPaths.clear();
   }
 
   @override
@@ -971,6 +979,8 @@ class NativeRepository extends AppRepository {
             'preload',
             'enqueueDownloads',
             'localPlayback',
+            'comicPages',
+            'comicPage',
           }.contains(action) ||
           action == 'cast' && input['command'] == 'play') {
         _authorize(
@@ -1331,6 +1341,44 @@ class NativeRepository extends AppRepository {
   Future<DramaDetail> detail(Drama drama) async => DramaDetail.fromJson(
     await _call({'action': 'detail', 'drama': drama.toJson()}),
   );
+
+  @override
+  Future<List<ComicPage>> comicPages(Drama drama, Episode episode) async {
+    final result = await _call({
+      'action': 'comicPages',
+      'drama': drama.toJson(),
+      'chapter': episode.raw,
+      'index': episode.number,
+    });
+    return [
+      for (final row in result['pages'] as List? ?? const [])
+        ComicPage.fromJson(Map<String, dynamic>.from(row as Map)),
+    ];
+  }
+
+  @override
+  Future<String> comicPageImage(Drama drama, ComicPage page) async {
+    final key = '${page.url}\u0000${page.bands}\u0000${page.referer}';
+    final known = _comicPaths[key];
+    if (known != null) {
+      _authorize(drama.source);
+      if (await File(known).exists()) return known;
+      _comicPaths.remove(key);
+    }
+    final result = await _call({
+      'action': 'comicPage',
+      'drama': drama.toJson(),
+      'url': page.url,
+      'referer': page.referer,
+      'bands': page.bands,
+    });
+    final file = result['path'] as String? ?? '';
+    if (file.isEmpty) throw AppFailure('页面图片暂不可用');
+    _comicPaths.remove(key);
+    _comicPaths[key] = file;
+    if (_comicPaths.length > 5000) _comicPaths.remove(_comicPaths.keys.first);
+    return file;
+  }
 
   @override
   Future<List<DramaSeason>> seasons(Drama drama) async {

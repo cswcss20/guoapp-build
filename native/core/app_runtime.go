@@ -118,6 +118,10 @@ type nativeInput struct {
 	// Sources 是跨源聚合搜索要查的站源列表；Search 是搜索会话号。
 	Sources []string `json:"sources"`
 	Search  string   `json:"search"`
+	// Bands/Referer 是漫畫頁圖攞圖參數（comicPage 動作）：Bands
+	// 大於 1 時核心按橫帶倒序還原，Referer 為攞圖 Referer。
+	Bands   int    `json:"bands"`
+	Referer string `json:"referer"`
 }
 
 type nativeCatalogResult struct {
@@ -172,6 +176,7 @@ type nativeEngine struct {
 	recommendations     map[string]nativeRecommendationState
 	catalogSaveError    error
 	covers              *nativeCoverCache
+	comics              *nativeComicCache
 	stream              *nativeStreamServer
 	cast                nativeCast
 	playbacks           map[string]nativePlaybackChoice
@@ -311,6 +316,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	d.loadRankingCache()
 	engine.loadCatalogCache()
 	engine.covers = newNativeCoverCache(cache, d)
+	engine.comics = newNativeComicCache(cache, d)
 	engine.downloads = newNativeDownloads(engine)
 	return engine, nil
 }
@@ -517,6 +523,10 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.prepareCover(ctx, input.Drama)
 	case "detail":
 		return engine.nativeDetail(ctx, input.Drama)
+	case "comicPages":
+		return engine.nativeComicPages(ctx, input)
+	case "comicPage":
+		return engine.nativeComicPage(ctx, input)
 	case "seasons":
 		return engine.nativeSeasons(ctx, input.Drama)
 	case "metadata":

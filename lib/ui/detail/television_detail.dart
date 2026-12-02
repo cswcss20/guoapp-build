@@ -548,7 +548,8 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     final status = [
       if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
         drama.releaseLabel,
-      if (count > 0) '共 $count 集',
+      if (count > 0)
+        '共 $count ${SourceSite.byId(drama.source).comic ? '话' : '集'}',
     ].join(' · ');
     final meta = [
       if (drama.score.isNotEmpty)
@@ -682,14 +683,22 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     final episode = _episodes.isEmpty
         ? null
         : _episodes[_details.resumeIndex].number;
-    final play = episode == null
+    final comic = SourceSite.byId(_details.drama.source).comic;
+    final play = comic
+        ? '开始阅读'
+        : episode == null
         ? '播放'
         : watch != null
         ? '继续播放 第 $episode 集'
         : '播放 第 $episode 集';
     final followed = widget.store.isFavorite(_details.drama.id);
     final buttons = [
-      (Icons.play_arrow_outlined, play, FontWeight.w700, 22.0),
+      (
+        comic ? Icons.menu_book_outlined : Icons.play_arrow_outlined,
+        play,
+        FontWeight.w700,
+        22.0,
+      ),
       (
         followed ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
         followed ? '已追剧' : '追剧',
@@ -925,6 +934,9 @@ class TelevisionDetailState extends State<TelevisionDetail> {
                           child: switch (_start + row * _columns + column) {
                             final index when index < _end => _EpisodeTile(
                               episode: _episodes[index],
+                              comic: SourceSite.byId(
+                                _details.drama.source,
+                              ).comic,
                               focused: focusedRow && _cell == index,
                               current: index == current,
                               watched: current != null && index < current,
@@ -1002,12 +1014,14 @@ class _Surface extends StatelessWidget {
 class _EpisodeTile extends StatelessWidget {
   const _EpisodeTile({
     required this.episode,
+    this.comic = false,
     required this.focused,
     required this.current,
     required this.watched,
     required this.onTap,
   });
   final Episode episode;
+  final bool comic;
   final bool focused;
   final bool current;
   final bool watched;
@@ -1026,7 +1040,9 @@ class _EpisodeTile extends StatelessWidget {
       children: [
         Center(
           child: Text(
-            '${episode.number}',
+            comic ? episode.title : '${episode.number}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: _text(
               17,
               22,

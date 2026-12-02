@@ -82,6 +82,10 @@ type jsDetail struct {
 	Chapters []Chapter `json:"chapters"`
 }
 
+type jsComicPages struct {
+	Pages []ComicPage `json:"pages"`
+}
+
 type jsTextRequest struct {
 	URL       string   `json:"url"`
 	Referer   string   `json:"referer"`
@@ -309,6 +313,14 @@ func (p *jsProvider) ResolveMedia(ctx context.Context, task Task) (ProviderMedia
 		return ProviderMedia{}, err
 	}
 	return media.providerMedia(), nil
+}
+
+func (p *jsProvider) ComicPages(ctx context.Context, task Task) ([]ComicPage, error) {
+	var result jsComicPages
+	if err := p.call(ctx, "comicPages", &result, task); err != nil {
+		return nil, err
+	}
+	return result.Pages, nil
 }
 
 func (p *jsProvider) call(ctx context.Context, function string, result any, arguments ...any) error {
