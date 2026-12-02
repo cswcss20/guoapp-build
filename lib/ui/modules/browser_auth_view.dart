@@ -19,9 +19,8 @@ import '../widgets/focus_ring.dart';
 /// saveMode 'auto'＝cf_clearance 出現即自動保存（Cloudflare
 /// 驗證型），'manual'＝只手動保存（帳號登入型，cookie 要等
 /// 登入後先擷取）；bridge=true 保存後登記 WebView 橋接抓頁。
-const _fallbackUA =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-    '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+/// UA 由 WebViewBridge.webViewUserAgent 統一決定：WKWebView 平台
+/// （iOS/macOS）用平台預設 UA，Windows/Android 用 Chrome UA。
 
 Future<void> showBrowserAuth(
   BuildContext context,
@@ -154,7 +153,9 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
       // UA —— 有些站直接放行浏览器、不发 cf_clearance，之后靠桥接抓页即可。
       if (!hasClearance && auto) return;
 
-      var ua = _fallbackUA;
+      // WKWebView 平台讀不到 UA 時用空字串（核心只在非空時採用），
+      // 不要把偽裝 UA 存給核心；正常情況下下面會讀到 navigator.userAgent。
+      var ua = WebViewBridge.webViewUserAgent ?? '';
       try {
         final jsUa = await controller.evaluateJavascript(
           source: 'navigator.userAgent',
@@ -266,9 +267,10 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
                   : InAppWebView(
                       initialUrlRequest: URLRequest(url: WebUri(_authUrl)),
                       initialSettings: InAppWebViewSettings(
-                        userAgent: _fallbackUA,
+                        userAgent: WebViewBridge.webViewUserAgent,
                         javaScriptEnabled: true,
                         domStorageEnabled: true,
+                        thirdPartyCookiesEnabled: true,
                         supportZoom: true,
                       ),
                       onWebViewCreated: (controller) {
@@ -277,6 +279,36 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
                       },
                       onLoadStop: (controller, url) {
                         _capture(auto: true);
+                      },
+                      // 錯誤浮面到狀態列，唔好再靜默失敗（例如登入
+                      // 提交俾 Cloudflare 擋返挑戰頁，頁面冇任何反應）。
+                      // 只報主框架錯誤，避免子資源噪音洗版；保存成功
+                      // 後唔覆蓋成功訊息。
+                      onReceivedError: (controller, request, error) {
+                        if (request.isForMainFrame != true || _saved) return;
+                        _setStatus('页面加载失败：${error.description}');
+                      },
+                      onReceivedHttpError: (controller, request, response) {
+                        if (request.isForMainFrame != true || _saved) return;
+                        final code = response.statusCode ?? 0;
+                        if (code >= 400) {
+                          _setStatus('页面请求失败：HTTP $code');
+                        }
+                      },
+                      onConsoleMessage: (controller, message) {
+                        if (_saved) return;
+                        if (message.messageLevel == ConsoleMessageLevel.ERROR) {
+                          _setStatus('页面错误：${message.message}');
+                        }
+                      },
+                      // 站方流程開 popup（window.open）時喺同一頁打開，
+                      // 唔好靜默回 null 令撳掣冇反應。
+                      onCreateWindow: (controller, action) async {
+                        final request = action.request;
+                        if (request.url != null) {
+                          await controller.loadUrl(urlRequest: request);
+                        }
+                        return true;
                       },
                     ),
             ),

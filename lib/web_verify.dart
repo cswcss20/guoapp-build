@@ -59,6 +59,15 @@ class WebVerify {
     }
   }
 
+  /// 驗證頁 WebView 的 UA。WKWebView 平台（iOS/macOS）不可以用偽裝的
+  /// Windows Chrome UA（指紋不一致會被 Cloudflare 拒絕挑戰），回 null
+  /// 用平台預設 UA；Windows/Android 維持 Chrome UA 不變。
+  static String? get _webViewUserAgent =>
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS)
+      ? null
+      : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
+
   Future<String> resolve(String url) async {
     final address = url.trim();
     if (address.isEmpty) {
@@ -495,8 +504,7 @@ class _VerifyPage extends StatelessWidget {
                   mediaPlaybackRequiresUserGesture: false,
                   supportMultipleWindows: false,
                   useShouldOverrideUrlLoading: true,
-                  userAgent:
-                      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36',
+                  userAgent: WebVerify._webViewUserAgent,
                 ),
                 shouldOverrideUrlLoading: (controller, action) async =>
                     WebVerify.isBlockedHost(action.request.url?.host ?? '')

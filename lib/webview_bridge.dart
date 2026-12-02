@@ -34,6 +34,15 @@ abstract final class WebViewBridge {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
+  /// 各 WebView 建立點實際使用的 UA。
+  ///
+  /// WKWebView 平台（iOS/macOS）不可以用上面偽裝的 Windows Chrome UA：
+  /// UA 字串與 JS/TLS 指紋不一致會被 Cloudflare 拒絕挑戰（Turnstile 官方
+  /// 要求 iOS 維持預設 UA）。這些平台回 null＝不設定 userAgent，用平台
+  /// 預設 UA；Windows/Android 引擎本身就是 Chromium，維持 Chrome UA 不變。
+  static String? get webViewUserAgent =>
+      (Platform.isIOS || Platform.isMacOS) ? null : _fallbackUA;
+
   /// 应用内浏览器验证支持的平台（flutter_inappwebview 覆盖的平台）。
   static bool get supported =>
       !kIsWeb &&
@@ -154,7 +163,7 @@ abstract final class WebViewBridge {
         initialSettings: InAppWebViewSettings(
           javaScriptEnabled: true,
           thirdPartyCookiesEnabled: true,
-          userAgent: _fallbackUA,
+          userAgent: webViewUserAgent,
         ),
         onLoadStop: (controller, url) {
           if (!loaded.isCompleted) loaded.complete();
@@ -254,7 +263,7 @@ abstract final class WebViewBridge {
         initialSettings: InAppWebViewSettings(
           javaScriptEnabled: true,
           thirdPartyCookiesEnabled: true,
-          userAgent: _fallbackUA,
+          userAgent: webViewUserAgent,
         ),
         onLoadStop: (controller, url) {
           if (!loaded.isCompleted) loaded.complete();
@@ -461,7 +470,9 @@ class _ChallengePageState extends State<_ChallengePage> {
         return settings.userAgent!;
       }
     } catch (_) {}
-    return WebViewBridge._fallbackUA;
+    // WKWebView 平台讀不到 UA 時回空字串（核心只在非空時才採用），
+    // 不要把偽裝的 Windows Chrome UA 存給核心用。
+    return WebViewBridge.webViewUserAgent ?? '';
   }
 
   Future<void> _capture({required bool auto}) async {
@@ -524,7 +535,7 @@ class _ChallengePageState extends State<_ChallengePage> {
               child: InAppWebView(
                 initialUrlRequest: URLRequest(url: WebUri(widget.url)),
                 initialSettings: InAppWebViewSettings(
-                  userAgent: WebViewBridge._fallbackUA,
+                  userAgent: WebViewBridge.webViewUserAgent,
                   javaScriptEnabled: true,
                   domStorageEnabled: true,
                   thirdPartyCookiesEnabled: true,
