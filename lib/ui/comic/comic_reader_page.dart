@@ -150,7 +150,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   }
 
   void _prefetch(int from) {
-    for (var i = from + 1; i <= from + 3 && i < _pages.length; i++) {
+    for (var i = from + 1; i <= from + 6 && i < _pages.length; i++) {
       unawaited(_ensurePage(i));
     }
   }
@@ -233,7 +233,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
         File(path),
         width: double.infinity,
         fit: BoxFit.fitWidth,
-        errorBuilder: (context, error, stack) => _pageError(index),
+        errorBuilder: (context, error, stack) => _pageError(index, error),
       );
     }
     if (_errors.containsKey(index)) return _pageError(index);
@@ -244,7 +244,8 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     );
   }
 
-  Widget _pageError(int index) {
+  Widget _pageError(int index, [Object? detail]) {
+    final message = _errors[index] ?? detail?.toString();
     return SizedBox(
       height: 320,
       child: Center(
@@ -254,6 +255,19 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
             const Icon(Icons.broken_image_rounded, size: 40),
             const SizedBox(height: 12),
             Text(zh('这一页加载失败')),
+            if (message != null && message.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  message,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             FilledButton.tonal(
               onPressed: () => _retryPage(index),

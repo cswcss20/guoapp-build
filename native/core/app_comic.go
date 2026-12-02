@@ -30,6 +30,47 @@ const nativeComicMaxBytes = 32 << 20
 const nativeComicCacheBytes = 512 << 20
 const nativeComicCacheEntries = 5000
 
+// Comic page downloads retry transient failures (timeouts, connection
+// errors, 5xx) because page CDNs are often a single slow origin.
+const nativeComicAttempts = 3
+
+var nativeComicBackoff = []time.Duration{time.Second, 3 * time.Second}
+
+var errComicImageTooLarge = errors.New("页面图片文件过大")
+
+type comicHTTPError struct {
+	status int
+}
+
+func (err *comicHTTPError) Error() string {
+	return fmt.Sprintf("页面图片请求失败：HTTP %d", err.status)
+}
+
+type comicPermanentError struct {
+	err error
+}
+
+func (err *comicPermanentError) Error() string { return err.err.Error() }
+func (err *comicPermanentError) Unwrap() error { return err.err }
+
+func retryableComicError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var statusErr *comicHTTPError
+	if errors.As(err, &statusErr) {
+		return statusErr.status >= 500 || statusErr.status == http.StatusTooManyRequests
+	}
+	if errors.Is(err, errComicImageTooLarge) {
+		return false
+	}
+	var permanent *comicPermanentError
+	if errors.As(err, &permanent) {
+		return false
+	}
+	return true
+}
+
 type nativeComicEntry struct {
 	size      int64
 	updatedAt time.Time
@@ -158,17 +199,27 @@ func (cache *nativeComicCache) load(ctx context.Context, input nativeInput) (str
 	}
 }
 
-func nativeComicDimensions(path string) (int, int, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return 0, 0, err
+func comicImageSize(data []byte) (int, int, error) {
+	if len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP" {
+		config, err := webp.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return 0, 0, err
+		}
+		return config.Width, config.Height, nil
 	}
-	defer file.Close()
-	config, _, err := image.DecodeConfig(file)
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return 0, 0, err
 	}
 	return config.Width, config.Height, nil
+}
+
+func nativeComicDimensions(path string) (int, int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	return comicImageSize(data)
 }
 
 func (cache *nativeComicCache) fetch(key string, input nativeInput, call *nativeComicCall) {
@@ -176,16 +227,26 @@ func (cache *nativeComicCache) fetch(key string, input nativeInput, call *native
 	if source == "" {
 		source = SourceFromDramaID(input.Drama.ID)
 	}
-	ctx, cancel := context.WithTimeout(withProxySource(context.Background(), source), 50*time.Second)
+	ctx, cancel := context.WithTimeout(withProxySource(context.Background(), source), 300*time.Second)
 	defer cancel()
 	var data []byte
 	var err error
 	select {
 	case cache.slots <- struct{}{}:
-		data, err = cache.download(ctx, input.URL, input.Referer)
+		data, err = cache.downloadWithRetry(ctx, input.URL, input.Referer)
 		<-cache.slots
 	case <-ctx.Done():
 		err = ctx.Err()
+	}
+	if err != nil {
+		host := ""
+		if address, parseErr := url.Parse(input.URL); parseErr == nil {
+			host = address.Host
+		}
+		cache.downloader.recordDiagnostic(diagnosticEvent{
+			Event: "comic_page_failed", Source: source, Host: host,
+			Message: err.Error(),
+		})
 	}
 	var processed []byte
 	var width, height int
@@ -213,10 +274,30 @@ func (cache *nativeComicCache) fetch(key string, input nativeInput, call *native
 	close(call.done)
 }
 
+func (cache *nativeComicCache) downloadWithRetry(ctx context.Context, address, referer string) ([]byte, error) {
+	var err error
+	for attempt := 1; attempt <= nativeComicAttempts; attempt++ {
+		var data []byte
+		data, err = cache.download(ctx, address, referer)
+		if err == nil {
+			return data, nil
+		}
+		if !retryableComicError(err) || attempt == nativeComicAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(nativeComicBackoff[attempt-1]):
+		}
+	}
+	return nil, fmt.Errorf("页面图片下载失败（共尝试 %d 次）：%w", nativeComicAttempts, err)
+}
+
 func (cache *nativeComicCache) download(ctx context.Context, address, referer string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return nil, err
+		return nil, &comicPermanentError{err: err}
 	}
 	request.Header.Set("User-Agent", UserAgent)
 	if strings.TrimSpace(referer) != "" {
@@ -225,10 +306,14 @@ func (cache *nativeComicCache) download(ctx context.Context, address, referer st
 	request.Header.Set("Accept", "image/webp,image/jpeg,image/png,image/gif,*/*;q=0.5")
 	request.Header.Set("Sec-Fetch-Mode", "no-cors")
 	request.Header.Set("Sec-Fetch-Dest", "image")
-	client := *cache.downloader.client
+	base := cache.downloader.comicClient
+	if base == nil {
+		base = cache.downloader.client
+	}
+	client := *base
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || !ValidNativeCoverURL(request.URL) {
-			return errors.New("页面图片重定向地址无效")
+			return &comicPermanentError{err: errors.New("页面图片重定向地址无效")}
 		}
 		if strings.TrimSpace(referer) != "" {
 			request.Header.Set("Referer", referer)
@@ -241,17 +326,17 @@ func (cache *nativeComicCache) download(ctx context.Context, address, referer st
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("页面图片请求失败：HTTP %d", response.StatusCode)
+		return nil, &comicHTTPError{status: response.StatusCode}
 	}
 	if response.ContentLength > nativeComicMaxBytes {
-		return nil, errors.New("页面图片文件过大")
+		return nil, errComicImageTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, nativeComicMaxBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > nativeComicMaxBytes {
-		return nil, errors.New("页面图片文件过大")
+		return nil, errComicImageTooLarge
 	}
 	return data, nil
 }
@@ -310,6 +395,16 @@ func descrambleBands(src image.Image, bands int) image.Image {
 }
 
 func processComicImage(data []byte, bands int) ([]byte, int, int, error) {
+	// Without band descrambling the original bytes are cached as-is:
+	// decoding and re-encoding every page only adds latency and size.
+	// The cache file keeps its .jpg name; readers sniff the content.
+	if bands <= 1 {
+		width, height, err := comicImageSize(data)
+		if err != nil {
+			return nil, 0, 0, errors.New("站源未返回有效页面图片")
+		}
+		return data, width, height, nil
+	}
 	img, limited, err := decodeComicImage(data)
 	if err != nil {
 		return nil, 0, 0, errors.New("站源未返回有效页面图片")

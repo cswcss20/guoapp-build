@@ -27,6 +27,7 @@ type Downloader struct {
 	rankings          rankingCache
 	cfg               Config
 	client            *http.Client
+	comicClient       *http.Client
 	reserveMu         sync.Mutex
 	reserveNext       uint64
 	reservations      map[uint64]func()
@@ -296,16 +297,24 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	transport.ResponseHeaderTimeout = 20 * time.Second
 	transport.Proxy = router.proxy
 	cdn := newCDNTransport(transport, newDNSResolver(transport))
+	redirect := func(request *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("站源重定向次数过多")
+		}
+		if len(via) > 0 && !strings.EqualFold(request.URL.Host, via[0].URL.Host) {
+			request.Header.Del("X-Preview-Token")
+		}
+		return nil
+	}
 	d.client = &http.Client{Transport: newHuangguoBrowserTransport(cdn, d), Timeout: 45 * time.Second,
-		CheckRedirect: func(request *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("站源重定向次数过多")
-			}
-			if len(via) > 0 && !strings.EqualFold(request.URL.Host, via[0].URL.Host) {
-				request.Header.Del("X-Preview-Token")
-			}
-			return nil
-		}}
+		CheckRedirect: redirect}
+	// Comic page images often come from slow single-origin CDNs, so they
+	// get a dedicated client with longer limits than the shared 45s/20s.
+	comicTransport := transport.Clone()
+	comicTransport.ResponseHeaderTimeout = 30 * time.Second
+	comicCDN := newCDNTransport(comicTransport, newDNSResolver(comicTransport))
+	d.comicClient = &http.Client{Transport: newHuangguoBrowserTransport(comicCDN, d), Timeout: 90 * time.Second,
+		CheckRedirect: redirect}
 	engine := &nativeEngine{downloader: d, directory: directory, cacheDirectory: cache, defaultDownloads: nativeDefaultDownloads(directory), catalogs: map[string][]LibraryDrama{}, catalogStates: map[string]nativeCatalogState{}}
 	if filepath.IsAbs(downloads) {
 		engine.defaultDownloads = filepath.Clean(downloads)
@@ -385,6 +394,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 	duration := 60 * time.Second
 	if input.Action == "moveDownloads" || input.Action == "deleteAllData" {
 		duration = 10 * time.Minute
+	} else if input.Action == "comicPage" {
+		duration = 310 * time.Second
 	} else if input.Action == "danmaku" {
 		duration = 10 * time.Second
 	} else if input.Action == "preload" {

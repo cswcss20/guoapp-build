@@ -2,12 +2,19 @@ package core
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func rowImage(width, height int) *image.NRGBA {
@@ -94,6 +101,168 @@ func TestProcessComicImagePNG(t *testing.T) {
 	}
 	if len(out) < 2 || out[0] != 0xff || out[1] != 0xd8 {
 		t.Fatal("output is not JPEG")
+	}
+}
+
+func TestProcessComicImageKeepsOriginalWithoutBands(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, rowImage(4, 8)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bands := range []int{0, 1} {
+		out, width, height, err := processComicImage(buf.Bytes(), bands)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if width != 4 || height != 8 {
+			t.Fatalf("bands=%d dimensions %dx%d, want 4x8", bands, width, height)
+		}
+		if !bytes.Equal(out, buf.Bytes()) {
+			t.Fatalf("bands=%d should keep original bytes", bands)
+		}
+	}
+	if _, _, _, err := processComicImage([]byte("not an image"), 0); err == nil {
+		t.Fatal("invalid image should fail")
+	}
+}
+
+func TestProcessComicImageWebPKeepsOriginalWithoutBands(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "test_500001_00001.webp"))
+	if err != nil {
+		t.Skipf("sample missing: %v", err)
+	}
+	out, width, height, err := processComicImage(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if width != 960 || height != 1343 {
+		t.Fatalf("dimensions %dx%d, want 960x1343", width, height)
+	}
+	if !bytes.Equal(out, data) {
+		t.Fatal("webp without bands should keep original bytes")
+	}
+	path := filepath.Join(t.TempDir(), "page.jpg")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	width, height, err = nativeComicDimensions(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if width != 960 || height != 1343 {
+		t.Fatalf("cached dimensions %dx%d, want 960x1343", width, height)
+	}
+}
+
+func TestRetryableComicError(t *testing.T) {
+	cases := []struct {
+		err  error
+		want bool
+	}{
+		{nil, false},
+		{&comicHTTPError{status: 500}, true},
+		{&comicHTTPError{status: 503}, true},
+		{&comicHTTPError{status: 429}, true},
+		{&comicHTTPError{status: 403}, false},
+		{&comicHTTPError{status: 404}, false},
+		{errComicImageTooLarge, false},
+		{&comicPermanentError{err: errors.New("bad redirect")}, false},
+		{fmt.Errorf("wrap: %w", &comicHTTPError{status: 502}), true},
+		{errors.New("connection reset"), true},
+		{context.DeadlineExceeded, true},
+	}
+	for _, tc := range cases {
+		if got := retryableComicError(tc.err); got != tc.want {
+			t.Fatalf("retryableComicError(%v) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
+
+func comicTestCache(client *http.Client) *nativeComicCache {
+	return &nativeComicCache{downloader: &Downloader{comicClient: client, client: client}}
+}
+
+func fastComicBackoff(t *testing.T) {
+	t.Helper()
+	original := nativeComicBackoff
+	nativeComicBackoff = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { nativeComicBackoff = original })
+}
+
+func TestComicDownloadRetriesServerErrors(t *testing.T) {
+	fastComicBackoff(t)
+	var hits atomic.Int32
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, rowImage(4, 8)); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Write(pngBuf.Bytes())
+	}))
+	defer server.Close()
+	cache := comicTestCache(&http.Client{Timeout: 5 * time.Second})
+	data, err := cache.downloadWithRetry(context.Background(), server.URL+"/page.png", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, pngBuf.Bytes()) {
+		t.Fatal("downloaded bytes differ")
+	}
+	if got := hits.Load(); got != 3 {
+		t.Fatalf("hits = %d, want 3", got)
+	}
+}
+
+func TestComicDownloadDoesNotRetryForbidden(t *testing.T) {
+	fastComicBackoff(t)
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	cache := comicTestCache(&http.Client{Timeout: 5 * time.Second})
+	_, err := cache.downloadWithRetry(context.Background(), server.URL+"/page.png", "")
+	if err == nil {
+		t.Fatal("403 should fail")
+	}
+	var statusErr *comicHTTPError
+	if !errors.As(err, &statusErr) || statusErr.status != http.StatusForbidden {
+		t.Fatalf("error should carry HTTP 403, got %v", err)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("hits = %d, want 1 (no retry on 403)", got)
+	}
+}
+
+func TestComicDownloadRetriesSlowServer(t *testing.T) {
+	fastComicBackoff(t)
+	var hits atomic.Int32
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, rowImage(4, 8)); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			time.Sleep(2 * time.Second)
+		}
+		w.Write(pngBuf.Bytes())
+	}))
+	defer server.Close()
+	cache := comicTestCache(&http.Client{Timeout: 300 * time.Millisecond})
+	data, err := cache.downloadWithRetry(context.Background(), server.URL+"/page.png", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, pngBuf.Bytes()) {
+		t.Fatal("downloaded bytes differ")
+	}
+	if got := hits.Load(); got != 2 {
+		t.Fatalf("hits = %d, want 2 (timeout then retry)", got)
 	}
 }
 
