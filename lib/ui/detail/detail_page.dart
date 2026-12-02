@@ -1522,7 +1522,7 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   int _columnsFor(DramaDetails details, _Metrics m, double width) =>
-      episodesNamed(details.episodes) ? 1 : m.columnsFor(width);
+      !_comic && episodesNamed(details.episodes) ? 1 : m.columnsFor(width);
 
   double _cellExtent(_Metrics m) =>
       math.max(m.cell, MediaQuery.textScalerOf(context).scale(m.cellText) + 28);
@@ -1560,7 +1560,7 @@ class _DetailPageState extends State<DetailPage> {
     final current = details.currentIndex;
     final start = group * episodeGroupSize;
     final episodes = details.episodesIn(group);
-    final named = episodesNamed(details.episodes);
+    final named = !_comic && episodesNamed(details.episodes);
     Widget cell(int offset) {
       final index = start + offset;
       final episode = episodes[offset];
@@ -1711,7 +1711,7 @@ class _EpisodeCell extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (named || comic)
+                if (named)
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       14,
@@ -1720,11 +1720,9 @@ class _EpisodeCell extends StatelessWidget {
                       0,
                     ),
                     child: Align(
-                      alignment: comic && !named
-                          ? Alignment.center
-                          : Alignment.centerLeft,
+                      alignment: Alignment.centerLeft,
                       child: Text(
-                        comic ? episode.title : episode.label,
+                        episode.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: style,

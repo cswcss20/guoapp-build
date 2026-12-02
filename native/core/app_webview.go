@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +24,7 @@ var (
 	webViewBridgeFetchSuffixes = map[string]bool{}
 	webViewBridgeCookies       = map[string]string{}
 	webViewBridgeAgents        = map[string]string{}
-	webViewLocalClient         = &http.Client{Timeout: 25 * time.Second}
+	webViewLocalClient         = &http.Client{Timeout: 60 * time.Second}
 )
 
 func appendBridgeTarget(hosts *[]string, suffixes *[]string, raw string) {
@@ -348,20 +350,7 @@ func webViewBridgeFetch(ctx context.Context, rawURL string) (string, string, boo
 		}
 		return "", "", true, errors.New("WebView 请求失败")
 	}
-	lower := strings.ToLower(payload.HTML)
-	if strings.Contains(lower, "_cf_chl_opt") || (strings.Contains(lower, "<title>just a moment") && strings.Contains(lower, "cloudflare")) {
-		webViewBridgeMu.Lock()
-		delete(webViewBridgeHosts, host)
-		delete(webViewBridgeCookies, host)
-		delete(webViewBridgeAgents, host)
-		for suffix := range webViewBridgeSuffixes {
-			if strings.HasSuffix(host, suffix) {
-				delete(webViewBridgeSuffixes, suffix)
-				delete(webViewBridgeCookies, suffix)
-				delete(webViewBridgeAgents, suffix)
-			}
-		}
-		webViewBridgeMu.Unlock()
+	if bridgeChallenge(host, payload.HTML) {
 		return "", "", true, errors.New("该站已开启 Cloudflare 人机验证，请点击「完成人机验证」通过后再试")
 	}
 	finalURL := payload.URL
@@ -369,4 +358,99 @@ func webViewBridgeFetch(ctx context.Context, rawURL string) (string, string, boo
 		finalURL = rawURL
 	}
 	return payload.HTML, finalURL, true, nil
+}
+
+func bridgeChallenge(host, body string) bool {
+	lower := strings.ToLower(body)
+	if !strings.Contains(lower, "_cf_chl_opt") && !(strings.Contains(lower, "<title>just a moment") && strings.Contains(lower, "cloudflare")) {
+		return false
+	}
+	webViewBridgeMu.Lock()
+	delete(webViewBridgeHosts, host)
+	delete(webViewBridgeCookies, host)
+	delete(webViewBridgeAgents, host)
+	for suffix := range webViewBridgeSuffixes {
+		if strings.HasSuffix(host, suffix) {
+			delete(webViewBridgeSuffixes, suffix)
+			delete(webViewBridgeCookies, suffix)
+			delete(webViewBridgeAgents, suffix)
+		}
+	}
+	webViewBridgeMu.Unlock()
+	return true
+}
+
+type webViewBridgeRequestPayload struct {
+	URL             string            `json:"url"`
+	Method          string            `json:"method"`
+	Headers         map[string]string `json:"headers"`
+	Body            string            `json:"body"`
+	FollowRedirects bool              `json:"followRedirects"`
+}
+
+type webViewBridgeResponsePayload struct {
+	OK      bool              `json:"ok"`
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
+	URL     string            `json:"url"`
+	Error   string            `json:"error"`
+}
+
+func webViewBridgeRequest(ctx context.Context, method, rawURL string, header map[string]string, body []byte, followRedirects bool) (int, http.Header, []byte, string, bool, error) {
+	port, host, ok := isWebViewBridgeHost(rawURL)
+	if !ok {
+		return 0, nil, nil, "", false, nil
+	}
+	encoded, err := json.Marshal(webViewBridgeRequestPayload{
+		URL:             rawURL,
+		Method:          method,
+		Headers:         header,
+		Body:            base64.StdEncoding.EncodeToString(body),
+		FollowRedirects: followRedirects,
+	})
+	if err != nil {
+		return 0, nil, nil, "", true, err
+	}
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d/fetch", port)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(encoded))
+	if err != nil {
+		return 0, nil, nil, "", true, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := webViewLocalClient.Do(req)
+	if err != nil {
+		return 0, nil, nil, "", true, err
+	}
+	defer resp.Body.Close()
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return 0, nil, nil, "", true, err
+	}
+	var payload webViewBridgeResponsePayload
+	if err := json.Unmarshal(bodyBytes, &payload); err != nil {
+		return 0, nil, nil, "", true, err
+	}
+	if !payload.OK {
+		if payload.Error != "" {
+			return 0, nil, nil, "", true, errors.New(payload.Error)
+		}
+		return 0, nil, nil, "", true, errors.New("WebView 请求失败")
+	}
+	respBody, err := base64.StdEncoding.DecodeString(payload.Body)
+	if err != nil {
+		return 0, nil, nil, "", true, err
+	}
+	if bridgeChallenge(host, string(respBody)) {
+		return 0, nil, nil, "", true, errors.New("该站已开启 Cloudflare 人机验证，请点击「完成人机验证」通过后再试")
+	}
+	respHeader := http.Header{}
+	for name, value := range payload.Headers {
+		respHeader.Set(name, value)
+	}
+	finalURL := payload.URL
+	if finalURL == "" {
+		finalURL = rawURL
+	}
+	return payload.Status, respHeader, respBody, finalURL, true, nil
 }

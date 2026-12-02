@@ -64,6 +64,48 @@ abstract final class WebViewBridge {
           request.response.statusCode = HttpStatus.notFound;
           return;
         }
+        if (request.method == 'POST') {
+          final bytes = await request.fold<List<int>>(
+            <int>[],
+            (acc, chunk) => acc..addAll(chunk),
+          );
+          final payload = jsonDecode(utf8.decode(bytes));
+          if (payload is! Map) {
+            request.response.statusCode = HttpStatus.badRequest;
+            return;
+          }
+          final target = payload['url'] as String? ?? '';
+          if (target.isEmpty) {
+            request.response.statusCode = HttpStatus.badRequest;
+            return;
+          }
+          final headers = <String, String>{};
+          final rawHeaders = payload['headers'];
+          if (rawHeaders is Map) {
+            rawHeaders.forEach((key, value) {
+              headers['$key'] = '$value';
+            });
+          }
+          final res = await _fetchRequest(
+            target,
+            method: payload['method'] as String? ?? 'POST',
+            headers: headers,
+            bodyBase64: payload['body'] as String? ?? '',
+            followRedirects: payload['followRedirects'] == true,
+          );
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            jsonEncode({
+              'ok': res['ok'] == true,
+              'status': res['status'] as int? ?? 0,
+              'headers': res['headers'] as Map? ?? const {},
+              'body': res['body'] as String? ?? '',
+              'url': res['url'] as String? ?? target,
+              if (res['error'] != null) 'error': res['error'],
+            }),
+          );
+          return;
+        }
         final target = request.uri.queryParameters['url'] ?? '';
         if (target.isEmpty) {
           request.response.statusCode = HttpStatus.badRequest;
@@ -139,6 +181,167 @@ abstract final class WebViewBridge {
         'ok': true,
         'html': html?.toString() ?? '',
         'url': url?.toString() ?? target,
+      };
+    } finally {
+      await headless?.dispose();
+    }
+  }
+
+  static Future<Map<String, dynamic>> _fetchRequest(
+    String target, {
+    required String method,
+    required Map<String, String> headers,
+    required String bodyBase64,
+    required bool followRedirects,
+  }) {
+    final completer = Completer<Map<String, dynamic>>();
+    _fetchLock = _fetchLock.then((_) async {
+      try {
+        completer.complete(
+          await _fetchRequestOnce(
+            target,
+            method: method,
+            headers: headers,
+            bodyBase64: bodyBase64,
+            followRedirects: followRedirects,
+          ),
+        );
+      } catch (error) {
+        completer.complete({'ok': false, 'error': '$error'});
+      }
+    });
+    return completer.future;
+  }
+
+  static Future<Map<String, dynamic>> _fetchRequestOnce(
+    String target, {
+    required String method,
+    required Map<String, String> headers,
+    required String bodyBase64,
+    required bool followRedirects,
+  }) async {
+    final uri = Uri.tryParse(target);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      return {'ok': false, 'error': zh('请求地址无效')};
+    }
+    const forbidden = {
+      'cookie',
+      'host',
+      'content-length',
+      'user-agent',
+      'origin',
+      'connection',
+      'referer',
+    };
+    final filtered = <String, String>{};
+    var referrer = '';
+    headers.forEach((name, value) {
+      final lower = name.toLowerCase();
+      if (lower == 'referer') {
+        referrer = value;
+      } else if (!forbidden.contains(lower)) {
+        filtered[name] = value;
+      }
+    });
+    if (referrer.isNotEmpty && Uri.tryParse(referrer)?.origin != uri.origin) {
+      referrer = '';
+    }
+    final loaded = Completer<void>();
+    HeadlessInAppWebView? headless;
+    try {
+      headless = HeadlessInAppWebView(
+        initialUrlRequest: URLRequest(url: WebUri('${uri.origin}/')),
+        initialSettings: InAppWebViewSettings(
+          javaScriptEnabled: true,
+          thirdPartyCookiesEnabled: true,
+          userAgent: _fallbackUA,
+        ),
+        onLoadStop: (controller, url) {
+          if (!loaded.isCompleted) loaded.complete();
+        },
+        onReceivedError: (controller, request, error) {
+          if (request.isForMainFrame == true && !loaded.isCompleted) {
+            loaded.complete();
+          }
+        },
+      );
+      await headless.run();
+      await loaded.future.timeout(const Duration(seconds: 20));
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      final controller = headless.webViewController;
+      if (controller == null) {
+        return {'ok': false, 'error': zh('浏览器内核没有就绪')};
+      }
+      final result = await controller.callAsyncJavaScript(
+        functionBody: r'''
+const raw = atob(bodyBase64 || '');
+const bytes = new Uint8Array(raw.length);
+for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+const abort = new AbortController();
+const timer = setTimeout(() => abort.abort(), 20000);
+try {
+  const res = await fetch(url, {
+    method: method,
+    headers: headers,
+    body: bytes.length ? bytes : undefined,
+    credentials: 'include',
+    redirect: followRedirects ? 'follow' : 'manual',
+    referrer: referrer ? referrer : undefined,
+    signal: abort.signal
+  });
+  clearTimeout(timer);
+  const buf = await res.arrayBuffer();
+  const arr = new Uint8Array(buf);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < arr.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, arr.subarray(i, i + chunk));
+  }
+  const hdrs = {};
+  res.headers.forEach((v, k) => { hdrs[k] = v; });
+  return {status: res.status, type: res.type, url: res.url, headers: hdrs, body: btoa(binary)};
+} catch (e) {
+  clearTimeout(timer);
+  throw e;
+}
+''',
+        arguments: {
+          'url': target,
+          'method': method,
+          'headers': filtered,
+          'bodyBase64': bodyBase64,
+          'followRedirects': followRedirects,
+          'referrer': referrer,
+        },
+      );
+      if (result == null || result.error != null) {
+        return {
+          'ok': false,
+          'error': result?.error ?? zh('浏览器请求失败'),
+        };
+      }
+      final value = result.value;
+      if (value is! Map) {
+        return {'ok': false, 'error': zh('浏览器请求失败')};
+      }
+      var status = (value['status'] as num?)?.toInt() ?? 0;
+      if (value['type'] == 'opaqueredirect') status = 302;
+      if (status == 0) {
+        return {'ok': false, 'error': zh('浏览器请求失败')};
+      }
+      final respHeaders = <String, String>{};
+      final rawRespHeaders = value['headers'];
+      if (rawRespHeaders is Map) {
+        rawRespHeaders.forEach((key, val) {
+          respHeaders['$key'] = '$val';
+        });
+      }
+      return {
+        'ok': true,
+        'status': status,
+        'headers': respHeaders,
+        'body': value['body'] as String? ?? '',
+        'url': value['url'] as String? ?? target,
       };
     } finally {
       await headless?.dispose();

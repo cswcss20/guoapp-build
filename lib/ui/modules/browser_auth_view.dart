@@ -7,6 +7,7 @@ import '../../core_bridge.dart';
 import '../../library_login.dart';
 import '../../models.dart';
 import '../../webview_bridge.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
 
@@ -37,22 +38,28 @@ class BrowserAuthButton extends StatelessWidget {
     super.key,
     required this.source,
     this.style,
+    this.label,
     this.onSaved,
   });
 
   final String source;
   final ButtonStyle? style;
+  final String? label;
   final VoidCallback? onSaved;
 
   @override
   Widget build(BuildContext context) {
+    final text =
+        label ??
+        SourceSite.byId(source).effectiveAuth?.entryLabel ??
+        '浏览器验证';
     return FocusRing(
       radius: 20,
       child: FilledButton.tonalIcon(
         style: style,
         onPressed: () => showBrowserAuth(context, source, onSaved: onSaved),
         icon: const Icon(Icons.public_rounded),
-        label: const Text('浏览器验证'),
+        label: Text(zh(text)),
       ),
     );
   }

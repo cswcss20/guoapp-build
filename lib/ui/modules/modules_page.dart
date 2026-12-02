@@ -893,7 +893,12 @@ Widget? _loginEntry(
   if (auth == null || !module.capabilities.contains('account')) return null;
   if (auth.isCaptcha) {
     return captchaAccountAvailable(module.id)
-        ? CaptchaAccountButton(source: module.id, admin: admin, style: style)
+        ? CaptchaAccountButton(
+            source: module.id,
+            admin: admin,
+            style: style,
+            label: auth.entryLabel,
+          )
         : null;
   }
   if (auth.isForm) {
@@ -901,6 +906,7 @@ Widget? _loginEntry(
       source: module.id,
       admin: admin,
       style: style,
+      label: auth.entryLabel,
       onSaved: onSaved,
     );
   }
@@ -908,6 +914,7 @@ Widget? _loginEntry(
     return BrowserAuthButton(
       source: module.id,
       style: style,
+      label: auth.entryLabel,
       onSaved: onSaved,
     );
   }

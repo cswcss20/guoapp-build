@@ -934,9 +934,6 @@ class TelevisionDetailState extends State<TelevisionDetail> {
                           child: switch (_start + row * _columns + column) {
                             final index when index < _end => _EpisodeTile(
                               episode: _episodes[index],
-                              comic: SourceSite.byId(
-                                _details.drama.source,
-                              ).comic,
                               focused: focusedRow && _cell == index,
                               current: index == current,
                               watched: current != null && index < current,
@@ -1014,14 +1011,12 @@ class _Surface extends StatelessWidget {
 class _EpisodeTile extends StatelessWidget {
   const _EpisodeTile({
     required this.episode,
-    this.comic = false,
     required this.focused,
     required this.current,
     required this.watched,
     required this.onTap,
   });
   final Episode episode;
-  final bool comic;
   final bool focused;
   final bool current;
   final bool watched;
@@ -1040,7 +1035,7 @@ class _EpisodeTile extends StatelessWidget {
       children: [
         Center(
           child: Text(
-            comic ? episode.title : '${episode.number}',
+            '${episode.number}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: _text(

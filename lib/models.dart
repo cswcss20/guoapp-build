@@ -54,6 +54,7 @@ class ModuleAuth {
     this.url = '',
     this.saveMode = 'manual',
     this.bridge = false,
+    this.label = '',
     this.fields = const [],
     this.registerUrl = '',
   });
@@ -65,6 +66,7 @@ class ModuleAuth {
         ? 'auto'
         : 'manual',
     bridge: json['bridge'] == true,
+    label: (json['label'] as String? ?? '').trim(),
     fields: ModuleAuthField.listFromJson(json['fields']),
     registerUrl: (json['registerUrl'] as String? ?? '').trim(),
   );
@@ -79,6 +81,7 @@ class ModuleAuth {
   final String url;
   final String saveMode;
   final bool bridge;
+  final String label;
   final List<ModuleAuthField> fields;
   final String registerUrl;
 
@@ -88,6 +91,8 @@ class ModuleAuth {
   bool get isValid =>
       isBrowser || isCaptcha || (isForm && fields.isNotEmpty);
   bool get autoSave => saveMode == 'auto';
+  String get entryLabel =>
+      label.isNotEmpty ? label : (autoSave ? '浏览器验证' : '登录');
 }
 
 /// 表格登入的一個欄位申報：id 是交畀模組的 payload key，

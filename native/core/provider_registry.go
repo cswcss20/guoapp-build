@@ -13,16 +13,16 @@ import (
 )
 
 type SourceDescriptor struct {
-	ID                 string
-	Name               string
-	Description        string
-	Group              string
-	GroupName          string
-	EntryName          string
-	Adult              bool
-	SkipVIPPrompt      bool
-	Aliases            []string
-	HostSuffixes       []string
+	ID            string
+	Name          string
+	Description   string
+	Group         string
+	GroupName     string
+	EntryName     string
+	Adult         bool
+	SkipVIPPrompt bool
+	Aliases       []string
+	HostSuffixes  []string
 	// Hosts 是站源声明的可访问域名（模块清单 hosts 已归一后写在这里），
 	// 供 WebView 验证桥接按域名匹配。未声明时为 nil。
 	Hosts              []string
@@ -82,9 +82,9 @@ type SourceDescriptor struct {
 	// Comic 是模組申報「呢個係漫畫源」：前端詳情頁改開漫畫閱讀器
 	// （章節用 comicPages() 攞頁圖、核心負責攞圖同還原），唔入
 	// 播放器。未申報時為 false。
-	Comic              bool
-	ValidCategory      func(category string) bool
-	Rankings           []RankingBoard
+	Comic         bool
+	ValidCategory func(category string) bool
+	Rankings      []RankingBoard
 }
 
 // ModuleAuth 是模組申報的登入方式。Type 決定前端入口形態：
@@ -99,6 +99,7 @@ type ModuleAuth struct {
 	URL         string            `json:"url,omitempty"`
 	SaveMode    string            `json:"saveMode,omitempty"`
 	Bridge      bool              `json:"bridge,omitempty"`
+	Label       string            `json:"label,omitempty"`
 	Fields      []ModuleAuthField `json:"fields,omitempty"`
 	RegisterURL string            `json:"registerUrl,omitempty"`
 }
@@ -126,6 +127,12 @@ func normalizeModuleAuth(in *ModuleAuth) *ModuleAuth {
 		Type:        strings.TrimSpace(in.Type),
 		URL:         strings.TrimSpace(in.URL),
 		RegisterURL: strings.TrimSpace(in.RegisterURL),
+	}
+	if label := []rune(strings.TrimSpace(in.Label)); len(label) > 0 {
+		if len(label) > 12 {
+			label = label[:12]
+		}
+		auth.Label = string(label)
 	}
 	switch auth.Type {
 	case "browser":
@@ -170,10 +177,10 @@ func normalizeModuleAuth(in *ModuleAuth) *ModuleAuth {
 // "text"/"toggle"/"select"，Default 是未設定時的預設值（text/
 // select 為字串、toggle 為布林），Options 是 select 的選項清單。
 type ModuleSetting struct {
-	ID      string               `json:"id"`
-	Label   string               `json:"label"`
-	Type    string               `json:"type"`
-	Default any                  `json:"default,omitempty"`
+	ID      string                `json:"id"`
+	Label   string                `json:"label"`
+	Type    string                `json:"type"`
+	Default any                   `json:"default,omitempty"`
 	Options []ModuleSettingOption `json:"options,omitempty"`
 }
 

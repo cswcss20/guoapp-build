@@ -27,12 +27,14 @@ class ModuleFormLoginButton extends StatefulWidget {
     required this.source,
     required this.admin,
     this.style,
+    this.label,
     this.onSaved,
   });
 
   final String source;
   final bool admin;
   final ButtonStyle? style;
+  final String? label;
   final VoidCallback? onSaved;
 
   @override
@@ -102,7 +104,7 @@ class _ModuleFormLoginButtonState extends State<ModuleFormLoginButton> {
     final name = _status?['name'] as String? ?? '';
     final label = _loggedIn
         ? (name.isNotEmpty ? '${zh('退出')} · $name' : zh('退出登录'))
-        : zh('登录');
+        : zh(widget.label ?? '登录');
     return FocusRing(
       radius: 20,
       child: FilledButton.tonalIcon(

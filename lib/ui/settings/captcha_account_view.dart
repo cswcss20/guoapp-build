@@ -39,10 +39,12 @@ class CaptchaAccountButton extends StatefulWidget {
     required this.source,
     required this.admin,
     this.style,
+    this.label,
   });
   final String source;
   final bool admin;
   final ButtonStyle? style;
+  final String? label;
 
   @override
   State<CaptchaAccountButton> createState() => _CaptchaAccountButtonState();
@@ -103,7 +105,7 @@ class _CaptchaAccountButtonState extends State<CaptchaAccountButton> {
         style: widget.style,
         onPressed: widget.admin && _account != null && !_busy ? _toggle : null,
         icon: Icon(loggedIn ? Icons.logout_rounded : Icons.login_rounded),
-        label: Text(zh(loggedIn ? '退出登录' : '登录')),
+        label: Text(zh(loggedIn ? '退出登录' : (widget.label ?? '登录'))),
       ),
     );
   }

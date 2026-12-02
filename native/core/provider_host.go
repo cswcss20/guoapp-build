@@ -148,6 +148,32 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 			}
 		}
 	}
+	if strings.EqualFold(input.Method, http.MethodPost) {
+		if _, _, isBridge := isWebViewBridgeFetchHost(input.URL); isBridge {
+			bridgeCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			status, header, body, _, handled, bridgeErr := webViewBridgeRequest(bridgeCtx, http.MethodPost, input.URL, input.Header, input.Body, input.FollowRedirects)
+			cancel()
+			if handled {
+				if bridgeErr != nil {
+					return HTTPResponse{}, bridgeErr
+				}
+				if int64(len(body)) > limit {
+					return HTTPResponse{Oversized: true}, fmt.Errorf("%s返回的数据过大或读取失败", input.Label)
+				}
+				fakeReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, input.URL, nil)
+				fakeResp := &http.Response{StatusCode: status, Header: header, Request: fakeReq}
+				blocked := catalogResponseBlockReason(fakeResp, body) != ""
+				result := HTTPResponse{Status: status, Header: header, Body: body, Blocked: blocked}
+				if slices.Contains(input.AcceptJSONStatus, status) && !blocked && json.Valid(body) {
+					return result, nil
+				}
+				if !input.AnyStatus && (status < 200 || status >= 300 || blocked) {
+					return result, d.catalogResponseError(fakeReq, fakeResp, body)
+				}
+				return result, nil
+			}
+		}
+	}
 	if background, _ := ctx.Value(BackgroundCatalogKey{}).(bool); background && (timeout <= 0 || timeout > 8*time.Second) {
 		timeout = 8 * time.Second
 	}
