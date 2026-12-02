@@ -166,7 +166,7 @@ class _ChoicePanel<T> extends StatelessWidget {
     final television = form == FormFactor.television;
     final spacing = television ? 12.0 : 8.0;
     final sections = [
-      for (final group in groups ?? const <ChoiceGroup<T>>[])
+      for (final group in groups ?? <ChoiceGroup<T>>[])
         if (group.options.isNotEmpty) group,
     ];
     final total = sections.isEmpty
