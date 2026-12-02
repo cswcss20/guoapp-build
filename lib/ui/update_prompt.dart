@@ -14,6 +14,7 @@ import '../local_store.dart';
 import 'app_scope.dart';
 import 'modules/module_update_prompt.dart';
 import 'widgets/focus_ring.dart';
+import 'windows_update_helper.dart';
 
 var _checked = false;
 const _manualCooldown = Duration(seconds: 30);
@@ -323,104 +324,51 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
 
 Future<void> _installWindows(File setup) async {
   final directory = await getTemporaryDirectory();
-  final script = File(
-    '${directory.path}${Platform.pathSeparator}hopeapp-update.ps1',
-  );
-  await script.writeAsString(_windowsUpdateScript);
-  await Process.start('powershell', [
-    '-NoProfile',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-WindowStyle',
-    'Hidden',
-    '-File',
-    script.path,
-    '-SetupPath',
-    setup.path,
-    '-AppPid',
-    '$pid',
-    '-CurrentExe',
-    Platform.resolvedExecutable,
-  ], mode: ProcessStartMode.detached);
-  exit(0);
-}
-
-const _windowsUpdateScript = r'''
-param(
-  [Parameter(Mandatory = $true)][string]$SetupPath,
-  [Parameter(Mandatory = $true)][int]$AppPid,
-  [Parameter(Mandatory = $true)][string]$CurrentExe
-)
-$ErrorActionPreference = 'Continue'
-$logPath = Join-Path $env:TEMP 'hopeapp-update.log'
-function Write-Log([string]$message) {
-  $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $message
-  Add-Content -LiteralPath $logPath -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
-}
-Write-Log "start setup=$SetupPath pid=$AppPid exe=$CurrentExe"
-
-$appId = 'com.guoapp.app'
-try {
-  $product = (Get-Item -LiteralPath $CurrentExe).VersionInfo.ProductName
-  if ($product) { $appId = $product.Trim() }
-} catch { Write-Log "product name read failed: $_" }
-Write-Log "appId=$appId"
-
-function Test-AppRunning {
-  try {
-    $mutex = $null
-    if ([System.Threading.Mutex]::TryOpenExisting($appId, [ref]$mutex)) {
-      $mutex.Dispose()
-      return $true
-    }
-  } catch {}
-  $procs = Get-Process -Name 'hopeapp' -ErrorAction SilentlyContinue
-  foreach ($p in $procs) {
-    try { if ($p.Path -eq $CurrentExe) { return $true } } catch {}
+  final separator = Platform.pathSeparator;
+  final logPath = '${directory.path}${separator}hopeapp-update.log';
+  final nonce = newWindowsUpdateNonce();
+  final readyPath =
+      '${directory.path}$separator${windowsUpdateReadyFileName(nonce)}';
+  final readyFile = File(readyPath);
+  if (await readyFile.exists()) {
+    await readyFile.delete().catchError((_) => readyFile);
   }
-  return $false
+  final currentExe = Platform.resolvedExecutable;
+  // Re-launch this exe in its native --hopeapp-update-helper mode (see
+  // windows/runner/update_helper.cpp). No script hosts are involved, so
+  // AV/ASR rules against hidden PowerShell cannot silently kill the update.
+  await Process.start(
+    currentExe,
+    windowsUpdateHelperArgs(
+      setupPath: setup.path,
+      appPid: pid,
+      currentExe: currentExe,
+      logPath: logPath,
+      readyPath: readyPath,
+      nonce: nonce,
+    ),
+    mode: ProcessStartMode.detached,
+  );
+  // Only exit once the helper proves it is running by writing the ready
+  // file with this attempt's nonce. Otherwise keep the app open and let
+  // the caller show an error.
+  final deadline = DateTime.now().add(const Duration(seconds: 8));
+  while (DateTime.now().isBefore(deadline)) {
+    String? content;
+    try {
+      if (await readyFile.exists()) {
+        content = await readyFile.readAsString();
+      }
+    } catch (_) {
+      content = null;
+    }
+    if (isWindowsUpdateReady(content, nonce)) {
+      exit(0);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  throw '更新助手未能啟動，請稍後再試或手動下載安裝程式';
 }
-
-$deadline = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $deadline) {
-  $parentAlive = $null -ne (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)
-  if (-not $parentAlive -and -not (Test-AppRunning)) { break }
-  Start-Sleep -Milliseconds 500
-}
-if ((Get-Process -Id $AppPid -ErrorAction SilentlyContinue) -or (Test-AppRunning)) {
-  Write-Log 'app still running after timeout; aborting update'
-  exit 1
-}
-Write-Log 'app exited'
-
-$loc = $null
-foreach ($root in @('HKCU:', 'HKLM:')) {
-  $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\${appId}_is1"
-  try {
-    $value = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).InstallLocation
-    if ($value) { $loc = $value.TrimEnd('\'); break }
-  } catch {}
-}
-if (-not $loc) { $loc = Join-Path $env:LOCALAPPDATA "Programs\$appId" }
-Write-Log "installDir=$loc"
-
-$setupLog = Join-Path $env:TEMP 'hopeapp-setup.log'
-$exitCode = -1
-try {
-  $proc = Start-Process -FilePath $SetupPath -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ("/DIR=`"$loc`""), ("/LOG=`"$setupLog`"") -Wait -PassThru
-  $exitCode = $proc.ExitCode
-} catch { Write-Log "setup launch failed: $_" }
-Write-Log "setup exit code=$exitCode"
-
-$installedExe = Join-Path $loc 'hopeapp.exe'
-$target = $null
-if (Test-Path -LiteralPath $installedExe) { $target = $installedExe }
-elseif (Test-Path -LiteralPath $CurrentExe) { $target = $CurrentExe }
-if ($target) {
-  try { Start-Process -FilePath $target; Write-Log "relaunched $target" } catch { Write-Log "relaunch failed: $_" }
-} else { Write-Log 'no executable found to relaunch' }
-Write-Log 'done'
-''';
 
 Future<void> _installAndroid(File apk) async {
   try {

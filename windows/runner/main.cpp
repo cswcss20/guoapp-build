@@ -1,15 +1,42 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <shellapi.h>
 
 #include <algorithm>
+#include <cwchar>
 
 #include "flutter_window.h"
+#include "update_helper.h"
 #include "utils.h"
 #include "app_branding.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // The update helper re-launches this exe with --hopeapp-update-helper.
+  // It must run before the single-instance mutex, COM and Flutter init,
+  // and must never create APP_MUTEX_NAME or any window/console.
+  {
+    int argc = 0;
+    wchar_t **argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+    if (argv != nullptr) {
+      bool is_helper = false;
+      for (int i = 1; i < argc; ++i) {
+        if (argv[i] != nullptr &&
+            ::wcscmp(argv[i], L"--hopeapp-update-helper") == 0) {
+          is_helper = true;
+          break;
+        }
+      }
+      if (is_helper) {
+        const int exit_code = RunUpdateHelper(argc, argv);
+        ::LocalFree(argv);
+        return exit_code;
+      }
+      ::LocalFree(argv);
+    }
+  }
+
   ::CreateMutexW(nullptr, FALSE, APP_MUTEX_NAME);
   if (::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing =
