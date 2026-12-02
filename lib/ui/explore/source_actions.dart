@@ -2,19 +2,41 @@ import 'package:flutter/material.dart';
 
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../search/search_page.dart';
 import '../modules/modules_page.dart';
 import '../shell/app_shell.dart';
 import '../widgets/choice_panel.dart';
 
+/// Groups sources for the picker: 正常影视 first, then 限制级, then 漫画.
+/// A comic source always lands in 漫画 even if it is also adult; the
+/// order inside each group follows [sources].
+List<ChoiceGroup<String>> sourceGroups(List<SourceSite> sources) {
+  final normal = <ChoiceOption<String>>[];
+  final adult = <ChoiceOption<String>>[];
+  final comic = <ChoiceOption<String>>[];
+  for (final source in sources) {
+    final option = ChoiceOption(source.id, source.name);
+    if (source.comic) {
+      comic.add(option);
+    } else if (source.adult) {
+      adult.add(option);
+    } else {
+      normal.add(option);
+    }
+  }
+  return [
+    if (normal.isNotEmpty) ChoiceGroup(zh('正常影视'), normal),
+    if (adult.isNotEmpty) ChoiceGroup(zh('限制级'), adult),
+    if (comic.isNotEmpty) ChoiceGroup(zh('漫画'), comic),
+  ];
+}
+
 Future<void> pickSource(BuildContext anchor, LocalStore store) async {
   final value = await showChoicePanel<String>(
     context: anchor,
     title: '全部站源',
-    options: [
-      for (final source in store.exploreSources)
-        ChoiceOption(source.id, source.name),
-    ],
+    groups: sourceGroups(store.exploreSources),
     selected: store.source,
     grid: ChoiceGrid.sources,
     action: store.profile.admin

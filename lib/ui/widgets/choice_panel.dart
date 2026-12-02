@@ -11,6 +11,14 @@ class ChoiceOption<T> {
   final String label;
 }
 
+/// A titled section of options for [showChoicePanel]. Groups with no
+/// options are skipped by the panel.
+class ChoiceGroup<T> {
+  const ChoiceGroup(this.header, this.options);
+  final String header;
+  final List<ChoiceOption<T>> options;
+}
+
 class ChoiceGrid {
   const ChoiceGrid({
     required this.phone,
@@ -46,7 +54,8 @@ typedef ChoiceAction = ({String label, IconData icon, VoidCallback onPressed});
 Future<T?> showChoicePanel<T>({
   required BuildContext context,
   required String title,
-  required List<ChoiceOption<T>> options,
+  List<ChoiceOption<T>> options = const [],
+  List<ChoiceGroup<T>>? groups,
   required T? selected,
   required ChoiceGrid grid,
   ChoiceAction? action,
@@ -56,6 +65,7 @@ Future<T?> showChoicePanel<T>({
     form: form,
     title: title,
     options: options,
+    groups: groups,
     selected: selected,
     columns: switch (form) {
       FormFactor.phone => grid.phone,
@@ -136,6 +146,7 @@ class _ChoicePanel<T> extends StatelessWidget {
     required this.form,
     required this.title,
     required this.options,
+    required this.groups,
     required this.selected,
     required this.columns,
     required this.action,
@@ -143,6 +154,7 @@ class _ChoicePanel<T> extends StatelessWidget {
   final FormFactor form;
   final String title;
   final List<ChoiceOption<T>> options;
+  final List<ChoiceGroup<T>>? groups;
   final T? selected;
   final int columns;
   final ChoiceAction? action;
@@ -153,6 +165,13 @@ class _ChoicePanel<T> extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final television = form == FormFactor.television;
     final spacing = television ? 12.0 : 8.0;
+    final sections = [
+      for (final group in groups ?? const <ChoiceGroup<T>>[])
+        if (group.options.isNotEmpty) group,
+    ];
+    final total = sections.isEmpty
+        ? options.length
+        : sections.fold(0, (sum, group) => sum + group.options.length);
     final header = Row(
       children: [
         Expanded(
@@ -170,7 +189,7 @@ class _ChoicePanel<T> extends StatelessWidget {
                     ),
               ),
               Text(
-                '${options.length} 个',
+                '$total 个',
                 style: (television ? text.bodyMedium : text.bodySmall)
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),
@@ -203,26 +222,37 @@ class _ChoicePanel<T> extends StatelessWidget {
               padding: EdgeInsets.only(
                 right: form == FormFactor.phone ? 12 : 0,
               ),
-              child: GridView.builder(
-                shrinkWrap: true,
-                padding: EdgeInsets.all(television ? 12 : 6),
-                itemCount: options.length,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisSpacing: spacing,
-                  crossAxisSpacing: spacing,
-                  mainAxisExtent: switch (form) {
-                    FormFactor.phone => 44,
-                    FormFactor.pad || FormFactor.window => 36,
-                    FormFactor.television => 48,
-                  },
-                ),
-                itemBuilder: (context, index) => _ChoiceCell<T>(
-                  option: options[index],
-                  selected: options[index].value == selected,
-                  form: form,
-                ),
-              ),
+              child: sections.isEmpty
+                  ? _grid(context, options, spacing)
+                  : SingleChildScrollView(
+                      padding: EdgeInsets.all(television ? 12 : 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final (index, group) in sections.indexed) ...[
+                            if (index > 0) SizedBox(height: spacing * 2),
+                            Text(
+                              group.header,
+                              style:
+                                  (television
+                                          ? text.titleMedium
+                                          : text.titleSmall)
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                            ),
+                            SizedBox(height: spacing),
+                            _grid(
+                              context,
+                              group.options,
+                              spacing,
+                              nested: true,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
             ),
           ),
           if (action case final action?)
@@ -241,6 +271,36 @@ class _ChoicePanel<T> extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _grid(
+    BuildContext context,
+    List<ChoiceOption<T>> items,
+    double spacing, {
+    bool nested = false,
+  }) {
+    final television = form == FormFactor.television;
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: nested ? const NeverScrollableScrollPhysics() : null,
+      padding: nested ? EdgeInsets.zero : EdgeInsets.all(television ? 12 : 6),
+      itemCount: items.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        mainAxisSpacing: spacing,
+        crossAxisSpacing: spacing,
+        mainAxisExtent: switch (form) {
+          FormFactor.phone => 44,
+          FormFactor.pad || FormFactor.window => 36,
+          FormFactor.television => 48,
+        },
+      ),
+      itemBuilder: (context, index) => _ChoiceCell<T>(
+        option: items[index],
+        selected: items[index].value == selected,
+        form: form,
       ),
     );
   }
