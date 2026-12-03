@@ -54,6 +54,7 @@ type moduleIndexEntry struct {
 	API         int               `json:"api"`
 	Adult       bool              `json:"adult"`
 	Comic       bool              `json:"comic"`
+	Image       bool              `json:"image"`
 	Repo        string            `json:"repo"`
 	Tag         string            `json:"tag"`
 	SHA256      map[string]string `json:"sha256"`

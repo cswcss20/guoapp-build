@@ -278,6 +278,7 @@ class SourceSite {
     this.live = false,
     this.livePublic = false,
     this.comic = false,
+    this.image = false,
   });
   factory SourceSite.fromJson(Map<String, dynamic> json) => SourceSite(
     json['id'] as String? ?? '',
@@ -315,6 +316,7 @@ class SourceSite {
     live: json['live'] == true,
     livePublic: json['live'] == true && json['livePublic'] == true,
     comic: json['comic'] == true,
+    image: json['image'] == true,
   );
   final String id;
   final String name;
@@ -377,6 +379,10 @@ class SourceSite {
   // 模組申報自己係漫畫源（comic）：詳情頁改開漫畫閱讀器，章節
   // 用 comicPages 攞頁圖。未申報為 false。
   final bool comic;
+  // 模組申報自己係圖片圖集源（image）：來源分組歸入「圖片」組
+  // （優先於漫畫/限制級分組，adult 仍控制權益把關）；內容仍經
+  // comicPages 攞圖、開漫畫閱讀器。未申報為 false。
+  final bool image;
 
   /// 實際生效的收藏種類：有申報用申報；有 library 能力但冇申報
   /// 時預設只有 favorites（向後相容舊模組）；冇 library 能力回空。

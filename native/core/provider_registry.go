@@ -82,7 +82,11 @@ type SourceDescriptor struct {
 	// Comic 是模組申報「呢個係漫畫源」：前端詳情頁改開漫畫閱讀器
 	// （章節用 comicPages() 攞頁圖、核心負責攞圖同還原），唔入
 	// 播放器。未申報時為 false。
-	Comic         bool
+	Comic bool
+	// Image 是模組申報「呢個係圖片圖集源」：前端來源分組歸入
+	// 「圖片」組（優先於漫畫/限制級分組，adult 仍控制權益把關）；
+	// 內容仍經 comicPages 攞圖、開漫畫閱讀器。未申報時為 false。
+	Image         bool
 	ValidCategory func(category string) bool
 	Rankings      []RankingBoard
 }

@@ -21,6 +21,7 @@ class SourceModule {
     this.live = false,
     this.livePublic = false,
     this.comic = false,
+    this.image = false,
     this.baseUrl = '',
     this.installed = false,
     this.previous = '',
@@ -54,6 +55,7 @@ class SourceModule {
     live: json['live'] == true,
     livePublic: json['live'] == true && json['livePublic'] == true,
     comic: json['comic'] == true,
+    image: json['image'] == true,
     baseUrl: json['baseUrl'] as String? ?? '',
     installed: json['installed'] == true,
     encrypted: json['encrypted'] == true,
@@ -82,6 +84,9 @@ class SourceModule {
   final bool live;
   final bool livePublic;
   final bool comic;
+  // 圖片圖集源申報（image）：分組歸入「圖片」組，語意同
+  // SourceSite.image。
+  final bool image;
   final String baseUrl;
   final bool installed;
 
@@ -127,6 +132,7 @@ class ModuleIndexEntry {
     this.sha256 = const {},
     this.adult = false,
     this.comic = false,
+    this.image = false,
     this.bundled = false,
     this.locked = false,
     this.encrypted = false,
@@ -149,6 +155,7 @@ class ModuleIndexEntry {
         },
         adult: json['adult'] == true,
         comic: json['comic'] == true,
+        image: json['image'] == true,
         bundled: json['bundled'] == true,
         locked: json['locked'] == true,
         encrypted: json['encrypted'] == true,
@@ -168,6 +175,10 @@ class ModuleIndexEntry {
   /// 漫畫源申報（索引 comic 欄位）：模組頁分組用，漫畫組優先於
   /// 限制級組。舊索引冇此欄位時為 false。
   final bool comic;
+
+  /// 圖片圖集源申報（索引 image 欄位）：模組頁分組用，圖片組
+  /// 優先於漫畫/限制級組。舊索引冇此欄位時為 false。
+  final bool image;
   final bool bundled;
 
   /// 伺服器按帳號權益計算的鎖定標記（限制級且未解鎖）：鎖定模組
@@ -190,6 +201,7 @@ class ModuleIndexEntry {
     sha256: sha256,
     adult: adult,
     comic: comic,
+    image: image,
     bundled: bundled,
     locked: locked ?? this.locked,
     encrypted: encrypted,

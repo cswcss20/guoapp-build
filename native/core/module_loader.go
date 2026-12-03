@@ -87,6 +87,7 @@ type ModuleManifest struct {
 	Live               bool                 `json:"live"`
 	LivePublic         bool                 `json:"livePublic"`
 	Comic              bool                 `json:"comic"`
+	Image              bool                 `json:"image"`
 
 	Rankings       []ModuleRanking `json:"rankings"`
 	MediaAuthPaths []string        `json:"mediaAuthPaths"`
@@ -221,6 +222,7 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		Live:               module.manifest.Live,
 		LivePublic:         module.manifest.Live && module.manifest.LivePublic,
 		Comic:              module.manifest.Comic,
+		Image:              module.manifest.Image,
 	}
 }
 
