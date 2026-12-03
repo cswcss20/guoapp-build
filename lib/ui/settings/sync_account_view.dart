@@ -376,7 +376,10 @@ class _LoggedIn extends StatelessWidget {
   Future<void> _logout(BuildContext context) async {
     final accepted = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      // 必須用 dialog 自己嘅 context pop：頁面喺分頁嘅巢狀 Navigator
+      // 入面，用頁面 context pop 只會 pop 巢狀 Navigator 嘅路由，
+      // dialog（喺 root Navigator）唔會關。
+      builder: (dialog) => AlertDialog(
         title: Text(zh('登出？')),
         content: Text(zh('登出後本機資料保留，但不再與其他裝置同步。')),
         actions: [
@@ -384,14 +387,14 @@ class _LoggedIn extends StatelessWidget {
             radius: 20,
             child: TextButton(
               autofocus: true,
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => Navigator.pop(dialog, false),
               child: Text(zh('取消')),
             ),
           ),
           FocusRing(
             radius: 20,
             child: FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: () => Navigator.pop(dialog, true),
               child: Text(zh('登出')),
             ),
           ),

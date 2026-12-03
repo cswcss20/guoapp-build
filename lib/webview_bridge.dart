@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -501,6 +502,22 @@ abstract final class VerifyPageGuard {
         : NavigationActionPolicy.CANCEL;
   }
 
+  /// document-start 注入：頁面腳本運行之前就將 alert/confirm/prompt
+  /// 覆寫成無操作。Windows 插件（flutter_inappwebview_windows）原生層
+  /// 未接 WebView2 的 ScriptDialogOpening 事件，onJsAlert 等回調喺
+  /// Windows 永遠唔觸發，WebView2 會照出原生彈窗——所以 Windows 要靠
+  /// 呢段注入先擋得住站方反偵測腳本的彈窗。Android/iOS 有原生回調
+  /// 兜底，注入只係多一重保險，行為一致（confirm 當確定、prompt
+  /// 回 null）。
+  static List<UserScript> get dialogBlockerScripts => [
+    UserScript(
+      source: 'window.alert=function(){};'
+          'window.confirm=function(){return true;};'
+          'window.prompt=function(){return null;};',
+      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+    ),
+  ];
+
   /// JS alert：即時自動關閉，唔出原生彈窗擋 UI。
   static Future<JsAlertResponse> dismissAlert(
     InAppWebViewController controller,
@@ -665,6 +682,9 @@ class _ChallengePageState extends State<_ChallengePage> {
             Expanded(
               child: InAppWebView(
                 initialUrlRequest: URLRequest(url: WebUri(widget.url)),
+                initialUserScripts: UnmodifiableListView(
+                  VerifyPageGuard.dialogBlockerScripts,
+                ),
                 initialSettings: InAppWebViewSettings(
                   userAgent: WebViewBridge.webViewUserAgent,
                   javaScriptEnabled: true,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -273,6 +274,14 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
                   ? const Center(child: Text('该站源未申报名登录页地址'))
                   : InAppWebView(
                       initialUrlRequest: URLRequest(url: WebUri(_authUrl)),
+                      // 驗證型（自動保存）模式先注入彈窗阻擋（見
+                      // VerifyPageGuard.dialogBlockerScripts）；手動登入
+                      // 模式唔注入，登入頁原生對話框行為不變。
+                      initialUserScripts: _autoSave
+                          ? UnmodifiableListView(
+                              VerifyPageGuard.dialogBlockerScripts,
+                            )
+                          : null,
                       initialSettings: InAppWebViewSettings(
                         userAgent: WebViewBridge.webViewUserAgent,
                         javaScriptEnabled: true,
