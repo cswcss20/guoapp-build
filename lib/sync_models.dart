@@ -303,6 +303,7 @@ class SyncState {
     this.autoSync = true,
     this.lastError = '',
     this.adultUnlocked = false,
+    this.moduleKey = '',
   });
 
   String token;
@@ -329,6 +330,10 @@ class SyncState {
   /// /store/file 的 403 為準。解除配對時重置。
   bool adultUnlocked;
 
+  /// 帳號模組密鑰（base64，GET /store/key）：解密加密派送的限制級
+  /// 模組檔案。登入後攞取並傳俾核心，登出時清除。
+  String moduleKey;
+
   bool get paired => token.isNotEmpty;
 
   SyncState copyWith({
@@ -340,6 +345,7 @@ class SyncState {
     String? deviceId,
     String? lastError,
     bool? adultUnlocked,
+    String? moduleKey,
   }) => SyncState(
     token: token ?? this.token,
     username: username ?? this.username,
@@ -350,6 +356,7 @@ class SyncState {
     autoSync: true,
     lastError: lastError ?? this.lastError,
     adultUnlocked: adultUnlocked ?? this.adultUnlocked,
+    moduleKey: moduleKey ?? this.moduleKey,
   );
 
   Map<String, dynamic> toJson() => {
@@ -363,6 +370,7 @@ class SyncState {
     'autoSync': autoSync,
     'lastError': lastError,
     'adultUnlocked': adultUnlocked,
+    'moduleKey': moduleKey,
   };
 
   factory SyncState.fromJson(Map<String, dynamic> json) => SyncState(
@@ -380,6 +388,7 @@ class SyncState {
     autoSync: true,
     lastError: json['lastError'] as String? ?? '',
     adultUnlocked: json['adultUnlocked'] == true,
+    moduleKey: json['moduleKey'] as String? ?? '',
   );
 }
 

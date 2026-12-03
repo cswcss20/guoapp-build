@@ -26,6 +26,7 @@ class SourceModule {
     this.previous = '',
     this.token = '',
     this.error = '',
+    this.encrypted = false,
   });
   factory SourceModule.fromJson(Map<String, dynamic> json) => SourceModule(
     id: json['id'] as String? ?? '',
@@ -55,6 +56,7 @@ class SourceModule {
     comic: json['comic'] == true,
     baseUrl: json['baseUrl'] as String? ?? '',
     installed: json['installed'] == true,
+    encrypted: json['encrypted'] == true,
     previous: json['previous'] as String? ?? '',
     token: json['token'] as String? ?? '',
     error: json['error'] as String? ?? '',
@@ -82,6 +84,10 @@ class SourceModule {
   final bool comic;
   final String baseUrl;
   final bool installed;
+
+  /// 檔案以帳號密鑰加密儲存（加密派送）：登入後先可用，登出後
+  /// 顯示不可用。
+  final bool encrypted;
 
   /// 實際生效的登入方式（同 SourceSite.effectiveAuth 同一規則）：
   /// 有 auth 申報用申報；冇申報行舊模組 fallback（authUrl→手動
@@ -123,6 +129,7 @@ class ModuleIndexEntry {
     this.comic = false,
     this.bundled = false,
     this.locked = false,
+    this.encrypted = false,
   });
   factory ModuleIndexEntry.fromJson(Map<String, dynamic> json) =>
       ModuleIndexEntry(
@@ -144,6 +151,7 @@ class ModuleIndexEntry {
         comic: json['comic'] == true,
         bundled: json['bundled'] == true,
         locked: json['locked'] == true,
+        encrypted: json['encrypted'] == true,
       );
   final String id;
   final String name;
@@ -167,6 +175,11 @@ class ModuleIndexEntry {
   /// 本地權益快取推算。
   final bool locked;
 
+  /// 伺服器標記此模組檔案以帳號密鑰加密派送（限制級模組）：下載
+  /// 後以密文落盤，核心用帳號密鑰喺記憶體解密。舊索引冇此欄位
+  /// 時為 false。
+  final bool encrypted;
+
   ModuleIndexEntry copyWith({bool? locked}) => ModuleIndexEntry(
     id: id,
     name: name,
@@ -179,6 +192,7 @@ class ModuleIndexEntry {
     comic: comic,
     bundled: bundled,
     locked: locked ?? this.locked,
+    encrypted: encrypted,
   );
 }
 

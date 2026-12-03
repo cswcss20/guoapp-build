@@ -27,7 +27,12 @@ import 'zh_script.dart';
 ///   GET  /store/index             -> module-store/index.json 形狀
 ///                                    + 每模組 locked bool
 ///   GET  /store/file?tag=&path=   -> 檔案 bytes；限制級未解鎖 403；
-///                                    伺服器未設定 GitHub token 503
+///                                    伺服器未設定 GitHub token 503；
+///                                    限制級檔案以帳號密鑰 AES-256-GCM
+///                                    加密（HENC1），回應帶
+///                                    X-Hopeapp-Encrypted: 1 同
+///                                    X-Hopeapp-Sha256（所派 bytes）
+///   GET  /store/key               -> {key: base64} 帳號模組密鑰
 ///   GET  /store/release/latest    -> {tag, assets:[{id,name,size}]}
 ///   GET  /store/release/asset/<id> -> {url}
 /// /store/file 額外帶 repo 參數俾伺服器定位倉庫（伺服器可忽略，
@@ -95,6 +100,31 @@ class StoreGate {
       final result = await _getJson('/entitlements');
       final adult = result['adult'] == true;
       if (adult != adultUnlocked) await _saveAdult(adult);
+    } catch (_) {}
+  }
+
+  /// 由伺服器攞帳號模組密鑰（GET /store/key），存入同步狀態並傳
+  /// 俾核心解密加密模組。失敗靜默（核心會以「需要登入」報錯）。
+  Future<void> fetchModuleKey() async {
+    if (!loggedIn) return;
+    try {
+      final result = await _getJson('/store/key');
+      final key = result['key'] as String? ?? '';
+      if (key.isEmpty) return;
+      if (key != store.syncState.moduleKey) {
+        await store.saveSyncState(store.syncState.copyWith(moduleKey: key));
+      }
+      await repository.setModuleKey(key);
+    } catch (_) {}
+  }
+
+  /// 啟動時將已存密鑰傳俾核心（唔上網）：加密模組即時可用，
+  /// 之後再背景 fetchModuleKey 刷新（密鑰輪換後自動跟上）。
+  Future<void> applyStoredModuleKey() async {
+    final key = store.syncState.moduleKey;
+    if (key.isEmpty) return;
+    try {
+      await repository.setModuleKey(key);
     } catch (_) {}
   }
 
@@ -244,6 +274,9 @@ class StoreGate {
         zh('仓库索引缺少 ${entry.name} 的校验信息，请稍后重试'),
       );
     }
+    // 加密模組要核心有帳號密鑰先驗證到（prepare 會解密解析）；
+    // 先攞/刷新密鑰，失敗就等核心以「需要登入」報錯。
+    if (entry.encrypted || entry.adult) await fetchModuleKey();
     final manifest = await _downloadChecked(entry, _manifestName, _manifestLimit);
     final code = await _downloadChecked(entry, _entryName, _entryLimit);
     final zip = _zipModuleFiles(manifest, code);
@@ -270,8 +303,26 @@ class StoreGate {
     final uri = Uri.parse('$_serverUrl/store/file').replace(
       queryParameters: {'tag': entry.tag, 'path': name, 'repo': entry.repo},
     );
-    final data = await _getBytes(uri, limit, fileDownload: true);
+    final (data, headers) = await _getBytes(uri, limit, fileDownload: true);
     final digest = sha256.convert(data).toString();
+    if (headers['x-hopeapp-encrypted'] == '1') {
+      // 加密派送：索引 sha256 是明文 hash，改驗伺服器回應頭帶的
+      // 密文 hash；明文完整性由核心解密時 GCM tag 保證。
+      if (digest != headers['x-hopeapp-sha256']) {
+        throw StoreGateException(
+          StoreGateFailure.other,
+          zh('下载 ${entry.name} 的 $name 校验不符，请重试'),
+        );
+      }
+      return data;
+    }
+    if (entry.encrypted) {
+      // 索引標記加密但伺服器冇加密標記：唔接受明文，避免靜默降級。
+      throw StoreGateException(
+        StoreGateFailure.other,
+        zh('下载 ${entry.name} 的 $name 校验不符，请重试'),
+      );
+    }
     if (digest != entry.sha256[name]) {
       throw StoreGateException(
         StoreGateFailure.other,
@@ -348,7 +399,7 @@ class StoreGate {
   // ---- HTTP ----
 
   Future<Map<String, dynamic>> _getJson(String requestPath) async {
-    final (status, bytes) = await _request(
+    final (status, bytes, _) = await _request(
       'GET',
       Uri.parse('$_serverUrl$requestPath'),
     );
@@ -359,7 +410,7 @@ class StoreGate {
     String requestPath,
     Map<String, Object?> body,
   ) async {
-    final (status, bytes) = await _request(
+    final (status, bytes, _) = await _request(
       'POST',
       Uri.parse('$_serverUrl$requestPath'),
       body: body,
@@ -367,13 +418,13 @@ class StoreGate {
     return _decodeJson(status, bytes);
   }
 
-  Future<Uint8List> _getBytes(
+  Future<(Uint8List, Map<String, String>)> _getBytes(
     Uri uri,
     int limit, {
     bool fileDownload = false,
   }) async {
-    final (status, bytes) = await _request('GET', uri, limit: limit);
-    if (status >= 200 && status < 300) return bytes;
+    final (status, bytes, headers) = await _request('GET', uri, limit: limit);
+    if (status >= 200 && status < 300) return (bytes, headers);
     throw _statusFailure(status, bytes, fileDownload: fileDownload);
   }
 
@@ -432,7 +483,7 @@ class StoreGate {
     };
   }
 
-  Future<(int, Uint8List)> _request(
+  Future<(int, Uint8List, Map<String, String>)> _request(
     String method,
     Uri uri, {
     Map<String, Object?>? body,
@@ -455,6 +506,10 @@ class StoreGate {
         request.add(bytes);
       }
       final response = await request.close().timeout(_requestTimeout);
+      final headers = <String, String>{};
+      response.headers.forEach((name, values) {
+        headers[name.toLowerCase()] = values.join(',');
+      });
       final builder = BytesBuilder(copy: false);
       var total = 0;
       await for (final chunk in response) {
@@ -467,7 +522,7 @@ class StoreGate {
         }
         builder.add(chunk);
       }
-      return (response.statusCode, builder.takeBytes());
+      return (response.statusCode, builder.takeBytes(), headers);
     } on StoreGateException {
       rethrow;
     } on SocketException {

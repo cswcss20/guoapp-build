@@ -200,6 +200,10 @@ abstract class AppRepository {
       throw AppFailure('当前环境不支持安装模块');
   Future<void> uninstallModule(String id) async =>
       throw AppFailure('当前环境不支持卸载模块');
+
+  /// 傳帳號模組密鑰（base64）俾核心解密加密派送的模組檔案；
+  /// 空字串清除（登出）。預設環境唔支援時靜默忽略。
+  Future<void> setModuleKey(String key) async {}
   Map<String, int> missingSourceDownloads() => const {};
   Future<List<String>> suggestions(String source, String query) async =>
       const [];
@@ -1175,6 +1179,11 @@ class NativeRepository extends AppRepository {
     _adminPermission();
     final result = await _call({'action': 'uninstallModule', 'source': id});
     _installSources(result['sources']);
+  }
+
+  @override
+  Future<void> setModuleKey(String key) async {
+    await _call({'action': 'setModuleKey', 'moduleKey': key});
   }
 
   @override

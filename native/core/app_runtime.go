@@ -113,6 +113,9 @@ type nativeInput struct {
 	File            string                  `json:"file"`
 	URL             string                  `json:"url"`
 	Token           string                  `json:"token"`
+	// ModuleKey 是帳號模組密鑰（base64，setModuleKey 動作）：解密
+	// 加密派送的限制級模組檔案，空字串清除（登出）。
+	ModuleKey string `json:"moduleKey"`
 	// AdBlock 控制 m3u8 广告分片过滤。缺省（nil）按开启处理，
 	// 与播放设置里的默认值一致。
 	AdBlock *bool `json:"adBlock"`
@@ -444,6 +447,13 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.installModule(input.Token)
 	case "uninstallModule":
 		return engine.uninstallModule(input.Source)
+	case "setModuleKey":
+		if err := setModuleKey(input.ModuleKey); err != nil {
+			return nil, err
+		}
+		// 密鑰到手（或清除）後重載模組：加密模組即時可用/停用。
+		engine.downloader.loadModules()
+		return map[string]any{"ok": true}, nil
 	case "sourceDevices":
 		return engine.sourceDevices(ctx, nativeActionSource(input), input.Command == "register")
 	case "sourceAccount":

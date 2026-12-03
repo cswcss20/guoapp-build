@@ -120,6 +120,11 @@ func readModule(directory string) (*jsModule, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 加密派送的檔案落盤是密文，載入時只在記憶體解密。
+	raw, code, err = decryptModulePair(raw, code)
+	if err != nil {
+		return nil, err
+	}
 	return parseModule(raw, code)
 }
 

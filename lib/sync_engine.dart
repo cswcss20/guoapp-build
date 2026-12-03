@@ -52,6 +52,11 @@ class SyncEngine extends ChangeNotifier {
         store.saveSyncState(state.copyWith(serverUrl: defaultSyncServerUrl)),
       );
     }
+    // 已登入：先用已存密鑰令加密模組即時可用，再背景刷新密鑰
+    // （管理員輪換密鑰後自動跟上）。
+    if (paired) {
+      unawaited(_gate.applyStoredModuleKey().then((_) => _gate.fetchModuleKey()));
+    }
     store.onSyncDirty = _schedulePush;
     _periodic ??= Timer.periodic(const Duration(minutes: 15), (_) {
       if (paired) unawaited(syncNow());
@@ -186,6 +191,8 @@ class SyncEngine extends ChangeNotifier {
     );
     _authFailed = false;
     _refreshEntitlements();
+    // 登入後攞帳號模組密鑰俾核心，加密模組先可用。
+    unawaited(_gate.fetchModuleKey());
     unawaited(syncNow());
   }
 
@@ -210,6 +217,7 @@ class SyncEngine extends ChangeNotifier {
   }
 
   /// 登出：清 token 同用戶名，本機資料保留（同舊解除配對一樣）。
+  /// 模組密鑰一併清除，加密模組即時變不可用。
   Future<void> logout() async {
     await store.saveSyncState(
       state.copyWith(
@@ -218,9 +226,13 @@ class SyncEngine extends ChangeNotifier {
         lastPullTs: 0,
         lastSyncAt: 0,
         adultUnlocked: false,
+        moduleKey: '',
         lastError: '',
       ),
     );
+    try {
+      await repository.setModuleKey('');
+    } catch (_) {}
     _authFailed = false;
     notifyListeners();
   }

@@ -50,6 +50,7 @@ type nativeModuleInfo struct {
 	LivePublic    bool                 `json:"livePublic,omitempty"`
 	BaseURL       string               `json:"baseUrl,omitempty"`
 	Installed     bool                 `json:"installed"`
+	Encrypted     bool                 `json:"encrypted,omitempty"`
 	Previous     string   `json:"previous,omitempty"`
 	Token        string   `json:"token,omitempty"`
 	Error        string   `json:"error,omitempty"`
@@ -75,13 +76,17 @@ func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		module, err := readModule(filepath.Join(engine.downloader.moduleRoot(), entry.Name()))
+		dir := filepath.Join(engine.downloader.moduleRoot(), entry.Name())
+		manifestBytes, _ := os.ReadFile(filepath.Join(dir, moduleManifest))
+		encrypted := isEncryptedModuleFile(manifestBytes)
+		module, err := readModule(dir)
 		if err != nil {
-			items = append(items, nativeModuleInfo{ID: entry.Name(), Name: entry.Name(), Error: err.Error()})
+			items = append(items, nativeModuleInfo{ID: entry.Name(), Name: entry.Name(), Encrypted: encrypted, Error: err.Error()})
 			continue
 		}
 		info := moduleInfo(module.manifest)
 		info.Installed = true
+		info.Encrypted = encrypted
 		if !registeredProviderSource(module.manifest.ID) {
 			info.Error = "模块未能加载，详见诊断日志"
 		}
@@ -129,6 +134,9 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	token := make([]byte, 16)
 	_, _ = rand.Read(token)
 	info := moduleInfo(module.manifest)
+	if manifestBytes, _, err := modulePackageFiles(raw); err == nil {
+		info.Encrypted = isEncryptedModuleFile(manifestBytes)
+	}
 	info.Token = hex.EncodeToString(token)
 	if err := os.WriteFile(filepath.Join(folder, info.Token+".zip"), raw, 0o600); err != nil {
 		return nativeModuleInfo{}, err
@@ -152,7 +160,12 @@ func (engine *nativeEngine) installModule(token string) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	module, err := parseModule(manifest, code)
+	// 驗證用解密副本；寫盤用原始 bytes，密文檔案保持密文。
+	plainManifest, plainCode, err := decryptModulePair(manifest, code)
+	if err != nil {
+		return nil, err
+	}
+	module, err := parseModule(plainManifest, plainCode)
 	if err != nil {
 		return nil, err
 	}
@@ -273,6 +286,10 @@ func readModulePackage(file string) ([]byte, error) {
 
 func unpackModule(raw []byte) (*jsModule, error) {
 	manifest, code, err := modulePackageFiles(raw)
+	if err != nil {
+		return nil, err
+	}
+	manifest, code, err = decryptModulePair(manifest, code)
 	if err != nil {
 		return nil, err
 	}
