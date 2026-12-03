@@ -117,7 +117,15 @@ func (engine *nativeEngine) loadCatalogCache() {
 		if disk.States != nil {
 			engine.catalogStates = disk.States
 		}
-		engine.categoryOptions = disk.Categories
+		// Strip the legacy app-synthesized "全部" entry (id "") that
+		// older builds persisted, so upgraded devices do not keep a
+		// ghost tab. Lists left empty are dropped entirely.
+		engine.categoryOptions = make(map[string][]Category, len(disk.Categories))
+		for source, categories := range disk.Categories {
+			if cleaned := stripEmptyCategoryIDs(categories); len(cleaned) > 0 {
+				engine.categoryOptions[source] = cleaned
+			}
+		}
 		engine.categoryVersions = disk.CategoryVersions
 		engine.recommendations = make(map[string]nativeRecommendationState)
 		for key, state := range disk.Recommendations {

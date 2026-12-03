@@ -9,7 +9,11 @@ import 'models.dart';
 import 'ranking_models.dart';
 import 'source_catalog.dart';
 
-const recommendTab = CatalogCategory('app:recommend', '推荐');
+/// Placeholder for "no tab selected yet" — before the module's
+/// categories arrive, or when it returns none. It is never part of
+/// [ExploreFeed.tabs] and never reaches the core; the page shows a
+/// loading / empty state while it is active.
+const noCategoryTab = CatalogCategory('app:none', '');
 
 CatalogCategory rankingTab(RankingBoard board) =>
     CatalogCategory('app:rank:${board.id}', board.name);
@@ -23,7 +27,8 @@ class ExploreFeed extends ChangeNotifier {
   final AppRepository repository;
   final LocalStore store;
   SourceCatalog? _catalog;
-  CatalogCategory _tab = CatalogCategory.all;
+  CatalogCategory _tab = noCategoryTab;
+  bool _categoriesLoaded = false;
   DramaFeed? _feed;
   final _feeds = <String, DramaFeed>{};
   final _rankings = <String, Map<String, int>>{};
@@ -35,18 +40,32 @@ class ExploreFeed extends ChangeNotifier {
   SourceSite? get source => _catalog?.source;
   DramaFeed? get feed => _feed;
   CatalogCategory get tab => _tab;
-  bool get recommending => _tab.id == recommendTab.id;
+
+  /// Whether the current source's category load has finished (with
+  /// or without results). Lets the page tell "still loading" apart
+  /// from "the module returned no categories".
+  bool get categoriesLoaded => _categoriesLoaded;
 
   List<CatalogCategory> get tabs {
     final catalog = _catalog;
     if (catalog == null) return const [];
-    final [all, ...genres] = catalog.categories;
+    // No app-synthesized "全部" or "推荐" tabs: ranking boards,
+    // then the categories the module itself declares. (The
+    // recommendations API still powers the separate immersive
+    // 推荐 page; it just no longer gets a tab here.)
     return [
-      if (catalog.recommends) recommendTab,
-      all,
       for (final board in catalog.boards) rankingTab(board),
-      ...genres,
+      ...catalog.categories,
     ];
+  }
+
+  /// The tab to land on when nothing (valid) is selected: the
+  /// first real category, otherwise the first tab of any kind.
+  CatalogCategory? _defaultTab(SourceCatalog catalog) {
+    final categories = catalog.categories;
+    if (categories.isNotEmpty) return categories.first;
+    final tabs = this.tabs;
+    return tabs.isEmpty ? null : tabs.first;
   }
 
   List<CatalogFilterGroup> filterGroupsIn(CatalogCategory tab) =>
@@ -57,7 +76,7 @@ class ExploreFeed extends ChangeNotifier {
 
   bool filterable(CatalogCategory tab) {
     final catalog = _catalog;
-    if (catalog == null || tab.local || tab.id == recommendTab.id) {
+    if (catalog == null || tab.local) {
       return false;
     }
     return !catalog.boards.any((board) => rankingTab(board).id == tab.id);
@@ -76,10 +95,7 @@ class ExploreFeed extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _loadFilters(
-    SourceCatalog catalog,
-    CatalogCategory tab,
-  ) async {
+  Future<void> _loadFilters(SourceCatalog catalog, CatalogCategory tab) async {
     if (!filterable(tab) || _filterGroups.containsKey(tab.id)) return;
     if (!_filterLoading.add(tab.id)) return;
     var groups = const <CatalogFilterGroup>[];
@@ -103,7 +119,11 @@ class ExploreFeed extends ChangeNotifier {
 
   WatchEntry? resumeIn(CatalogCategory tab) {
     final source = this.source;
-    if (!store.heroResume || source == null || tab.id != tabs.first.id) {
+    final tabs = this.tabs;
+    if (!store.heroResume ||
+        source == null ||
+        tabs.isEmpty ||
+        tab.id != tabs.first.id) {
       return null;
     }
     return store.history
@@ -111,10 +131,18 @@ class ExploreFeed extends ChangeNotifier {
         .firstOrNull;
   }
 
-  Drama? featuredIn(CatalogCategory tab) =>
-      store.heroFeatured && tab.id == recommendTab.id && resumeIn(tab) == null
-      ? _feeds[tab.id]?.items.firstOrNull
-      : null;
+  /// The hero 「今日推荐」 pick: the first item of the first real
+  /// category tab (previously the recommendations tab). Gated by
+  /// the same heroFeatured setting, and yields to the resume hero.
+  Drama? featuredIn(CatalogCategory tab) {
+    final firstCategory = _catalog?.categories.firstOrNull;
+    return store.heroFeatured &&
+            firstCategory != null &&
+            tab.id == firstCategory.id &&
+            resumeIn(tab) == null
+        ? _feeds[tab.id]?.items.firstOrNull
+        : null;
+  }
 
   List<Drama> itemsIn(CatalogCategory tab) {
     final items = _feeds[tab.id]?.items ?? const <Drama>[];
@@ -137,7 +165,7 @@ class ExploreFeed extends ChangeNotifier {
   Future<void> refresh() async {
     final catalog = _catalog;
     if (catalog == null) return;
-    if (catalog.categories.length == 1) {
+    if (catalog.categories.isEmpty) {
       unawaited(_loadCategories(catalog, force: true));
     }
     await _feed?.reload(force: true);
@@ -154,7 +182,17 @@ class ExploreFeed extends ChangeNotifier {
       return;
     }
     final catalog = _catalog = SourceCatalog(repository, SourceSite.byId(id));
-    _select(catalog.recommends ? recommendTab : CatalogCategory.all);
+    _categoriesLoaded = false;
+    // Categories are not known yet: hold the placeholder until
+    // the load finishes and _reconcileTabs picks the first real
+    // category (or a ranking board, if that is all there is).
+    final initial = _defaultTab(catalog);
+    if (initial != null) {
+      _select(initial);
+    } else {
+      _tab = noCategoryTab;
+      _feed = null;
+    }
     unawaited(_loadCategories(catalog));
   }
 
@@ -166,6 +204,7 @@ class ExploreFeed extends ChangeNotifier {
       await catalog.loadCategories(force: force);
     } catch (_) {}
     if (_disposed || catalog != _catalog) return;
+    _categoriesLoaded = true;
     _reconcileTabs(catalog);
     _prefetch();
     _notify();
@@ -181,12 +220,17 @@ class ExploreFeed extends ChangeNotifier {
       _filterPicks.remove(id);
     }
     if (!valid.contains(_tab.id)) {
-      _select(catalog.recommends ? recommendTab : CatalogCategory.all);
+      final fallback = _defaultTab(catalog);
+      if (fallback != null) {
+        _select(fallback);
+      } else {
+        _tab = noCategoryTab;
+        _feed = null;
+      }
     }
   }
 
   void _select(CatalogCategory tab) {
-    if (recommending) unawaited(repository.cancelRecommendations());
     _tab = tab;
     final kept = _feeds[tab.id];
     final feed = _feed = kept ?? _create(tab);
@@ -197,17 +241,18 @@ class ExploreFeed extends ChangeNotifier {
 
   DramaFeed _create(CatalogCategory tab) {
     final catalog = _catalog!;
+    if (tab.id == noCategoryTab.id) {
+      // Placeholder only: never ask the core for a category the
+      // module did not declare.
+      return _feeds[tab.id] = DramaFeed(
+        load: (page, force) async => CatalogPage(const [], hasMore: false),
+      );
+    }
     final board = catalog.boards
         .where((board) => rankingTab(board).id == tab.id)
         .firstOrNull;
     final ranks = _rankings[tab.id] = <String, int>{};
-    final feed = _feeds[tab.id] = tab.id == recommendTab.id
-        ? DramaFeed(
-            cumulative: true,
-            load: (page, force) =>
-                _saved(catalog.recommendations(more: page > 1, force: force)),
-          )
-        : board != null
+    final feed = _feeds[tab.id] = board != null
         ? DramaFeed(
             load: (page, force) =>
                 _saved(_ranking(catalog, board, ranks, page, force)),
@@ -224,7 +269,7 @@ class ExploreFeed extends ChangeNotifier {
               ),
             ),
           );
-    if (board == null && tab.id != recommendTab.id) {
+    if (board == null) {
       unawaited(_loadFilters(catalog, tab));
     }
     unawaited(feed.reload());

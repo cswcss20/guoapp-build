@@ -170,7 +170,7 @@ abstract class AppRepository {
   Future<List<CatalogCategory>> categories(
     String source, {
     bool force = false,
-  }) async => const [CatalogCategory.all];
+  }) async => const [];
   Future<List<CatalogFilterGroup>> catalogFilters(
     String source, {
     String category = '',

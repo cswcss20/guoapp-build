@@ -45,8 +45,10 @@ class SourceCatalog {
         : ({
             for (final drama in _library.values) categoryName(drama.category),
           }.where(names.add).toList()..sort());
+    // No app-synthesized "全部" tab: only categories the module
+    // declares (plus local buckets derived from cached items).
+    // The empty category stays an internal request value only.
     return [
-      CatalogCategory.all,
       ...remote,
       for (final name in local)
         CatalogCategory('local:$name', name, local: true),

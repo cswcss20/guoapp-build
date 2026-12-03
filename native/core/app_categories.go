@@ -128,37 +128,53 @@ func ValidNativeCategory(source, category string) bool {
 	return false
 }
 
+// stripEmptyCategoryIDs drops entries with an empty id. Older builds
+// persisted an app-synthesized "全部" category (id "") at the head of
+// every source's list; that tab no longer exists, so any such entry —
+// from disk, from cache, or from a module — must never surface again.
+// The empty category itself stays valid internally (search, recommend
+// fallback); it is only the visible tab that goes away.
+func stripEmptyCategoryIDs(categories []Category) []Category {
+	cleaned := make([]Category, 0, len(categories))
+	for _, category := range categories {
+		if strings.TrimSpace(category.ID) == "" {
+			continue
+		}
+		cleaned = append(cleaned, category)
+	}
+	return cleaned
+}
+
 func (engine *nativeEngine) nativeCategories(ctx context.Context, source string, force bool) ([]Category, error) {
 	source = canonicalProviderSource(source)
-	all := []Category{{Name: "全部"}}
 	p, ok := engine.downloader.provider(source)
 	if !ok {
 		return nil, errors.New("请选择有效站源")
 	}
 	version := providerModuleVersion(p)
 	engine.mu.Lock()
-	cached := append([]Category{}, engine.categoryOptions[source]...)
+	cached := stripEmptyCategoryIDs(engine.categoryOptions[source])
 	current := engine.categoryVersions[source] == version
 	engine.mu.Unlock()
-	if len(cached) > 1 && current && !force {
+	if len(cached) > 0 && current && !force {
 		return cached, nil
 	}
 	categories, err := p.Categories(ctx, force)
-	all = append(all, categories...)
+	categories = stripEmptyCategoryIDs(categories)
 	if errors.Is(err, ErrCategoriesIncomplete) {
-		return all, nil
+		return categories, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if len(all) == 1 {
+	if len(categories) == 0 {
 		return nil, errors.New("站源暂未返回内容分类，请稍后重试")
 	}
-	engine.rememberCategories(source, version, all)
-	return all, nil
+	engine.rememberCategories(source, version, categories)
+	return categories, nil
 }
 
-func (engine *nativeEngine) rememberCategories(source, version string, all []Category) {
+func (engine *nativeEngine) rememberCategories(source, version string, categories []Category) {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	if engine.categoryOptions == nil {
@@ -167,7 +183,7 @@ func (engine *nativeEngine) rememberCategories(source, version string, all []Cat
 	if engine.categoryVersions == nil {
 		engine.categoryVersions = map[string]string{}
 	}
-	engine.categoryOptions[source] = all
+	engine.categoryOptions[source] = categories
 	engine.categoryVersions[source] = version
 	engine.writeCatalogDiskLocked()
 }

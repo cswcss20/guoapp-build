@@ -197,6 +197,32 @@ class ExplorePageState extends State<ExplorePage> {
           ),
         );
       }
+      if (explore.tabs.isEmpty) {
+        // No "全部" placeholder tab any more: while categories load
+        // show a loading state, and if the module returns none show
+        // an empty state with a retry instead of a dead tab.
+        return Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                if (!television) const PageHeader(title: '发现'),
+                Expanded(
+                  child: explore.categoriesLoaded
+                      ? StatusView(
+                          title: '暂无分类',
+                          message: '站源暂未返回内容分类，请稍后重试。',
+                          icon: Icons.category_outlined,
+                          action: '刷新',
+                          onAction: () => unawaited(explore.refresh()),
+                        )
+                      : const StatusView.loading(title: '正在加载分类'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       final inset = switch (form) {
         FormFactor.phone => 16.0,
         FormFactor.pad || FormFactor.window => 24.0,
@@ -574,7 +600,7 @@ class ExplorePageState extends State<ExplorePage> {
                 rankOf: (drama) => explore.rankIn(tab, drama),
                 autofocus:
                     television && hero == null && ShellForeground.of(context),
-                showScore: tab.id != recommendTab.id,
+                showScore: true,
                 exploreBlur: true,
                 onOpen: _open,
                 onMore: (drama) => quickFollow(context, widget.store, drama),
