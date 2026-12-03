@@ -86,6 +86,13 @@ type jsComicPages struct {
 	Pages []ComicPage `json:"pages"`
 }
 
+type jsNovelChapter struct {
+	Title      string   `json:"title"`
+	Paragraphs []string `json:"paragraphs"`
+	NextID     string   `json:"nextId,omitempty"`
+	PrevID     string   `json:"prevId,omitempty"`
+}
+
 type jsTextRequest struct {
 	URL       string   `json:"url"`
 	Referer   string   `json:"referer"`
@@ -321,6 +328,42 @@ func (p *jsProvider) ComicPages(ctx context.Context, task Task) ([]ComicPage, er
 		return nil, err
 	}
 	return result.Pages, nil
+}
+
+// novelChapterMaxBytes 是單章正文的總上限（512KB，按段落文字
+// 的 byte 數計）：超出就丟棄後面的段落，至少保留第一段。
+const novelChapterMaxBytes = 512 << 10
+
+func (p *jsProvider) NovelText(ctx context.Context, task Task) (NovelChapter, error) {
+	var result jsNovelChapter
+	if err := p.call(ctx, "novelText", &result, task); err != nil {
+		return NovelChapter{}, err
+	}
+	return NovelChapter{
+		Title:      result.Title,
+		Paragraphs: truncateNovelParagraphs(result.Paragraphs),
+		NextID:     result.NextID,
+		PrevID:     result.PrevID,
+	}, nil
+}
+
+// truncateNovelParagraphs 將段落總文字截到 novelChapterMaxBytes
+// 以內：逐段累計 byte 數，超出上限就停（丟棄該段及之後的段
+// 落），但至少保留第一段。
+func truncateNovelParagraphs(paragraphs []string) []string {
+	if len(paragraphs) == 0 {
+		return paragraphs
+	}
+	total := 0
+	kept := make([]string, 0, len(paragraphs))
+	for index, paragraph := range paragraphs {
+		total += len(paragraph)
+		if index > 0 && total > novelChapterMaxBytes {
+			break
+		}
+		kept = append(kept, paragraph)
+	}
+	return kept
 }
 
 func (p *jsProvider) call(ctx context.Context, function string, result any, arguments ...any) error {

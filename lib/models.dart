@@ -279,6 +279,8 @@ class SourceSite {
     this.livePublic = false,
     this.comic = false,
     this.image = false,
+    this.novel = false,
+    this.shortVideo = false,
   });
   factory SourceSite.fromJson(Map<String, dynamic> json) => SourceSite(
     json['id'] as String? ?? '',
@@ -317,6 +319,8 @@ class SourceSite {
     livePublic: json['live'] == true && json['livePublic'] == true,
     comic: json['comic'] == true,
     image: json['image'] == true,
+    novel: json['novel'] == true,
+    shortVideo: json['shortVideo'] == true,
   );
   final String id;
   final String name;
@@ -383,6 +387,15 @@ class SourceSite {
   // （優先於漫畫/限制級分組，adult 仍控制權益把關）；內容仍經
   // comicPages 攞圖、開漫畫閱讀器。未申報為 false。
   final bool image;
+  // 模組申報自己係小說源（novel）：來源分組歸入「小說」組
+  // （優先於圖片/漫畫/限制級分組，adult 仍控制權益把關）；
+  // 詳情頁改開小說閱讀器，章節用 novelText 攞正文段落。
+  // 未申報為 false。
+  final bool novel;
+  // 模組申報自己係豎屏短視頻源（shortVideo）：探索/搜尋入源
+  // 改開全屏豎屏 feed，唔經一般列表/詳情頁；數據仍經
+  // catalogPage/resolveMedia。未申報為 false。
+  final bool shortVideo;
 
   /// 實際生效的收藏種類：有申報用申報；有 library 能力但冇申報
   /// 時預設只有 favorites（向後相容舊模組）；冇 library 能力回空。
@@ -845,6 +858,30 @@ class ComicPage {
     url: json['url'] as String? ?? '',
     referer: json['referer'] as String? ?? '',
     bands: intValue(json['bands']),
+  );
+}
+
+/// 小說一章的正文（novel 能力）：模組回傳明文段落，app 原樣
+/// 按次序渲染。nextId/prevId 為模組自知的相鄰章 id，可選。
+class NovelChapter {
+  const NovelChapter({
+    required this.title,
+    required this.paragraphs,
+    this.nextId = '',
+    this.prevId = '',
+  });
+  final String title;
+  final List<String> paragraphs;
+  final String nextId;
+  final String prevId;
+
+  factory NovelChapter.fromJson(Map<String, dynamic> json) => NovelChapter(
+    title: json['title'] as String? ?? '',
+    paragraphs: (json['paragraphs'] as List? ?? const [])
+        .whereType<String>()
+        .toList(),
+    nextId: json['nextId'] as String? ?? '',
+    prevId: json['prevId'] as String? ?? '',
   );
 }
 

@@ -29,6 +29,7 @@ import '../widgets/source_bar.dart';
 import '../widgets/self_heal.dart';
 import '../widgets/status_view.dart';
 import '../modules/modules_page.dart';
+import '../shortvideo/short_video_feed_page.dart';
 import 'explore_hero.dart';
 import 'source_actions.dart';
 
@@ -311,7 +312,7 @@ class ExplorePageState extends State<ExplorePage> {
             for (final tab in explore.tabs) ChoiceOption(tab.id, tab.name),
           ],
           selected: explore.tab.id,
-          pager: _paged ? _pagerFor(explore) : null,
+          pager: _paged && !source.shortVideo ? _pagerFor(explore) : null,
           onSelected: _selectTab,
           onShowAll: _pickCategory,
         ),
@@ -328,7 +329,15 @@ class ExplorePageState extends State<ExplorePage> {
                 ),
               if (!television || explore.feed!.items.isEmpty) tabs,
               Expanded(
-                child: _paged
+                child: source.shortVideo
+                    ? ShortVideoFeedPage(
+                        key: ValueKey('${source.id}|${explore.tab.id}'),
+                        store: widget.store,
+                        source: source,
+                        feed: explore.feedOf(explore.tab),
+                        categoryName: explore.tab.name,
+                      )
+                    : _paged
                     ? _pagerView(explore, inset, tabs)
                     : _content(
                         explore,

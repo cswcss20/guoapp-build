@@ -302,6 +302,10 @@ abstract class AppRepository {
   Future<List<ComicPage>> comicPages(Drama drama, Episode episode) async =>
       throw AppFailure('当前版本不支持漫画阅读');
 
+  /// 拉取小說一章的正文段落（novel 能力），按閱讀次序。
+  Future<NovelChapter> novelText(Drama drama, Episode episode) async =>
+      throw AppFailure('当前版本不支持小说阅读');
+
   /// 攞一頁漫畫圖（核心負責下載、還原同快取），回本地檔案路徑。
   Future<String> comicPageImage(Drama drama, ComicPage page) async =>
       throw AppFailure('当前版本不支持漫画阅读');
@@ -999,6 +1003,7 @@ class NativeRepository extends AppRepository {
             'localPlayback',
             'comicPages',
             'comicPage',
+            'novelText',
           }.contains(action) ||
           action == 'cast' && input['command'] == 'play') {
         _authorize(
@@ -1397,6 +1402,19 @@ class NativeRepository extends AppRepository {
       for (final row in result['pages'] as List? ?? const [])
         ComicPage.fromJson(Map<String, dynamic>.from(row as Map)),
     ];
+  }
+
+  @override
+  Future<NovelChapter> novelText(Drama drama, Episode episode) async {
+    final result = await _call({
+      'action': 'novelText',
+      'drama': drama.toJson(),
+      'chapter': episode.raw,
+      'index': episode.number,
+    });
+    return NovelChapter.fromJson(
+      Map<String, dynamic>.from(result['chapter'] as Map? ?? const {}),
+    );
   }
 
   @override

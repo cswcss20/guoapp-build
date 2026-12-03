@@ -62,6 +62,8 @@ class FollowPill extends StatelessWidget {
     this.radius,
     this.onToggled,
     this.focusNode,
+    this.followLabel = '追剧',
+    this.followedLabel = '已追剧',
   });
   final LocalStore store;
   final Drama drama;
@@ -69,6 +71,11 @@ class FollowPill extends StatelessWidget {
   final double? radius;
   final VoidCallback? onToggled;
   final FocusNode? focusNode;
+
+  /// 未追／已追文案（kind 驅動：小說源傳「加入书架／已在书架」，
+  /// 預設追劇文案不變）。
+  final String followLabel;
+  final String followedLabel;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -111,11 +118,14 @@ class FollowPill extends StatelessWidget {
                 maintainSize: true,
                 maintainAnimation: true,
                 maintainState: true,
-                child: Text(zh('已追剧')),
+                child: Text(zh(followedLabel)),
               ),
               FadeSwitcher(
                 duration: Motion.short,
-                child: Text(zh(followed ? '已追剧' : '追剧'), key: ValueKey(followed)),
+                child: Text(
+                  zh(followed ? followedLabel : followLabel),
+                  key: ValueKey(followed),
+                ),
               ),
             ],
           ),

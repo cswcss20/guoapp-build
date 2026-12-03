@@ -12,6 +12,7 @@ import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
 import '../shell/app_shell.dart';
+import '../shortvideo/short_video_feed_page.dart';
 import '../theme/motion.dart';
 import '../widgets/choice_panel.dart';
 import '../widgets/cover_aspect_toggle.dart';
@@ -284,9 +285,12 @@ class _SearchPageState extends State<SearchPage> {
 
   bool get _single => _pickedOrdered.length == 1;
 
-  /// 站源分組（同模組頁一致）：圖片優先，其次漫畫，其次限制級，
-  /// 其餘正常影視。回傳 0/1/2/3 對應 [_groupTitles] 次序。
-  static int _groupOf(SourceSite site) => site.image
+  /// 站源分組（同模組頁一致）：小說優先，其次圖片，其次漫畫，
+  /// 其次限制級，其餘正常影視。回傳 0/1/2/3/4 對應
+  /// [_groupTitles] 次序。
+  static int _groupOf(SourceSite site) => site.novel
+      ? 4
+      : site.image
       ? 3
       : site.comic
       ? 2
@@ -294,7 +298,7 @@ class _SearchPageState extends State<SearchPage> {
       ? 1
       : 0;
 
-  static const _groupTitles = ['正常影视', '限制级', '漫画', '图片'];
+  static const _groupTitles = ['正常影视', '限制级', '漫画', '图片', '小说'];
 
   void _adoptSingle(String id) {
     final site = _pickerSources.firstWhere(
@@ -410,6 +414,11 @@ class _SearchPageState extends State<SearchPage> {
 
   void _open(Drama drama) {
     if (openDramaSearchIfMarked(context, widget.store, drama) != null) return;
+    final site = SourceSite.byId(drama.source);
+    if (site.shortVideo) {
+      _openShortVideo(drama, site);
+      return;
+    }
     openPage<void>(
       context,
       (_) => DetailPage(
@@ -417,6 +426,42 @@ class _SearchPageState extends State<SearchPage> {
         drama: drama,
         coverAspect: widget.store.coverCardAspectSearch,
       ),
+    );
+  }
+
+  /// 短視頻源嘅搜尋結果撳入即入 feed，由撳中嗰條開始播：
+  /// feed 第一頁直接用當前搜尋結果（同源嗰啲）做種子，
+  /// 之後嘅頁數先再向核心攞。
+  void _openShortVideo(Drama drama, SourceSite site) {
+    final seed = _single
+        ? (_results?.items ?? const <Drama>[])
+        : [
+            for (final item in _cross?.items ?? const <Drama>[])
+              if (item.source == drama.source) item,
+          ];
+    final index = seed.indexWhere((item) => item.id == drama.id);
+    final query = _submitted;
+    final seedHasMore = _single ? (_results?.hasMore ?? false) : true;
+    final feed = DramaFeed(
+      load: (page, force) => page == 1
+          ? Future.value(CatalogPage(seed, hasMore: seedHasMore, page: 1))
+          : _repository.catalog(
+              site.id,
+              page: page,
+              query: query,
+              force: force,
+            ),
+    );
+    unawaited(
+      openPage<void>(
+        context,
+        (_) => ShortVideoFeedPage(
+          store: widget.store,
+          source: site,
+          feed: feed,
+          initialIndex: index < 0 ? 0 : index,
+        ),
+      ).whenComplete(feed.dispose),
     );
   }
 

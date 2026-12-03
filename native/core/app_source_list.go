@@ -1,23 +1,23 @@
 package core
 
 type nativeSourceInfo struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Description     string `json:"description"`
-	Group           string `json:"group"`
-	GroupName       string `json:"groupName"`
-	EntryName       string `json:"entryName"`
-	Available       bool   `json:"available"`
-	Search          bool   `json:"search"`
-	Suggestions     bool   `json:"suggestions"`
-	Recommendations bool   `json:"recommendations"`
-	Danmaku         bool   `json:"danmaku"`
-	Devices         bool   `json:"devices"`
-	Account         bool   `json:"account"`
-	Metadata        bool   `json:"metadata"`
-	Library         bool   `json:"library"`
-	Adult           bool   `json:"adult"`
-	VIPPrompt       bool   `json:"vipPrompt"`
+	ID              string               `json:"id"`
+	Name            string               `json:"name"`
+	Description     string               `json:"description"`
+	Group           string               `json:"group"`
+	GroupName       string               `json:"groupName"`
+	EntryName       string               `json:"entryName"`
+	Available       bool                 `json:"available"`
+	Search          bool                 `json:"search"`
+	Suggestions     bool                 `json:"suggestions"`
+	Recommendations bool                 `json:"recommendations"`
+	Danmaku         bool                 `json:"danmaku"`
+	Devices         bool                 `json:"devices"`
+	Account         bool                 `json:"account"`
+	Metadata        bool                 `json:"metadata"`
+	Library         bool                 `json:"library"`
+	Adult           bool                 `json:"adult"`
+	VIPPrompt       bool                 `json:"vipPrompt"`
 	CoverAlign      string               `json:"coverAlign,omitempty"`
 	AuthURL         string               `json:"authUrl,omitempty"`
 	LibraryKinds    []LibraryKind        `json:"libraryKinds,omitempty"`
@@ -33,6 +33,8 @@ type nativeSourceInfo struct {
 	LivePublic      bool                 `json:"livePublic,omitempty"`
 	Comic           bool                 `json:"comic,omitempty"`
 	Image           bool                 `json:"image,omitempty"`
+	Novel           bool                 `json:"novel,omitempty"`
+	ShortVideo      bool                 `json:"shortVideo,omitempty"`
 }
 
 func (engine *nativeEngine) sourceList() []nativeSourceInfo {
@@ -51,7 +53,7 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 			CoverAlign: descriptor.CoverAlign, AuthURL: descriptor.AuthURL, LibraryKinds: descriptor.LibraryKinds,
 			BaseURL: descriptor.BaseURL, Hosts: descriptor.Hosts, Auth: descriptor.Auth, Settings: descriptor.Settings,
 			DetailActions: descriptor.DetailActions, BrowserFetch: descriptor.BrowserFetch, VerifyURL: descriptor.VerifyURL,
-			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image,
+			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortVideo: descriptor.ShortVideo,
 		}
 		_, search := providerAs[Searcher](p)
 		_, warningSearch := providerAs[WarningSearcher](p)

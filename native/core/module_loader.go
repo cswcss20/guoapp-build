@@ -44,6 +44,7 @@ var moduleCapabilityTypes = map[string][]reflect.Type{
 	"mediaAuth":       {reflect.TypeFor[MediaAuthorizer]()},
 	"library":         {reflect.TypeFor[LibraryProvider]()},
 	"comic":           {reflect.TypeFor[ComicProvider]()},
+	"novel":           {reflect.TypeFor[NovelProvider]()},
 }
 
 type ModuleRanking struct {
@@ -64,17 +65,17 @@ type ModuleManifest struct {
 	Adult             *bool    `json:"adult"`
 	AllowEmptyCatalog bool     `json:"allowEmptyCatalog"`
 
-	Group              string   `json:"group"`
-	GroupName          string   `json:"groupName"`
-	EntryName          string   `json:"entryName"`
-	SkipVIPPrompt      bool     `json:"skipVipPrompt"`
-	Aliases            []string `json:"aliases"`
-	HostSuffixes       []string `json:"hostSuffixes"`
-	BaseURL            string   `json:"baseUrl"`
-	NoHostRotation     bool     `json:"noHostRotation"`
-	KeepDetailEpisodes bool     `json:"keepDetailEpisodes"`
-	ContinuousFeed     bool     `json:"continuousFeed"`
-	BrowserFingerprint bool     `json:"browserFingerprint"`
+	Group              string               `json:"group"`
+	GroupName          string               `json:"groupName"`
+	EntryName          string               `json:"entryName"`
+	SkipVIPPrompt      bool                 `json:"skipVipPrompt"`
+	Aliases            []string             `json:"aliases"`
+	HostSuffixes       []string             `json:"hostSuffixes"`
+	BaseURL            string               `json:"baseUrl"`
+	NoHostRotation     bool                 `json:"noHostRotation"`
+	KeepDetailEpisodes bool                 `json:"keepDetailEpisodes"`
+	ContinuousFeed     bool                 `json:"continuousFeed"`
+	BrowserFingerprint bool                 `json:"browserFingerprint"`
 	CoverAlign         string               `json:"coverAlign"`
 	AuthURL            string               `json:"authUrl"`
 	LibraryKinds       []LibraryKind        `json:"libraryKinds"`
@@ -88,6 +89,8 @@ type ModuleManifest struct {
 	LivePublic         bool                 `json:"livePublic"`
 	Comic              bool                 `json:"comic"`
 	Image              bool                 `json:"image"`
+	Novel              bool                 `json:"novel"`
+	ShortVideo         bool                 `json:"shortVideo"`
 
 	Rankings       []ModuleRanking `json:"rankings"`
 	MediaAuthPaths []string        `json:"mediaAuthPaths"`
@@ -223,6 +226,8 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		LivePublic:         module.manifest.Live && module.manifest.LivePublic,
 		Comic:              module.manifest.Comic,
 		Image:              module.manifest.Image,
+		Novel:              module.manifest.Novel,
+		ShortVideo:         module.manifest.ShortVideo,
 	}
 }
 

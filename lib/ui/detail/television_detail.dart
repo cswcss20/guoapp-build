@@ -549,7 +549,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
       if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
         drama.releaseLabel,
       if (count > 0)
-        '共 $count ${SourceSite.byId(drama.source).comic ? '话' : '集'}',
+        '共 $count ${SourceSite.byId(drama.source).novel ? '章' : SourceSite.byId(drama.source).comic ? '话' : '集'}',
     ].join(' · ');
     final meta = [
       if (drama.score.isNotEmpty)
@@ -683,8 +683,10 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     final episode = _episodes.isEmpty
         ? null
         : _episodes[_details.resumeIndex].number;
-    final comic = SourceSite.byId(_details.drama.source).comic;
-    final play = comic
+    final site = SourceSite.byId(_details.drama.source);
+    final comic = site.comic;
+    final novel = site.novel;
+    final play = comic || novel
         ? '开始阅读'
         : episode == null
         ? '播放'
@@ -694,14 +696,18 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     final followed = widget.store.isFavorite(_details.drama.id);
     final buttons = [
       (
-        comic ? Icons.menu_book_outlined : Icons.play_arrow_outlined,
+        comic || novel
+            ? Icons.menu_book_outlined
+            : Icons.play_arrow_outlined,
         play,
         FontWeight.w700,
         22.0,
       ),
       (
         followed ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-        followed ? '已追剧' : '追剧',
+        novel
+            ? (followed ? '已在书架' : '加入书架')
+            : (followed ? '已追剧' : '追剧'),
         FontWeight.w500,
         20.0,
       ),

@@ -22,6 +22,8 @@ class SourceModule {
     this.livePublic = false,
     this.comic = false,
     this.image = false,
+    this.novel = false,
+    this.shortVideo = false,
     this.baseUrl = '',
     this.installed = false,
     this.previous = '',
@@ -56,6 +58,8 @@ class SourceModule {
     livePublic: json['live'] == true && json['livePublic'] == true,
     comic: json['comic'] == true,
     image: json['image'] == true,
+    novel: json['novel'] == true,
+    shortVideo: json['shortVideo'] == true,
     baseUrl: json['baseUrl'] as String? ?? '',
     installed: json['installed'] == true,
     encrypted: json['encrypted'] == true,
@@ -87,6 +91,12 @@ class SourceModule {
   // 圖片圖集源申報（image）：分組歸入「圖片」組，語意同
   // SourceSite.image。
   final bool image;
+  // 小說源申報（novel）：分組歸入「小說」組，語意同
+  // SourceSite.novel。
+  final bool novel;
+  // 豎屏短視頻源申報（shortVideo）：入源開豎屏 feed，語意同
+  // SourceSite.shortVideo。
+  final bool shortVideo;
   final String baseUrl;
   final bool installed;
 
@@ -133,6 +143,8 @@ class ModuleIndexEntry {
     this.adult = false,
     this.comic = false,
     this.image = false,
+    this.novel = false,
+    this.shortVideo = false,
     this.bundled = false,
     this.locked = false,
     this.encrypted = false,
@@ -156,6 +168,8 @@ class ModuleIndexEntry {
         adult: json['adult'] == true,
         comic: json['comic'] == true,
         image: json['image'] == true,
+        novel: json['novel'] == true,
+        shortVideo: json['shortVideo'] == true,
         bundled: json['bundled'] == true,
         locked: json['locked'] == true,
         encrypted: json['encrypted'] == true,
@@ -179,6 +193,14 @@ class ModuleIndexEntry {
   /// 圖片圖集源申報（索引 image 欄位）：模組頁分組用，圖片組
   /// 優先於漫畫/限制級組。舊索引冇此欄位時為 false。
   final bool image;
+
+  /// 小說源申報（索引 novel 欄位）：模組頁分組用，小說組優先
+  /// 於圖片/漫畫/限制級組。舊索引冇此欄位時為 false。
+  final bool novel;
+
+  /// 豎屏短視頻源申報（索引 shortVideo 欄位）：入源開豎屏
+  /// feed。舊索引冇此欄位時為 false。
+  final bool shortVideo;
   final bool bundled;
 
   /// 伺服器按帳號權益計算的鎖定標記（限制級且未解鎖）：鎖定模組
@@ -202,6 +224,8 @@ class ModuleIndexEntry {
     adult: adult,
     comic: comic,
     image: image,
+    novel: novel,
+    shortVideo: shortVideo,
     bundled: bundled,
     locked: locked ?? this.locked,
     encrypted: encrypted,
@@ -246,6 +270,7 @@ const moduleCapabilityNames = {
   'catalogState': '目录状态',
   'library': '收藏同步',
   'comic': '漫画阅读',
+  'novel': '小说阅读',
 };
 
 String? missingSourceHint(Map<String, int> counts, String unit) {

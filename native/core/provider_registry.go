@@ -86,7 +86,15 @@ type SourceDescriptor struct {
 	// Image 是模組申報「呢個係圖片圖集源」：前端來源分組歸入
 	// 「圖片」組（優先於漫畫/限制級分組，adult 仍控制權益把關）；
 	// 內容仍經 comicPages 攞圖、開漫畫閱讀器。未申報時為 false。
-	Image         bool
+	Image bool
+	// Novel 是模組申報「呢個係小說源」：前端詳情頁改開小說
+	// 閱讀器，章節用 novelText() 攞正文，唔入播放器。未申報
+	// 時為 false。
+	Novel bool
+	// ShortVideo 是模組申報「呢個係豎屏短視頻源」：前端探索
+	// 頁改開全屏豎屏 feed，數據沿用 catalogPage/resolveMedia。
+	// 未申報時為 false。
+	ShortVideo    bool
 	ValidCategory func(category string) bool
 	Rankings      []RankingBoard
 }
@@ -473,6 +481,23 @@ type ComicPage struct {
 // 同 ResolveMedia 一致。
 type ComicProvider interface {
 	ComicPages(ctx context.Context, task Task) ([]ComicPage, error)
+}
+
+// NovelChapter 是小說一章正文：Title 為章名（模組回傳，app
+// 原樣顯示），Paragraphs 為明文段落（閱讀次序，核心截斷保護
+// 上限 512KB），NextID/PrevID 為可選的相鄰章 id（模組自知）。
+type NovelChapter struct {
+	Title      string   `json:"title"`
+	Paragraphs []string `json:"paragraphs"`
+	NextID     string   `json:"nextId,omitempty"`
+	PrevID     string   `json:"prevId,omitempty"`
+}
+
+// NovelProvider 是模組申報的小說能力（manifest capability
+// "novel"）：NovelText 回傳一章正文，task 形狀同 ComicPages
+// 一致。
+type NovelProvider interface {
+	NovelText(ctx context.Context, task Task) (NovelChapter, error)
 }
 
 // DetailActionResult 是模組 detailAction 的回傳：OK 表示動作

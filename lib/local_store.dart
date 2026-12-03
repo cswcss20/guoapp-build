@@ -1015,6 +1015,30 @@ class LocalStore extends ChangeNotifier {
         : 'portrait';
   }
 
+  /// 小說閱讀器字體大小（14–26，預設 18）；存 settings 同步，
+  /// 全裝置一致。
+  double get novelFontSize => switch (_settings['novelReaderFontSize']) {
+    final num value => value.toDouble().clamp(14, 26).toDouble(),
+    _ => 18,
+  };
+
+  /// 小說閱讀器行距（緊湊 1.6／標準 1.9／寬鬆 2.2，預設 1.9）。
+  double get novelLineHeight => switch (_settings['novelReaderLineHeight']) {
+    final num value when {1.6, 1.9, 2.2}.contains(value.toDouble()) =>
+      value.toDouble(),
+    _ => 1.9,
+  };
+
+  /// 小說閱讀器背景主題序號（0 紙白／1 護眼／2 羊皮／3 夜間，
+  /// 預設 0）。
+  int get novelTheme => switch (_settings['novelReaderTheme']) {
+    final int value when value >= 0 && value <= 3 => value,
+    _ => 0,
+  };
+
+  /// 豎屏短視頻 feed 全域靜音（預設有聲）。
+  bool get shortVideoMuted => _flag('shortVideoMuted', false);
+
   /// 卡片封面比例可按「站源|分類」逐頁覆蓋，未設定時用模組
   /// manifest 申報的 coverAspect 預設，再冇先用全域預設。
   String coverCardAspectFor(String sourceId, String categoryId) {
@@ -1420,6 +1444,17 @@ class LocalStore extends ChangeNotifier {
       coverCardAspectModes.containsKey(value)
       ? _setting('coverCardAspect', value)
       : Future.value();
+  Future<void> setNovelFontSize(double value) =>
+      _setting('novelReaderFontSize', value.clamp(14, 26).toDouble());
+  Future<void> setNovelLineHeight(double value) =>
+      {1.6, 1.9, 2.2}.contains(value)
+      ? _setting('novelReaderLineHeight', value)
+      : Future.value();
+  Future<void> setNovelTheme(int value) => value >= 0 && value <= 3
+      ? _setting('novelReaderTheme', value)
+      : Future.value();
+  Future<void> setShortVideoMuted(bool value) =>
+      _setting('shortVideoMuted', value);
   Future<void> setCoverCardAspectFor(
     String sourceId,
     String categoryId,

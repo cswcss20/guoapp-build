@@ -82,42 +82,42 @@ type LibraryDrama struct {
 }
 
 type nativeInput struct {
-	SystemProxy     nativeSystemProxy       `json:"systemProxy"`
-	Settings        nativeResourceSettings  `json:"settings"`
-	JobIDs          []string                `json:"jobIds"`
-	PlaybackSession string                  `json:"playbackSession"`
-	StartMS         int64                   `json:"startMs"`
-	DurationMS      int64                   `json:"durationMs"`
-	Board           string                  `json:"board"`
-	Entries         []nativeDownloadEpisode `json:"entries"`
-	JobID           string                  `json:"jobId"`
-	Command         string                  `json:"command"`
-	Action          string                  `json:"action"`
-	Directory       string                  `json:"directory"`
-	Cache           string                  `json:"cache"`
-	Downloads       string                  `json:"downloads"`
-	Source          string                  `json:"source"`
-	Page            int                     `json:"page"`
-	Query           string                  `json:"query"`
-	Category        string                  `json:"category"`
-	Filters         map[string]string       `json:"filters"`
-	Drama           LibraryDrama            `json:"drama"`
-	Chapter         Chapter                 `json:"chapter"`
-	Index           int                     `json:"index"`
-	Quality         int                     `json:"quality"`
-	Session         string                  `json:"session"`
-	Sequence        int64                   `json:"sequence"`
-	Force           bool                    `json:"force"`
-	Bundled         bool                    `json:"bundled"`
-	Version         string                  `json:"version"`
-	Since           string                  `json:"since"`
-	Account         json.RawMessage         `json:"account"`
+	SystemProxy     nativeSystemProxy         `json:"systemProxy"`
+	Settings        nativeResourceSettings    `json:"settings"`
+	JobIDs          []string                  `json:"jobIds"`
+	PlaybackSession string                    `json:"playbackSession"`
+	StartMS         int64                     `json:"startMs"`
+	DurationMS      int64                     `json:"durationMs"`
+	Board           string                    `json:"board"`
+	Entries         []nativeDownloadEpisode   `json:"entries"`
+	JobID           string                    `json:"jobId"`
+	Command         string                    `json:"command"`
+	Action          string                    `json:"action"`
+	Directory       string                    `json:"directory"`
+	Cache           string                    `json:"cache"`
+	Downloads       string                    `json:"downloads"`
+	Source          string                    `json:"source"`
+	Page            int                       `json:"page"`
+	Query           string                    `json:"query"`
+	Category        string                    `json:"category"`
+	Filters         map[string]string         `json:"filters"`
+	Drama           LibraryDrama              `json:"drama"`
+	Chapter         Chapter                   `json:"chapter"`
+	Index           int                       `json:"index"`
+	Quality         int                       `json:"quality"`
+	Session         string                    `json:"session"`
+	Sequence        int64                     `json:"sequence"`
+	Force           bool                      `json:"force"`
+	Bundled         bool                      `json:"bundled"`
+	Version         string                    `json:"version"`
+	Since           string                    `json:"since"`
+	Account         json.RawMessage           `json:"account"`
 	ModuleSettings  map[string]map[string]any `json:"moduleSettings"`
-	Kind            string                  `json:"kind"`
-	Device          string                  `json:"device"`
-	File            string                  `json:"file"`
-	URL             string                  `json:"url"`
-	Token           string                  `json:"token"`
+	Kind            string                    `json:"kind"`
+	Device          string                    `json:"device"`
+	File            string                    `json:"file"`
+	URL             string                    `json:"url"`
+	Token           string                    `json:"token"`
 	// ModuleKey 是帳號模組密鑰（base64，setModuleKey 動作）：解密
 	// 加密派送的限制級模組檔案，空字串清除（登出）。
 	ModuleKey string `json:"moduleKey"`
@@ -559,6 +559,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.nativeDetail(ctx, input.Drama)
 	case "comicPages":
 		return engine.nativeComicPages(ctx, input)
+	case "novelText":
+		return engine.nativeNovelText(ctx, input)
 	case "comicPage":
 		return engine.nativeComicPage(ctx, input)
 	case "seasons":

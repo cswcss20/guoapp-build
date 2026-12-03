@@ -9,17 +9,22 @@ import '../shell/app_shell.dart';
 import '../widgets/choice_panel.dart';
 
 /// Groups sources for the picker: 正常影视 first, then 限制级, then 漫画,
-/// then 图片. An image source always lands in 图片 even if it is also
-/// comic/adult (adult still drives gating); a comic source lands in 漫画
-/// even if it is also adult. The order inside each group follows [sources].
+/// then 图片, then 小说. A novel source always lands in 小说 even if it is
+/// also image/comic/adult (adult still drives gating); an image source
+/// lands in 图片 even if it is also comic/adult; a comic source lands in
+/// 漫画 even if it is also adult. The order inside each group follows
+/// [sources].
 List<ChoiceGroup<String>> sourceGroups(List<SourceSite> sources) {
   final normal = <ChoiceOption<String>>[];
   final adult = <ChoiceOption<String>>[];
   final comic = <ChoiceOption<String>>[];
   final image = <ChoiceOption<String>>[];
+  final novel = <ChoiceOption<String>>[];
   for (final source in sources) {
     final option = ChoiceOption(source.id, source.name);
-    if (source.image) {
+    if (source.novel) {
+      novel.add(option);
+    } else if (source.image) {
       image.add(option);
     } else if (source.comic) {
       comic.add(option);
@@ -34,6 +39,7 @@ List<ChoiceGroup<String>> sourceGroups(List<SourceSite> sources) {
     if (adult.isNotEmpty) ChoiceGroup(zh('限制级'), adult),
     if (comic.isNotEmpty) ChoiceGroup(zh('漫画'), comic),
     if (image.isNotEmpty) ChoiceGroup(zh('图片'), image),
+    if (novel.isNotEmpty) ChoiceGroup(zh('小说'), novel),
   ];
 }
 

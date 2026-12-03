@@ -10,6 +10,7 @@ import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../comic/comic_reader_page.dart';
+import '../novel/novel_reader_page.dart';
 import '../downloads/download_picker_page.dart';
 import '../player/playback_handle.dart';
 import '../../zh_script.dart';
@@ -224,6 +225,8 @@ class _DetailPageState extends State<DetailPage> {
 
   bool get _comic => SourceSite.byId(widget.drama.source).comic;
 
+  bool get _novel => SourceSite.byId(widget.drama.source).novel;
+
   bool get _canDownload =>
       AppScope.of(context).repository.supportsDownloads &&
       widget.store.canDownload;
@@ -295,7 +298,7 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _autoplay() async {
     final details = _details!;
-    if (_comic) {
+    if (_comic || _novel) {
       _autoplayPending = false;
       if (_curtain && mounted) setState(() => _curtain = false);
       return;
@@ -356,6 +359,7 @@ class _DetailPageState extends State<DetailPage> {
   void _preopen() {
     final details = _details!;
     if (_comic ||
+        _novel ||
         _handle != null ||
         _watching ||
         !mounted ||
@@ -389,10 +393,32 @@ class _DetailPageState extends State<DetailPage> {
     _watching = false;
   }
 
+  Future<void> _readNovel(int index, {bool resume = false}) async {
+    final details = _details!;
+    if (!mounted || !details.allowed) return;
+    _watching = true;
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NovelReaderPage(
+          store: widget.store,
+          drama: details.drama,
+          episodes: details.episodes,
+          initialIndex: index,
+          resume: resume,
+        ),
+      ),
+    );
+    _watching = false;
+  }
+
   Future<bool> _play(int index, {bool resume = false}) async {
     final details = _details!;
     if (_comic) {
       await _read(index, resume: resume);
+      return true;
+    }
+    if (_novel) {
+      await _readNovel(index, resume: resume);
       return true;
     }
     final episode = details.episodes[index];
@@ -1034,6 +1060,8 @@ class _DetailPageState extends State<DetailPage> {
                       store: widget.store,
                       drama: details.drama,
                       height: m.follow,
+                      followLabel: _novel ? '加入书架' : '追剧',
+                      followedLabel: _novel ? '已在书架' : '已追剧',
                     ),
                     LibrarySavePill(
                       store: widget.store,
@@ -1216,7 +1244,13 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Widget _playButton(DramaDetails details, _Metrics m) {
-    final label = _comic
+    final label = _novel
+        ? details.watch != null && details.episodes.isNotEmpty
+              ? zh(
+                  '继续阅读 · 第 ${details.episodes[details.resumeIndex].number} 章',
+                )
+              : zh('开始阅读')
+        : _comic
         ? zh('开始阅读')
         : details.watch != null && details.episodes.isNotEmpty
         ? zh('继续播放 · 第 ${details.episodes[details.resumeIndex].number} 集')
@@ -1236,7 +1270,11 @@ class _DetailPageState extends State<DetailPage> {
             fontWeight: FontWeight.w700,
           ),
         ),
-        icon: Icon(_comic ? Icons.menu_book_rounded : Icons.play_arrow_rounded),
+        icon: Icon(
+          _comic || _novel
+              ? Icons.menu_book_rounded
+              : Icons.play_arrow_rounded,
+        ),
         label: FadeSwitcher(
           child: Text(
             label,
@@ -1278,6 +1316,8 @@ class _DetailPageState extends State<DetailPage> {
       key: const ValueKey('error'),
       title: details.error != null
           ? '剧集信息暂时不可用'
+          : _novel
+          ? '暂时没有可阅读的章节'
           : _comic
           ? '暂时没有可阅读的话数'
           : '暂时没有可播放的集数',
@@ -1294,16 +1334,17 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget _episodeTitle(DramaDetails details, _Metrics m) {
     final current = details.currentIndex;
+    final unit = _novel ? '章' : _comic ? '话' : '集';
     final summary = [
-      '${details.episodes.length} ${_comic ? '话' : '集'}',
+      '${details.episodes.length} $unit',
       if (current != null)
-        '当前第 ${details.episodes[current].number} ${_comic ? '话' : '集'}',
+        '当前第 ${details.episodes[current].number} $unit',
     ].join(' · ');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          zh(_comic ? '选话' : '选集'),
+          zh(_novel ? '选章' : _comic ? '选话' : '选集'),
           style: TextStyle(fontSize: m.section, fontWeight: FontWeight.w700),
         ),
         const SizedBox(width: 8),
@@ -1556,7 +1597,8 @@ class _DetailPageState extends State<DetailPage> {
             : ValueKey('episode-${episode.number}'),
         episode: episode,
         named: named,
-        comic: _comic,
+        // 小說同漫畫一樣，格仔語意標籤用章節原名（episode.title）。
+        comic: _comic || _novel,
         metrics: m,
         current: index == current,
         watched: current != null && index < current,
