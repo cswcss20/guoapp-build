@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
@@ -124,7 +125,33 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
               children: [
                 NotificationListener<ScrollMetricsNotification>(
                   onNotification: _metricsChanged,
-                  child: SingleChildScrollView(
+                  // 桌面滾輪預設只捲垂直方向，橫向 tab 列用滾輪捲唔郁；
+                  // 將滾輪 delta 轉做橫向捲動，滑鼠拖拉亦可捲。
+                  child: Listener(
+                    onPointerSignal: (event) {
+                      if (event is! PointerScrollEvent) return;
+                      if (!_scroll.hasClients) return;
+                      final delta =
+                          event.scrollDelta.dy + event.scrollDelta.dx;
+                      if (delta == 0) return;
+                      final position = _scroll.position;
+                      final target = (position.pixels + delta).clamp(
+                        position.minScrollExtent,
+                        position.maxScrollExtent,
+                      );
+                      if (target != position.pixels) {
+                        _scroll.jumpTo(target);
+                      }
+                    },
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(context).copyWith(
+                        dragDevices: {
+                          PointerDeviceKind.touch,
+                          PointerDeviceKind.mouse,
+                          PointerDeviceKind.trackpad,
+                        },
+                      ),
+                      child: SingleChildScrollView(
                     controller: _scroll,
                     scrollDirection: Axis.horizontal,
                     padding: EdgeInsets.only(
@@ -194,6 +221,8 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
                             ),
                           ),
                       ],
+                    ),
+                      ),
                     ),
                   ),
                 ),

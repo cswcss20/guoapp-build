@@ -546,6 +546,9 @@ class Drama {
     this.badge = '',
     this.remark = '',
     this.openAsSearch = false,
+    this.seriesId = '',
+    this.seriesTitle = '',
+    this.seriesSeasons = 0,
     this.peers = const [],
   }) : vipStatus = vip;
   final String id;
@@ -571,6 +574,15 @@ class Drama {
   // 模組申報的導航標記：撳入此項目時改開搜尋頁（標題為搜尋詞），
   // 不入詳情頁。用於女優列表等「撳入即搜尋」項目。
   final bool openAsSearch;
+  // 模組申報的系列標識：同一系列（例如同一部劇嘅多季）共用同一
+  // seriesId，搜尋結果會將同 seriesId 嘅項目合併成一張卡。
+  // seriesTitle 係系列名（唔帶季數後綴），合併卡用佢做標題。
+  // 未申報時為空字串，行為不變。
+  final String seriesId;
+  final String seriesTitle;
+  // 合併卡嘅季數（同 seriesId 項目數目）：只存在於搜尋結果嘅
+  // 顯示合併入面，不寫進 toJson（同 peers 一樣不進本機存儲）。
+  final int seriesSeasons;
 
   /// 跨源聚合搜索里其它站源的同一部剧，供界面一键切换播放源。
   /// 只存在于搜索会话的快照里，不写进 toJson（不进本机存储）。
@@ -606,6 +618,8 @@ class Drama {
     badge: json['badge'] as String? ?? '',
     remark: json['remark'] as String? ?? '',
     openAsSearch: json['openAsSearch'] == true,
+    seriesId: json['seriesId'] as String? ?? '',
+    seriesTitle: json['seriesTitle'] as String? ?? '',
     peers: [
       for (final row in json['peers'] as List? ?? const [])
         Drama.fromJson(Map<String, dynamic>.from(row as Map)),
@@ -631,7 +645,34 @@ class Drama {
     'badge': badge,
     if (remark.isNotEmpty) 'remark': remark,
     if (openAsSearch) 'openAsSearch': true,
+    if (seriesId.isNotEmpty) 'seriesId': seriesId,
+    if (seriesTitle.isNotEmpty) 'seriesTitle': seriesTitle,
   };
+
+  Drama copyWith({String? title, int? seriesSeasons}) => Drama(
+    id: id,
+    source: source,
+    sourceId: sourceId,
+    title: title ?? this.title,
+    description: description,
+    cover: cover,
+    episodes: episodes,
+    category: category,
+    vip: vipStatus,
+    heat: heat,
+    views: views,
+    onlineDate: onlineDate,
+    score: score,
+    tags: tags,
+    releaseStatus: releaseStatus,
+    badge: badge,
+    remark: remark,
+    openAsSearch: openAsSearch,
+    seriesId: seriesId,
+    seriesTitle: seriesTitle,
+    seriesSeasons: seriesSeasons ?? this.seriesSeasons,
+    peers: peers,
+  );
 
   Drama merge(Drama fresh) {
     if (id != fresh.id) return fresh;
@@ -676,8 +717,47 @@ class Drama {
       badge: fresh.badge.isEmpty ? badge : fresh.badge,
       remark: fresh.remark.isEmpty ? remark : fresh.remark,
       openAsSearch: fresh.openAsSearch || openAsSearch,
+      seriesId: fresh.seriesId.isEmpty ? seriesId : fresh.seriesId,
+      seriesTitle: fresh.seriesTitle.isEmpty ? seriesTitle : fresh.seriesTitle,
     );
   }
+}
+
+/// 搜尋結果系列合併：同站源同 seriesId 嘅項目（例如同一部劇嘅
+/// 多季）合併成一張卡，位置跟首個出現嘅項目，標題用 seriesTitle
+/// （冇就用首個項目標題），seriesSeasons 記同組項目數目供介面
+/// 顯示「共 N 季」。冇 seriesId 嘅項目原樣保留。只有一項嘅組
+/// 唔算合併（seriesSeasons 保持 0），標題唔改。
+List<Drama> mergeSeriesItems(List<Drama> items) {
+  final counts = <String, int>{};
+  for (final drama in items) {
+    if (drama.seriesId.isEmpty) continue;
+    final key = '${drama.source}\u0000${drama.seriesId}';
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  if (!counts.values.any((count) => count > 1)) return items;
+  final seen = <String>{};
+  final merged = <Drama>[];
+  for (final drama in items) {
+    if (drama.seriesId.isEmpty) {
+      merged.add(drama);
+      continue;
+    }
+    final key = '${drama.source}\u0000${drama.seriesId}';
+    final count = counts[key]!;
+    if (count < 2) {
+      merged.add(drama);
+      continue;
+    }
+    if (!seen.add(key)) continue;
+    merged.add(
+      drama.copyWith(
+        title: drama.seriesTitle.isEmpty ? drama.title : drama.seriesTitle,
+        seriesSeasons: count,
+      ),
+    );
+  }
+  return merged;
 }
 
 bool _sameImage(String a, String b) {

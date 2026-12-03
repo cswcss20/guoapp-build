@@ -266,6 +266,12 @@ func MergeNativeDrama(previous, fresh LibraryDrama) LibraryDrama {
 	if !fresh.OpenAsSearch {
 		fresh.OpenAsSearch = previous.OpenAsSearch
 	}
+	if fresh.SeriesID == "" {
+		fresh.SeriesID = previous.SeriesID
+	}
+	if fresh.SeriesTitle == "" {
+		fresh.SeriesTitle = previous.SeriesTitle
+	}
 	return fresh
 }
 

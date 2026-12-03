@@ -13,7 +13,6 @@ import '../app_scope.dart';
 import '../detail/detail_page.dart';
 import '../shell/app_shell.dart';
 import '../theme/motion.dart';
-import '../widgets/category_tabs.dart';
 import '../widgets/choice_panel.dart';
 import '../widgets/cover_aspect_toggle.dart';
 import '../widgets/drama_grid.dart';
@@ -47,7 +46,11 @@ class _SearchPageState extends State<SearchPage> {
   late AppRepository _repository;
   late SourceSite _source;
   late SourceCatalog _catalog;
-  bool _allSources = false;
+  // 搜尋頁勾選嘅站源 id：搜尋只行勾選咗嘅站源。恰好勾一個時
+  // 行單源模式（有篩選/聯想/收藏標籤），多過一個行跨源流式
+  // 搜尋。選擇會持久化喺設定（searchSources）。
+  Set<String> _picked = {};
+  bool _pickerOpen = false;
   DramaFeed? _results;
   // 全部源搜索的流式状态：核心那边每返回一个站源就更新一次快照，
   // 页面按会话号轮询，边到边加，不等最慢的站源。
@@ -78,6 +81,11 @@ class _SearchPageState extends State<SearchPage> {
     _repository = AppScope.of(context).repository;
     _source = widget.source;
     _catalog = SourceCatalog(_repository, _source);
+    _picked = {
+      ...(widget.store.searchSources ??
+          [for (final site in _pickerSources) site.id]),
+    };
+    if (_picked.length == 1) _adoptSingle(_picked.single);
     if (widget.query.trim().isNotEmpty) _submit(widget.query);
   }
 
@@ -158,7 +166,7 @@ class _SearchPageState extends State<SearchPage> {
     _suggestion++;
     unawaited(widget.store.rememberSearch(query).catchError((Object _) {}));
     _filterPicks = {};
-    if (_allSources) {
+    if (!_single) {
       _startCross(query);
       return;
     }
@@ -183,9 +191,9 @@ class _SearchPageState extends State<SearchPage> {
     _results = null;
     final generation = ++_generation;
     _stopPolling(cancelRemote: true);
-    // 参与搜索的站源就是本机已开启的站源（与旧版 Dart 侧过滤同口径，
-    // 现在直接把名单交给核心，不再搜完才丢）。
-    final sources = [for (final site in widget.store.sources) site.id];
+    // 参与搜索的站源就是勾选咗嘅站源，直接把名单交给核心，
+    // 不再搜完才丢。
+    final sources = _pickedOrdered;
     setState(() {
       _submitted = query;
       _suggestions = const [];
@@ -198,7 +206,7 @@ class _SearchPageState extends State<SearchPage> {
       );
     });
     if (sources.isEmpty) {
-      setState(() => _crossError = zh('没有已开启的站源，请先在「站源」里开启'));
+      setState(() => _crossError = zh('未勾选任何站源，请先展开「站源」勾选'));
       return;
     }
     unawaited(() async {
@@ -261,30 +269,78 @@ class _SearchPageState extends State<SearchPage> {
     if (_cross != null) setState(() => _cross = null);
   }
 
-  /// Switches between cross-source search (empty [id]) and one source.
-  /// Re-runs the submitted query, if any, so the screen never shows one
-  /// mode's results under another mode's selector.
-  void _selectSource(String id) {
-    if (id.isEmpty) {
-      if (_allSources) return;
-      _allSources = true;
-    } else {
-      final site = widget.store.sources.firstWhere(
-        (site) => site.id == id,
-        orElse: () => _source,
-      );
-      if (!_allSources && site.id == _source.id) return;
-      _source = site;
-      _catalog = SourceCatalog(_repository, site);
-      _filterGroups = null;
-      _filterPicks = {};
-      _allSources = false;
-    }
+  /// 可勾選嘅站源清單：本機已開啟站源，加埋開頁嗰個源（可能
+  /// 已被停用唔喺清單入面，保留俾選擇器有得揀）。
+  List<SourceSite> get _pickerSources => [
+    if (!widget.store.sources.any((site) => site.id == _source.id)) _source,
+    ...widget.store.sources,
+  ];
+
+  /// 勾選咗嘅站源 id，按站源清單次序排（唔存在嘅 id 略過）。
+  List<String> get _pickedOrdered => [
+    for (final site in _pickerSources)
+      if (_picked.contains(site.id)) site.id,
+  ];
+
+  bool get _single => _pickedOrdered.length == 1;
+
+  /// 站源分組（同模組頁一致）：圖片優先，其次漫畫，其次限制級，
+  /// 其餘正常影視。回傳 0/1/2/3 對應 [_groupTitles] 次序。
+  static int _groupOf(SourceSite site) => site.image
+      ? 3
+      : site.comic
+      ? 2
+      : site.adult
+      ? 1
+      : 0;
+
+  static const _groupTitles = ['正常影视', '限制级', '漫画', '图片'];
+
+  void _adoptSingle(String id) {
+    final site = _pickerSources.firstWhere(
+      (site) => site.id == id,
+      orElse: () => _source,
+    );
+    if (site.id == _source.id) return;
+    _source = site;
+    _catalog = SourceCatalog(_repository, site);
+    _filterGroups = null;
+    _filterPicks = {};
+  }
+
+  /// 套用新勾選：持久化、單源時切換目錄、已提交搜尋詞就重跑，
+  /// 避免畫面顯示舊選擇嘅結果。
+  void _applyPicked(Set<String> next) {
+    _picked = next;
+    unawaited(
+      widget.store.setSearchSources(_pickedOrdered).catchError((Object _) {}),
+    );
+    if (_pickedOrdered.length == 1) _adoptSingle(_pickedOrdered.single);
     if (_submitted.isNotEmpty) {
       _submit(_submitted);
     } else {
       setState(() {});
     }
+  }
+
+  void _toggleSource(String id) {
+    final next = {..._picked};
+    if (!next.remove(id)) next.add(id);
+    _applyPicked(next);
+  }
+
+  void _toggleGroup(int group) {
+    final ids = [
+      for (final site in _pickerSources)
+        if (_groupOf(site) == group) site.id,
+    ];
+    final next = {..._picked};
+    if (ids.every(next.contains)) {
+      next.removeAll(ids);
+    } else {
+      next.addAll(ids);
+    }
+    _applyPicked(next);
   }
 
   Future<void> _loadSearchFilters() async {
@@ -338,7 +394,7 @@ class _SearchPageState extends State<SearchPage> {
     final query = text.trim();
     final generation = ++_suggestion;
     // Suggestions are per source; cross-source mode has none.
-    if (_allSources || !_source.searchSuggestions || query.isEmpty) {
+    if (!_single || !_source.searchSuggestions || query.isEmpty) {
       setState(() => _suggestions = const []);
       return;
     }
@@ -395,17 +451,23 @@ class _SearchPageState extends State<SearchPage> {
     if (picked != null && mounted) _open(picked);
   }
 
+  String get _hintText => _single
+      ? '在 ${_source.name} 中搜索'
+      : _pickedOrdered.length >= _pickerSources.length
+      ? '在全部来源中搜索'
+      : '在 ${_pickedOrdered.length} 个来源中搜索';
+
   @override
   Widget build(BuildContext context) {
     final field = SearchField(
-      hint: _allSources ? '在全部来源中搜索' : '在 ${_source.name} 中搜索',
+      hint: _hintText,
       controller: _controller,
       focusNode: _focus,
       autofocus: widget.query.isEmpty,
       onChanged: _changed,
       onSubmitted: _submit,
       letterKeyboard: widget.store.televisionKeyboard,
-      matches: !_allSources && _source.searchSuggestions
+      matches: _single && _source.searchSuggestions
           ? (query) => _repository.suggestions(_source.id, query)
           : null,
     );
@@ -425,7 +487,7 @@ class _SearchPageState extends State<SearchPage> {
                 children: [
                   Expanded(child: field),
                   _aspectToggle(),
-                  if (_submitted.isNotEmpty && !_allSources)
+                  if (_submitted.isNotEmpty && _single)
                     _favoriteTagAction(),
                 ],
               ),
@@ -447,7 +509,7 @@ class _SearchPageState extends State<SearchPage> {
             padding: const EdgeInsets.only(right: 4),
             child: Center(child: _aspectToggle()),
           ),
-          if (_submitted.isNotEmpty && !_allSources) ...[
+          if (_submitted.isNotEmpty && _single) ...[
             _favoriteTagAction(),
             const SizedBox(width: 4),
           ],
@@ -494,7 +556,7 @@ class _SearchPageState extends State<SearchPage> {
         ? 16.0
         : 24.0;
     final Widget content;
-    if (_allSources) {
+    if (!_single) {
       content = _crossBody(context, inset, television);
     } else if (_results == null) {
       content = KeyedSubtree(
@@ -509,7 +571,7 @@ class _SearchPageState extends State<SearchPage> {
     // always change the picks instead of being stuck on a stale list
     // with no way back. Cross-source mode has no filter bar: picks are
     // per source.
-    final bar = _allSources ? null : _filterBar(inset);
+    final bar = _single ? _filterBar(inset) : null;
     return Column(
       children: [
         _sourceSelector(context, inset),
@@ -519,28 +581,142 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  /// 站源勾選面板（下拉式）：平時收埋只見「站源（已选 N 个）」，
+  /// 展開後有分類掣（一撳勾晒成組）、全选/全不选、同按分類分行
+  /// 嘅模組標籤逐個勾。搜尋只行勾選咗嘅站源。
   Widget _sourceSelector(BuildContext context, double inset) {
-    final sources = [
-      // The page may be opened for a source the store no longer lists
-      // (disabled since, say); keep it selectable so the selector's
-      // value always matches an option.
-      if (!widget.store.sources.any((site) => site.id == _source.id)) _source,
-      ...widget.store.sources,
-    ];
+    final sources = _pickerSources;
     if (sources.length < 2) return const SizedBox.shrink();
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppScope.formFactorOf(context) == FormFactor.phone
-            ? 0
-            : inset,
+    final theme = Theme.of(context);
+    final pickedCount = _pickedOrdered.length;
+    final header = FocusRing(
+      radius: 8,
+      child: InkWell(
+        onTap: () => setState(() => _pickerOpen = !_pickerOpen),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                Icons.dns_rounded,
+                size: 18,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                zh('站源（已选 $pickedCount 个）'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              AnimatedRotation(
+                turns: _pickerOpen ? 0.5 : 0,
+                duration: Motion.of(context, Motion.medium),
+                child: const Icon(Icons.expand_more_rounded, size: 20),
+              ),
+            ],
+          ),
+        ),
       ),
-      child: CategoryTabs<String>(
-        options: [
-          ChoiceOption('', zh('全部来源')),
-          for (final site in sources) ChoiceOption(site.id, site.name),
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: inset),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          AnimatedSize(
+            duration: Motion.of(context, Motion.medium),
+            curve: Motion.enter,
+            alignment: Alignment.topLeft,
+            child: _pickerOpen
+                ? _sourcePickerPanel(context, sources)
+                : const SizedBox(width: double.infinity),
+          ),
+          Divider(height: 1, color: theme.colorScheme.outlineVariant),
         ],
-        selected: _allSources ? '' : _source.id,
-        onSelected: _selectSource,
+      ),
+    );
+  }
+
+  Widget _sourcePickerPanel(BuildContext context, List<SourceSite> sources) {
+    final theme = Theme.of(context);
+    final groups = <int, List<SourceSite>>{};
+    for (final site in sources) {
+      groups.putIfAbsent(_groupOf(site), () => []).add(site);
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 340),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var group = 0; group < _groupTitles.length; group++)
+                  if (groups[group]?.isNotEmpty ?? false)
+                    FilterChip(
+                      label: Text(zh(_groupTitles[group])),
+                      selected: groups[group]!.every(
+                        (site) => _picked.contains(site.id),
+                      ),
+                      onSelected: (_) => _toggleGroup(group),
+                    ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Text(
+                  zh('已选 ${_pickedOrdered.length} 个站源'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () =>
+                      _applyPicked({for (final site in sources) site.id}),
+                  child: Text(zh('全选')),
+                ),
+                TextButton(
+                  onPressed: () => _applyPicked({}),
+                  child: Text(zh('全不选')),
+                ),
+              ],
+            ),
+            for (var group = 0; group < _groupTitles.length; group++)
+              if (groups[group]?.isNotEmpty ?? false) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 4),
+                  child: Text(
+                    zh(_groupTitles[group]),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 5,
+                  children: [
+                    for (final site in groups[group]!)
+                      FilterChip(
+                        label: Text(site.name),
+                        visualDensity: VisualDensity.compact,
+                        selected: _picked.contains(site.id),
+                        onSelected: (_) => _toggleSource(site.id),
+                      ),
+                  ],
+                ),
+              ],
+          ],
+        ),
       ),
     );
   }
@@ -587,11 +763,15 @@ class _SearchPageState extends State<SearchPage> {
               padding: EdgeInsets.fromLTRB(inset, television ? 16 : 8, inset, 0),
               sliver: DramaSliverGrid(
                 width: constraints.maxWidth - inset * 2,
-                items: results.items,
+                // 同系列多季合併成一張卡（模組申報 seriesId 時）。
+                items: mergeSeriesItems(results.items),
                 coverAspect: widget.store.coverCardAspectSearch,
                 autofocus: television,
                 onOpen: _open,
                 onMore: (drama) => quickFollow(context, widget.store, drama),
+                subtitleOf: (drama) => drama.seriesSeasons > 1
+                    ? zh('共${drama.seriesSeasons}季')
+                    : null,
               ),
             ),
             SliverPadding(
@@ -683,16 +863,20 @@ class _SearchPageState extends State<SearchPage> {
             padding: EdgeInsets.fromLTRB(inset, 12, inset, 0),
             sliver: DramaSliverGrid(
               width: constraints.maxWidth - inset * 2,
-              items: progress.items,
+              // 同系列多季合併成一張卡（模組申報 seriesId 時）。
+              items: mergeSeriesItems(progress.items),
               coverAspect: widget.store.coverCardAspectSearch,
               autofocus: television,
               onOpen: _openCross,
               onMore: (drama) => quickFollow(context, widget.store, drama),
               subtitleOf: (drama) {
                 final name = SourceSite.byId(drama.source).name;
-                return drama.peers.isEmpty
-                    ? name
-                    : '$name · ${zh('另 ${drama.peers.length} 源')}';
+                final parts = [
+                  name,
+                  if (drama.peers.isNotEmpty) zh('另 ${drama.peers.length} 源'),
+                  if (drama.seriesSeasons > 1) zh('共${drama.seriesSeasons}季'),
+                ];
+                return parts.join(' · ');
               },
             ),
           ),
@@ -805,7 +989,7 @@ class _SearchPageState extends State<SearchPage> {
       final recent = widget.store.recentSearches;
       final savedTags = [
         for (final item in widget.store.favoriteTags)
-          if (_allSources || item.source == _source.id) item,
+          if (!_single || item.source == _source.id) item,
       ];
       return FadeSwitcher(
         child: _recentContent(context, recent, savedTags),
@@ -821,7 +1005,7 @@ class _SearchPageState extends State<SearchPage> {
     if (recent.isEmpty && savedTags.isEmpty) {
       return StatusView(
         key: const ValueKey('empty'),
-        title: _allSources ? '在全部来源中搜索' : '在 ${_source.name} 中搜索',
+        title: _hintText,
         message: '输入剧名或关键词',
         icon: Icons.search_rounded,
       );

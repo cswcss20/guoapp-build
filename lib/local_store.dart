@@ -1439,6 +1439,17 @@ class LocalStore extends ChangeNotifier {
       coverCardAspectModes.containsKey(value)
       ? _setting('coverCardAspectSearch', value)
       : Future.value();
+
+  /// 搜尋頁勾選嘅站源 id 清單。null 表示從未設定（搜尋頁用
+  /// 全部已開啟站源做預設）；空清單表示使用者明確全不選。
+  List<String>? get searchSources {
+    final value = _settings['searchSources'];
+    if (value is! List) return null;
+    return value.whereType<String>().toList();
+  }
+
+  Future<void> setSearchSources(List<String> ids) =>
+      _setting('searchSources', ids);
   Future<void> setModuleSetting(String source, String id, Object? value) =>
       _queue(
         () => _saveSettings({

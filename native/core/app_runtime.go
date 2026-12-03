@@ -72,6 +72,11 @@ type LibraryDrama struct {
 	// OpenAsSearch 由模組申報：前端撳入此項目時改開搜尋頁（標題為
 	// 搜尋詞），不入詳情頁。用於女優列表等「撳入即搜尋」項目。
 	OpenAsSearch bool `json:"openAsSearch,omitempty"`
+	// SeriesID/SeriesTitle 由模組申報：同一系列（例如同一部劇嘅
+	// 多季）共用同一 SeriesID，前端搜尋結果合併顯示。語意同
+	// Drama.SeriesID。
+	SeriesID    string `json:"seriesId,omitempty"`
+	SeriesTitle string `json:"seriesTitle,omitempty"`
 	// Peers 在跨源聚合搜索里带上其它站源的同一部剧，供界面一键切换播放源。
 	Peers []LibraryDrama `json:"peers,omitempty"`
 }
@@ -249,7 +254,8 @@ func NativeNormalize(drama Drama) LibraryDrama {
 		Category: nativeDramaCategory(drama), VIP: drama.VIP,
 		Heat: drama.Heat, Views: drama.Views, OnlineDate: ProviderReleaseDate(drama.OnlineDate), Score: NativeDramaScore(drama.Score),
 		Tags: append([]string(nil), drama.Tags...), ReleaseStatus: drama.ReleaseStatus, Badge: drama.Badge,
-		Remark: drama.Remark, OpenAsSearch: drama.OpenAsSearch}
+		Remark: drama.Remark, OpenAsSearch: drama.OpenAsSearch,
+		SeriesID: drama.SeriesID, SeriesTitle: drama.SeriesTitle}
 }
 
 func NativeDramaScore(score string) string {
