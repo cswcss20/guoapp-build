@@ -129,8 +129,8 @@ class _RedeemDialogState extends State<_RedeemDialog> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: _busy ? null : () => openSponsorBot(context),
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: Text(zh('Telegram 贊助：$sponsorBotHandle')),
+              icon: const Icon(Icons.telegram, size: 18),
+              label: Text(zh('Telegram 贊助/找回密碼')),
             ),
           ),
           FormTextField(
