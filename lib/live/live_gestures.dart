@@ -59,6 +59,14 @@ class LiveGestureController extends ChangeNotifier {
   /// 手势刚结束时为 true：此时抬手不应被当成「点按」去切换控制条。
   bool get suppressTap => DateTime.now().isBefore(_ignoreTapUntil);
 
+  /// 控制条按钮 / 滚轮 / 键盘调音量时复用同一块 HUD 闪一下当前值，
+  /// 与手势调音量的提示保持一致。
+  void flashVolume(double volume) {
+    if (_disposed) return;
+    _show(SwipeAction.volume, (volume / 100).clamp(0.0, 1.0));
+    _dismissLater();
+  }
+
   /// 长按成立：按落点锁定「左亮度 / 右音量」，并先亮一下当前值提示可以滑动。
   ///
   /// 只有触摸才接管；鼠标拖拽不做亮度/音量，免得桌面端误触。

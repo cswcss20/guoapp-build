@@ -81,6 +81,11 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
   bool _saved = false;
   late String _status;
 
+  /// 自动保存（验证型）模式的主框架导航放行清单（模组申報域名 +
+  /// 验证基建域名）；手动登录模式不启用守卫，行为不变。
+  late final List<String> _allowedHosts =
+      VerifyPageGuard.allowedHostsFor(widget.source, _authUrl);
+
   AppRepository get _repository => AppScope.of(context).repository;
 
   SourceSite get _site => SourceSite.byId(widget.source);
@@ -148,9 +153,11 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
         pairs.add('$name=${cookie.value}');
       }
       final cookieHeader = pairs.join('; ');
-      final hasClearance = cookieHeader.contains('cf_clearance=');
-      // 自动保存仍要求拿到 cf_clearance；手动保存则照样保存当前 Cookie 与
-      // UA —— 有些站直接放行浏览器、不发 cf_clearance，之后靠桥接抓页即可。
+      final hasCfClearance = cookieHeader.contains('cf_clearance=');
+      // 自动保存要求拿到已知验证 Cookie（cf_clearance 或 cdndefend 的
+      // cdndefend_js_cookie）；手动保存则照样保存当前 Cookie 与
+      // UA —— 有些站直接放行浏览器、不发验证 Cookie，之后靠桥接抓页即可。
+      final hasClearance = VerifyPageGuard.hasClearance(cookieHeader);
       if (!hasClearance && auto) return;
 
       // WKWebView 平台讀不到 UA 時用空字串（核心只在非空時採用），
@@ -203,7 +210,7 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
           _saved = true;
           _status =
               '已保存 ${pairs.length} 个 Cookie'
-              '${hasClearance ? '（含 cf_clearance）' : ''}和浏览器 UA'
+              '${hasCfClearance ? '（含 cf_clearance）' : ''}和浏览器 UA'
               '${bridged ? '，并已启用浏览器桥接抓页' : ''}。'
               '可以返回模块正常使用了。';
         });
@@ -272,6 +279,7 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
                         domStorageEnabled: true,
                         thirdPartyCookiesEnabled: true,
                         supportZoom: true,
+                        useShouldOverrideUrlLoading: true,
                       ),
                       onWebViewCreated: (controller) {
                         _controller = controller;
@@ -280,6 +288,30 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
                       onLoadStop: (controller, url) {
                         _capture(auto: true);
                       },
+                      // 自动保存（验证型）模式加防劫持守卫（见
+                      // VerifyPageGuard）：站方反侦测脚本的弹窗即时
+                      // 自动关，主框架跳去申报名单外域名取消。手动
+                      // 登录模式一律放行，登录页的原生对话框与跳转
+                      // 行为不变。
+                      shouldOverrideUrlLoading: (controller, action) async {
+                        if (!_autoSave) {
+                          return NavigationActionPolicy.ALLOW;
+                        }
+                        final policy = VerifyPageGuard.navigationPolicy(
+                          action,
+                          _allowedHosts,
+                        );
+                        if (policy == NavigationActionPolicy.CANCEL &&
+                            !_saved) {
+                          _setStatus('已阻止页面跳到外部网站，验证页面保持不变。');
+                        }
+                        return policy;
+                      },
+                      onJsAlert: _autoSave ? VerifyPageGuard.dismissAlert : null,
+                      onJsConfirm:
+                          _autoSave ? VerifyPageGuard.dismissConfirm : null,
+                      onJsPrompt:
+                          _autoSave ? VerifyPageGuard.dismissPrompt : null,
                       // 錯誤浮面到狀態列，唔好再靜默失敗（例如登入
                       // 提交俾 Cloudflare 擋返挑戰頁，頁面冇任何反應）。
                       // 只報主框架錯誤，避免子資源噪音洗版；保存成功

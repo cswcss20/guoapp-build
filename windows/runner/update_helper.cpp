@@ -147,9 +147,11 @@ class Logger {
     if (path.empty()) {
       return;
     }
-    handle_ = ::CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
-                            nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-                            nullptr);
+    // FILE_SHARE_WRITE lets the relocated helper append to the same log
+    // while the launcher instance that spawned it is still alive.
+    handle_ = ::CreateFileW(path.c_str(), GENERIC_WRITE,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle_ != INVALID_HANDLE_VALUE) {
       ::SetFilePointer(handle_, 0, nullptr, FILE_END);
     }
@@ -199,6 +201,10 @@ struct HelperArgs {
   std::wstring ready_path;
   std::wstring nonce;
   bool app_pid_valid = false;
+  // True when this instance is the %TEMP% copy spawned by the launcher
+  // instance (see RelocateToTemp). The relocated instance is the one that
+  // writes the ready file and runs setup.
+  bool relocated = false;
 };
 
 HelperArgs ParseArgs(int argc, wchar_t** argv) {
@@ -233,6 +239,8 @@ HelperArgs ParseArgs(int argc, wchar_t** argv) {
       args.ready_path = next_value();
     } else if (flag == L"--nonce") {
       args.nonce = next_value();
+    } else if (flag == L"--relocated") {
+      args.relocated = true;
     }
     // Unknown arguments are ignored for forward compatibility.
   }
@@ -516,6 +524,157 @@ bool WriteReadyFile(const HelperArgs& args, Logger* log) {
   return true;
 }
 
+std::wstring SelfExePath() {
+  std::wstring path;
+  DWORD size = MAX_PATH;
+  for (;;) {
+    path.resize(size);
+    const DWORD written = ::GetModuleFileNameW(nullptr, path.data(), size);
+    if (written == 0) {
+      return std::wstring();
+    }
+    if (written < size) {
+      path.resize(written);
+      return path;
+    }
+    if (size >= 32768) {
+      return std::wstring();
+    }
+    size *= 2;
+  }
+}
+
+// Best-effort removal of helper copies left in %TEMP% by earlier update
+// attempts. A copy that is still running cannot be deleted and is simply
+// skipped; it will be cleaned up by a later attempt.
+void CleanupStaleHelpers(const std::wstring& temp_dir,
+                         const std::wstring& keep_path, Logger* log) {
+  if (temp_dir.empty()) {
+    return;
+  }
+  const std::wstring pattern = JoinPath(temp_dir, L"hopeapp-update-helper-*.exe");
+  WIN32_FIND_DATAW data{};
+  HANDLE find = ::FindFirstFileW(pattern.c_str(), &data);
+  if (find == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  do {
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+      continue;
+    }
+    const std::wstring path = JoinPath(temp_dir, data.cFileName);
+    if (PathsEqual(path, keep_path)) {
+      continue;
+    }
+    if (::DeleteFileW(path.c_str())) {
+      log->WriteWide(L"cleaned stale helper: " + path);
+    }
+  } while (::FindNextFileW(find, &data));
+  ::FindClose(find);
+}
+
+bool ReadyFileContainsNonce(const HelperArgs& args) {
+  HANDLE file = ::CreateFileW(args.ready_path.c_str(), GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  char buffer[512];
+  DWORD read = 0;
+  const BOOL ok = ::ReadFile(file, buffer, sizeof(buffer) - 1, &read, nullptr);
+  ::CloseHandle(file);
+  if (!ok || read == 0) {
+    return false;
+  }
+  buffer[read] = '\0';
+  return std::string(buffer).find(WideToUtf8(args.nonce)) !=
+         std::string::npos;
+}
+
+// Copies this exe to %TEMP% and relaunches the copy with --relocated.
+//
+// Why: the launcher instance runs from the install-dir exe. Setup must
+// overwrite that exe, and Inno Setup's Restart Manager (CloseApplications
+// defaults to yes, filter *.exe,*.dll,*.chm) tries to close every process
+// locking files it replaces. The helper has no window for Restart Manager
+// to ask, and it must stay alive to run setup and relaunch the app, so
+// setup stalls at "Closing applications..." and aborts; even without
+// Restart Manager, Windows cannot overwrite a running exe image. Running
+// the real helper from %TEMP% leaves the install dir completely unlocked.
+//
+// The copy still needs flutter_windows.dll and the plugin DLLs at load
+// time (regular imports of the runner exe), so it is launched with the
+// install dir as its working directory, which the DLL search includes.
+// The copy writes the ready file; this launcher only waits for that proof
+// and then exits, so Dart's ready-file handshake is unchanged.
+bool RelocateToTemp(const HelperArgs& args, Logger* log) {
+  const std::wstring self = SelfExePath();
+  const std::wstring temp_dir = GetTempDir();
+  if (self.empty() || temp_dir.empty()) {
+    log->Write("relocate: cannot resolve self path or temp dir");
+    return false;
+  }
+  // The nonce is 32 hex chars from Dart, so it is filename-safe.
+  const std::wstring copy_path =
+      JoinPath(temp_dir, L"hopeapp-update-helper-" + args.nonce + L".exe");
+  CleanupStaleHelpers(temp_dir, copy_path, log);
+  if (!::CopyFileW(self.c_str(), copy_path.c_str(), FALSE)) {
+    log->Write("relocate: copy failed error=" +
+               std::to_string(::GetLastError()));
+    return false;
+  }
+  log->WriteWide(L"relocate: copied helper to " + copy_path);
+
+  std::wstring command_line =
+      L"\"" + copy_path + L"\" --hopeapp-update-helper --setup \"" +
+      args.setup_path + L"\" --app-pid " + std::to_wstring(args.app_pid) +
+      L" --current-exe \"" + args.current_exe + L"\" --log \"" +
+      args.log_path + L"\" --ready \"" + args.ready_path + L"\" --nonce \"" +
+      args.nonce + L"\" --relocated";
+  const std::wstring install_dir = ParentDir(NormalizePath(args.current_exe));
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION info{};
+  const BOOL created = ::CreateProcessW(
+      nullptr, command_line.data(), nullptr, nullptr, FALSE, 0, nullptr,
+      install_dir.empty() ? nullptr : install_dir.c_str(), &startup, &info);
+  if (!created) {
+    log->Write("relocate: launch failed error=" +
+               std::to_string(::GetLastError()));
+    ::DeleteFileW(copy_path.c_str());
+    return false;
+  }
+  ::CloseHandle(info.hThread);
+  log->Write("relocate: launched pid=" + std::to_string(info.dwProcessId));
+
+  // Wait (briefly) for the relocated helper to prove it is running. Dart
+  // gives the whole handshake 8 seconds; stay well inside that.
+  bool ready = false;
+  const ULONGLONG deadline = ::GetTickCount64() + 5000;
+  while (::GetTickCount64() < deadline) {
+    if (ReadyFileContainsNonce(args)) {
+      ready = true;
+      break;
+    }
+    if (::WaitForSingleObject(info.hProcess, 0) == WAIT_OBJECT_0) {
+      DWORD exit_code = 0;
+      ::GetExitCodeProcess(info.hProcess, &exit_code);
+      log->Write("relocate: helper exited early code=" +
+                 std::to_string(exit_code));
+      break;
+    }
+    ::Sleep(100);
+  }
+  ::CloseHandle(info.hProcess);
+  if (!ready) {
+    log->Write("relocate: helper did not become ready");
+    return false;
+  }
+  log->Write("relocate: helper ready, launcher exiting");
+  return true;
+}
+
 }  // namespace
 
 int RunUpdateHelper(int argc, wchar_t** argv) {
@@ -527,7 +686,8 @@ int RunUpdateHelper(int argc, wchar_t** argv) {
             " pid=" + std::to_string(args.app_pid) +
             " exe=" + WideToUtf8(args.current_exe) +
             " helperPid=" + std::to_string(helper_pid) +
-            " nonce=" + WideToUtf8(args.nonce));
+            " nonce=" + WideToUtf8(args.nonce) +
+            (args.relocated ? " relocated=1" : " relocated=0"));
 
   // Validate before signalling readiness: Dart exits as soon as the ready
   // file appears, so it must only appear once the helper is committed to
@@ -544,6 +704,16 @@ int RunUpdateHelper(int argc, wchar_t** argv) {
     log.WriteWide(L"setup file not found: " + args.setup_path);
     return kExitFailure;
   }
+
+  // The launcher instance (started by Dart from the install-dir exe) must
+  // not run setup itself: its own running image locks the exe setup has
+  // to replace. Hand over to a %TEMP% copy first. The copy writes the
+  // ready file, so on failure here Dart never sees readiness, keeps the
+  // app open and shows an error.
+  if (!args.relocated) {
+    return RelocateToTemp(args, &log) ? kExitOk : kExitFailure;
+  }
+
   if (!WriteReadyFile(args, &log)) {
     return kExitFailure;
   }

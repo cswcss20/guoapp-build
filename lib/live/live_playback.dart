@@ -45,6 +45,9 @@ class LivePlaybackController extends ChangeNotifier {
   bool _disposed = false;
   String? _error;
 
+  /// 最近一次非零音量，静音/取消静音时恢复用（与点播 PlaybackSession 一致）。
+  double _unmutedVolume = 100;
+
   Player? get player => _player;
   VideoController? get controller => _controller;
   LiveSource? get source => _source;
@@ -85,6 +88,12 @@ class LivePlaybackController extends ChangeNotifier {
     }
     _controller = VideoController(player);
     _subscriptions.add(player.stream.error.listen(_onError));
+    // 音量变化（控制条 / 手势 / 滚轮 / 键盘）要同步刷新控制条图标与滑杆。
+    _subscriptions.add(
+      player.stream.volume.listen((_) {
+        if (!_disposed) notifyListeners();
+      }),
+    );
     _subscriptions.add(
       player.stream.buffering.listen((value) {
         if (_disposed || value == _buffering) return;
@@ -277,6 +286,33 @@ class LivePlaybackController extends ChangeNotifier {
     _paused = !_paused;
     unawaited(_paused ? player.pause() : player.play());
     notifyListeners();
+  }
+
+  /// 当前播放器音量（0~100）。与点播 PlaybackSession 同一语义：setVolume
+  /// 记住最近一次非零值，toggleMute 在 0 与该值之间切换。直播音量只在
+  /// 本次观看生效，不写存档（与手势调音量一致）。
+  double get volume => _player?.state.volume ?? 100;
+
+  void setVolume(double value) {
+    final volume = value.clamp(0.0, 100.0);
+    if (volume > 0) _unmutedVolume = volume;
+    final player = _player;
+    if (player == null) return;
+    unawaited(player.setVolume(volume));
+  }
+
+  double changeVolume(double delta) {
+    final volume = (this.volume + delta).clamp(0.0, 100.0);
+    setVolume(volume);
+    return volume;
+  }
+
+  double toggleMute() {
+    final current = volume;
+    if (current > 0) _unmutedVolume = current;
+    final target = current > 0 ? 0.0 : _unmutedVolume;
+    setVolume(target);
+    return target;
   }
 
   /// 保持屏幕常亮。部分平台（无原生实现的桌面环境）会抛异常，直接吞掉。

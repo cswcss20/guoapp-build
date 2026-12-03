@@ -29,6 +29,8 @@ class ExploreFeed extends ChangeNotifier {
   SourceCatalog? _catalog;
   CatalogCategory _tab = noCategoryTab;
   bool _categoriesLoaded = false;
+  String _categoriesError = '';
+  final _triedSources = <String>{};
   DramaFeed? _feed;
   final _feeds = <String, DramaFeed>{};
   final _rankings = <String, Map<String, int>>{};
@@ -45,6 +47,11 @@ class ExploreFeed extends ChangeNotifier {
   /// or without results). Lets the page tell "still loading" apart
   /// from "the module returned no categories".
   bool get categoriesLoaded => _categoriesLoaded;
+
+  /// Why the current source's category load failed, if it did.
+  /// Surfaced in the empty state instead of a generic message so
+  /// the user can tell "not logged in" from "site down".
+  String get categoriesError => _categoriesError;
 
   List<CatalogCategory> get tabs {
     final catalog = _catalog;
@@ -183,6 +190,7 @@ class ExploreFeed extends ChangeNotifier {
     }
     final catalog = _catalog = SourceCatalog(repository, SourceSite.byId(id));
     _categoriesLoaded = false;
+    _categoriesError = '';
     // Categories are not known yet: hold the placeholder until
     // the load finishes and _reconcileTabs picks the first real
     // category (or a ranking board, if that is all there is).
@@ -200,14 +208,40 @@ class ExploreFeed extends ChangeNotifier {
     SourceCatalog catalog, {
     bool force = false,
   }) async {
+    var error = '';
     try {
       await catalog.loadCategories(force: force);
-    } catch (_) {}
+    } catch (e) {
+      error = e.toString();
+    }
     if (_disposed || catalog != _catalog) return;
+    _categoriesError = error;
     _categoriesLoaded = true;
     _reconcileTabs(catalog);
     _prefetch();
     _notify();
+    _fallbackIfEmpty(catalog);
+  }
+
+  /// When the current source yields no tabs at all (load failed,
+  /// or the module returned no categories — e.g. Emby before
+  /// login), move on to the next explore source instead of
+  /// stranding the user on an empty page. Each source is tried
+  /// once per run; the set resets as soon as one succeeds. Only
+  /// when every source has failed does the page show the empty
+  /// state (with the last error and the source switcher).
+  void _fallbackIfEmpty(SourceCatalog catalog) {
+    if (_disposed || catalog != _catalog) return;
+    if (tabs.isNotEmpty) {
+      _triedSources.clear();
+      return;
+    }
+    _triedSources.add(catalog.source.id);
+    final next = store.exploreSources
+        .where((site) => !_triedSources.contains(site.id))
+        .firstOrNull;
+    if (next == null) return;
+    unawaited(store.setSource(next.id).catchError((Object _) {}));
   }
 
   void _reconcileTabs(SourceCatalog catalog) {

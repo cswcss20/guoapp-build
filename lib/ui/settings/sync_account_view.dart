@@ -220,10 +220,19 @@ class _ServerUrlTile extends StatelessWidget {
   const _ServerUrlTile({required this.engine});
   final SyncEngine engine;
 
+  /// The raw server URL stays hidden until the user opens the
+  /// edit dialog — the tile only shows connection status.
+  String get _status {
+    if (!engine.paired) return '未连接';
+    if (engine.authFailed) return '配对已失效';
+    if (engine.state.lastError.isNotEmpty) return '连接失败';
+    return '已连接';
+  }
+
   @override
   Widget build(BuildContext context) => SettingsTile(
     title: '同步服务器',
-    subtitle: engine.state.serverUrl,
+    subtitle: _status,
     trailing: const Icon(Icons.dns_outlined),
     onTap: () => showDialog<void>(
       context: context,

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -9,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../app_device.dart';
 import '../ui/player/player_gestures.dart' show GestureHud;
+import '../ui/widgets/contained_slider.dart';
 import '../ui/widgets/focus_ring.dart';
 import '../zh_script.dart';
 import 'live_gestures.dart';
@@ -48,6 +51,12 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
   var _visible = true;
   bool _fullscreen = false;
 
+  /// 音量滑杆弹出层：与点播 PlayerSurface 的 _Popup.volume 同一做法
+  /// （LayerLink 锚定按钮、悬停打开、离开后延时关闭）。
+  final _volumeLink = LayerLink();
+  Timer? _volumeClose;
+  bool _volumeOpen = false;
+
   /// 当前已下发给原生层的全屏方向，用于画面比例变化时判断要不要重新锁定。
   PlayerOrientation? _appliedOrientation;
 
@@ -66,6 +75,7 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
   @override
   void dispose() {
     _hide?.cancel();
+    _volumeClose?.cancel();
     _playback.removeListener(_changed);
     _gestures.dispose();
     _playback.dispose();
@@ -149,7 +159,12 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
   void _scheduleHide() {
     _hide?.cancel();
     _hide = Timer(const Duration(seconds: 4), () {
-      if (mounted && _visible) setState(() => _visible = false);
+      if (mounted && _visible) {
+        setState(() {
+          _visible = false;
+          _volumeOpen = false;
+        });
+      }
     });
   }
 
@@ -161,10 +176,78 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
   void _toggleControls() {
     if (_visible) {
       _hide?.cancel();
-      setState(() => _visible = false);
+      setState(() {
+        _visible = false;
+        _volumeOpen = false;
+      });
     } else {
       _reveal();
     }
+  }
+
+  /// 桌面端（Windows / macOS / Linux）与点播一致：点按音量按钮切换静音、
+  /// 悬停弹出竖向滑杆，另有滚轮与键盘 ↑/↓/M。触摸端没有悬停，点按按钮
+  /// 开关滑杆（长按竖滑手势仍然可用）。
+  bool get _desktop =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.linux;
+
+  void _applyVolume(double volume) {
+    _playback.setVolume(volume);
+    _gestures.flashVolume(volume);
+    _reveal();
+  }
+
+  void _toggleMute() {
+    _gestures.flashVolume(_playback.toggleMute());
+    _reveal();
+  }
+
+  void _openVolume() {
+    _volumeClose?.cancel();
+    if (mounted && !_volumeOpen) setState(() => _volumeOpen = true);
+    _reveal();
+  }
+
+  void _closeVolume() {
+    _volumeClose?.cancel();
+    if (mounted && _volumeOpen) setState(() => _volumeOpen = false);
+  }
+
+  void _closeVolumeLater() {
+    _volumeClose?.cancel();
+    _volumeClose = Timer(const Duration(milliseconds: 200), _closeVolume);
+  }
+
+  /// 桌面滚轮调音量（与点播 PlayerSurface._wheel 一致）：上滚 +5、下滚 -5。
+  void _wheel(PointerSignalEvent event) {
+    if (!_desktop || event is! PointerScrollEvent) return;
+    if (event.scrollDelta.dy == 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => _applyVolume(
+        _playback.changeVolume(event.scrollDelta.dy < 0 ? 5 : -5),
+      ),
+    );
+  }
+
+  /// 桌面键盘调音量（与点播 PlayerPage 同一键位）：↑/↓ ±5、M 静音。
+  /// 只在桌面端接管，触摸端（含电视遥控方向键）不受影响。
+  KeyEventResult _key(FocusNode _, KeyEvent event) {
+    if (!_desktop) return KeyEventResult.ignored;
+    final repeat = event is KeyDownEvent || event is KeyRepeatEvent;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowUp:
+        if (repeat) _applyVolume(_playback.changeVolume(5));
+      case LogicalKeyboardKey.arrowDown:
+        if (repeat) _applyVolume(_playback.changeVolume(-5));
+      case LogicalKeyboardKey.keyM:
+        if (event is KeyDownEvent) _toggleMute();
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
   }
 
   LiveChannel? get _channel => _playback.channel;
@@ -180,37 +263,44 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            _video(),
-            Positioned.fill(child: _gestureLayer()),
-            if (_playback.loading)
-              const Center(
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: CircularProgressIndicator(color: Colors.white),
+        body: Focus(
+          autofocus: true,
+          onKeyEvent: _key,
+          child: Listener(
+            onPointerSignal: _wheel,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _video(),
+                Positioned.fill(child: _gestureLayer()),
+                if (_playback.loading)
+                  const Center(
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: CircularProgressIndicator(color: Colors.white),
+                    ),
+                  ),
+                if (_playback.error case final error? when !_playback.loading)
+                  Center(child: _errorPanel(error)),
+                // HUD 本身不接收点击，整层再包一层 IgnorePointer 保证事件穿透到手势层。
+                IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _gestures,
+                    builder: (context, _) => GestureHud(state: _gestures.hud),
+                  ),
                 ),
-              ),
-            if (_playback.error case final error? when !_playback.loading)
-              Center(child: _errorPanel(error)),
-            // HUD 本身不接收点击，整层再包一层 IgnorePointer 保证事件穿透到手势层。
-            IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _gestures,
-                builder: (context, _) => GestureHud(state: _gestures.hud),
-              ),
+                AnimatedOpacity(
+                  opacity: _visible ? 1 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: IgnorePointer(
+                    ignoring: !_visible,
+                    child: _controls(channel),
+                  ),
+                ),
+              ],
             ),
-            AnimatedOpacity(
-              opacity: _visible ? 1 : 0,
-              duration: const Duration(milliseconds: 180),
-              child: IgnorePointer(
-                ignoring: !_visible,
-                child: _controls(channel),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -413,6 +503,7 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
                       },
               ),
               const Spacer(),
+              _volumeButton(),
               if (_playback.count > 0)
                 Text(
                   '${_playback.index + 1} / ${_playback.count}',
@@ -431,7 +522,103 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
             ],
           ),
         ),
+        if (_volumeOpen)
+          Positioned(
+            left: 0,
+            top: 0,
+            child: CompositedTransformFollower(
+              link: _volumeLink,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.topCenter,
+              followerAnchor: Alignment.bottomCenter,
+              offset: const Offset(0, -6),
+              child: MouseRegion(
+                onEnter: (_) => _openVolume(),
+                onExit: (_) => _closeVolumeLater(),
+                child: Material(
+                  color: const Color(0xE0141414),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: _volumeSlider(),
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
+    );
+  }
+
+  /// 音量按钮：图标随音量/静音状态切换（与点播控制条一致）。
+  /// 桌面端点按切换静音、悬停弹出滑杆；触摸端点按开关滑杆。
+  Widget _volumeButton() {
+    final muted = _playback.volume == 0;
+    return CompositedTransformTarget(
+      link: _volumeLink,
+      child: MouseRegion(
+        onEnter: _desktop && _playback.ready ? (_) => _openVolume() : null,
+        onExit: _desktop ? (_) => _closeVolumeLater() : null,
+        child: _round(
+          muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+          muted ? zh('取消静音') : zh('静音'),
+          !_playback.ready
+              ? null
+              : _desktop
+                  ? _toggleMute
+                  : () => _volumeOpen ? _closeVolume() : _openVolume(),
+        ),
+      ),
+    );
+  }
+
+  /// 竖向音量滑杆：与点播 PlayerSurface._volume 同一构造
+  /// （44×156、RotatedBox 竖排、白色滑杆 + 数字标签）。
+  Widget _volumeSlider() {
+    final volume = _playback.volume.clamp(0.0, 100.0);
+    return SizedBox(
+      width: 44,
+      height: 156,
+      child: Column(
+        children: [
+          Text(
+            '${volume.round()}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          Expanded(
+            child: RotatedBox(
+              quarterTurns: -1,
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 4,
+                  activeTrackColor: Colors.white,
+                  thumbColor: Colors.white,
+                  inactiveTrackColor: Colors.white.withValues(alpha: .25),
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 7,
+                  ),
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 12,
+                  ),
+                ),
+                child: ContainedSlider(
+                  slider: Slider(
+                    value: volume,
+                    max: 100,
+                    semanticFormatterCallback: (value) =>
+                        zh('音量 ${value.round()}%'),
+                    onChanged: _applyVolume,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

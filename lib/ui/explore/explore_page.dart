@@ -28,6 +28,7 @@ import '../widgets/pull_refresh.dart';
 import '../widgets/source_bar.dart';
 import '../widgets/self_heal.dart';
 import '../widgets/status_view.dart';
+import '../modules/modules_page.dart';
 import 'explore_hero.dart';
 import 'source_actions.dart';
 
@@ -151,6 +152,63 @@ class ExplorePageState extends State<ExplorePage> {
     openSearch(context, widget.store, source, query: query);
   }
 
+  /// The source bar shown above the content. [full] adds the
+  /// cover-blur toggle and cover-aspect toggle, which only make
+  /// sense once a real tab is on screen; the empty/loading states
+  /// use the slim version so the source switcher is always there.
+  Widget _sourceBar(
+    ExploreFeed explore,
+    SourceSite source, {
+    required bool desktop,
+    bool full = true,
+  }) {
+    return SourceBar(
+      source: source.name,
+      searchController: _search,
+      recentSearches: widget.store.recentSearches,
+      onForgetSearch: (query) =>
+          widget.store.forgetSearch(query).catchError((Object _) {}),
+      onSwitchSource: (anchor) => pickSource(anchor, widget.store),
+      onOpenSearch: () => openSearch(context, widget.store, source),
+      onSearchSubmitted: (query) => _searchSubmitted(source, query),
+      leading: [
+        if (full && widget.store.blurCoversButton)
+          if (CoverBlurScope.of(context) case final blur?)
+            BarButton(
+              icon: blur.mode != CoverBlur.off
+                  ? Icons.visibility_off_rounded
+                  : Icons.visibility_rounded,
+              tooltip: blur.mode != CoverBlur.off
+                  ? zh('显示封面')
+                  : zh('模糊封面'),
+              onPressed: blur.onToggle,
+            ),
+      ],
+      actions: [
+        if (full)
+          CoverAspectToggle(
+            value: widget.store.coverCardAspectFor(source.id, explore.tab.id),
+            onChanged: (mode) => unawaited(
+              widget.store
+                  .setCoverCardAspectFor(source.id, explore.tab.id, mode)
+                  .catchError((Object _) {}),
+            ),
+          ),
+        BarButton(
+          icon: Icons.live_tv_rounded,
+          tooltip: zh('直播'),
+          onPressed: () => unawaited(openLive(context, store: widget.store)),
+        ),
+        if (desktop)
+          BarButton(
+            icon: Icons.refresh_rounded,
+            tooltip: zh('刷新'),
+            onPressed: explore.refresh,
+          ),
+      ],
+    );
+  }
+
   void _resetScroll(ExploreFeed explore, {required bool deferred}) {
     final source = '${explore.source?.id}|';
     final shown = '$source${explore.tab.id}';
@@ -185,11 +243,21 @@ class ExplorePageState extends State<ExplorePage> {
                           title: '还没有安装站源',
                           message: '站源以模块的形式提供，请在 我的 › 模块 安装。',
                           icon: Icons.extension_off_rounded,
+                          action: '管理站源',
+                          onAction: () => openPage<void>(
+                            context,
+                            (_) => ModulesPage(store: widget.store),
+                          ),
                         )
-                      : const StatusView(
+                      : StatusView(
                           title: '暂无可用站源',
                           message: '请在 我的 › 模块 中开启站源。',
                           icon: Icons.public_off_rounded,
+                          action: '管理站源',
+                          onAction: () => openPage<void>(
+                            context,
+                            (_) => ModulesPage(store: widget.store),
+                          ),
                         ),
                 ),
               ],
@@ -200,18 +268,23 @@ class ExplorePageState extends State<ExplorePage> {
       if (explore.tabs.isEmpty) {
         // No "全部" placeholder tab any more: while categories load
         // show a loading state, and if the module returns none show
-        // an empty state with a retry instead of a dead tab.
+        // an empty state with a retry instead of a dead tab. The
+        // SourceBar stays mounted either way so the user can always
+        // switch to another source — never a dead end.
         return Scaffold(
           body: SafeArea(
             bottom: false,
             child: Column(
               children: [
-                if (!television) const PageHeader(title: '发现'),
+                if (!television)
+                  _sourceBar(explore, source, desktop: desktop, full: false),
                 Expanded(
                   child: explore.categoriesLoaded
                       ? StatusView(
                           title: '暂无分类',
-                          message: '站源暂未返回内容分类，请稍后重试。',
+                          message: explore.categoriesError.isNotEmpty
+                              ? '「${source.name}」${explore.categoriesError}'
+                              : '「${source.name}」暂未返回内容分类，请稍后重试。',
                           icon: Icons.category_outlined,
                           action: '刷新',
                           onAction: () => unawaited(explore.refresh()),
@@ -251,62 +324,7 @@ class ExplorePageState extends State<ExplorePage> {
               if (!television)
                 HideOnScroll(
                   alignment: Alignment.bottomCenter,
-                  child: SourceBar(
-                    source: source.name,
-                    searchController: _search,
-                    recentSearches: widget.store.recentSearches,
-                    onForgetSearch: (query) => widget.store
-                        .forgetSearch(query)
-                        .catchError((Object _) {}),
-                    onSwitchSource: (anchor) =>
-                        pickSource(anchor, widget.store),
-                    onOpenSearch: () =>
-                        openSearch(context, widget.store, source),
-                    onSearchSubmitted: (query) =>
-                        _searchSubmitted(source, query),
-                    leading: [
-                      if (widget.store.blurCoversButton)
-                        if (CoverBlurScope.of(context) case final blur?)
-                          BarButton(
-                            icon: blur.mode != CoverBlur.off
-                                ? Icons.visibility_off_rounded
-                                : Icons.visibility_rounded,
-                            tooltip: blur.mode != CoverBlur.off
-                                ? zh('显示封面')
-                                : zh('模糊封面'),
-                            onPressed: blur.onToggle,
-                          ),
-                    ],
-                    actions: [
-                      CoverAspectToggle(
-                        value: widget.store.coverCardAspectFor(
-                          source.id,
-                          explore.tab.id,
-                        ),
-                        onChanged: (mode) => unawaited(
-                          widget.store
-                              .setCoverCardAspectFor(
-                                source.id,
-                                explore.tab.id,
-                                mode,
-                              )
-                              .catchError((Object _) {}),
-                        ),
-                      ),
-                      BarButton(
-                        icon: Icons.live_tv_rounded,
-                        tooltip: zh('直播'),
-                        onPressed: () =>
-                            unawaited(openLive(context, store: widget.store)),
-                      ),
-                      if (desktop)
-                        BarButton(
-                          icon: Icons.refresh_rounded,
-                          tooltip: zh('刷新'),
-                          onPressed: explore.refresh,
-                        ),
-                    ],
-                  ),
+                  child: _sourceBar(explore, source, desktop: desktop),
                 ),
               if (!television || explore.feed!.items.isEmpty) tabs,
               Expanded(

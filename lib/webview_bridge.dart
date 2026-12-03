@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'core_bridge.dart';
+import 'models.dart';
 import 'zh_script.dart';
 
 /// 应用内 WebView 验证桥接。
@@ -368,7 +369,7 @@ try {
     if (navigator == null) return false;
     final result = await navigator.push<_ChallengeResult>(
       MaterialPageRoute<_ChallengeResult>(
-        builder: (_) => _ChallengePage(url: url),
+        builder: (_) => _ChallengePage(url: url, source: source),
       ),
     );
     if (result == null) return false;
@@ -403,6 +404,129 @@ try {
   }
 }
 
+/// 驗證頁防劫持守衛（_ChallengePage 與 BrowserAuthView 共用）。
+///
+/// 有些站（ncat/kkys 的 cdndefend 站）頁面帶反偵測腳本：偵測到
+/// WebView 就彈 alert("devtool opened!")，原生彈窗擋住「完成驗證」
+/// 掣，用戶一撳走個彈窗就跳轉去 baidu.com，驗證永遠完唔到。對策：
+/// 1. JS 對話框（alert/confirm/prompt）由客戶端即時自動關閉，
+///    唔出原生彈窗，唔擋 UI；
+/// 2. 主框架導航只准去模組申報的域名（hosts/baseUrl/verifyUrl）
+///    與人機驗證基建域名，跳去外站一律取消，頁面留喺原地；
+/// 3. 自動完成唔再只認 cf_clearance：cdndefend 的
+///    cdndefend_js_cookie 同樣視為已通過驗證，輪詢到就自動保存。
+abstract final class VerifyPageGuard {
+  /// 已知人機驗證產品的「已通過」Cookie 名（WAF 產品層面，非模組層面）。
+  static const clearanceCookies = ['cf_clearance', 'cdndefend_js_cookie'];
+
+  /// 人機驗證基建域名：挑戰流程可能主框架跳去呢啲域名，放行。
+  static const challengeInfraHosts = [
+    'challenges.cloudflare.com',
+    'hcaptcha.com',
+    '*.hcaptcha.com',
+    'recaptcha.net',
+    'www.recaptcha.net',
+  ];
+
+  /// Cookie 串入面有冇任一已知驗證通過 Cookie。
+  static bool hasClearance(String cookieHeader) {
+    for (final name in clearanceCookies) {
+      if (cookieHeader.contains('$name=')) return true;
+    }
+    return false;
+  }
+
+  /// 模組申報域名清單（hosts，支援 `*.` 前綴）+ baseUrl/verifyUrl/
+  /// 實際驗證地址的主機 + 驗證基建域名，全部小寫。
+  static List<String> allowedHostsFor(String source, String url) {
+    final patterns = <String>{...challengeInfraHosts};
+    void addHost(String raw) {
+      final host = _hostOf(raw);
+      if (host.isNotEmpty) patterns.add(host);
+    }
+
+    addHost(url);
+    final site = SourceSite.byId(source);
+    addHost(site.verifyUrl);
+    addHost(site.baseUrl);
+    for (final entry in site.hosts) {
+      final pattern = entry.trim().toLowerCase();
+      if (pattern.isEmpty || pattern == '*') continue;
+      patterns.add(pattern);
+    }
+    return patterns.toList();
+  }
+
+  static String _hostOf(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return '';
+    final uri = Uri.tryParse(text);
+    if (uri != null && uri.host.isNotEmpty) return uri.host.toLowerCase();
+    return text.toLowerCase();
+  }
+
+  /// 主機係咪喺放行清單：精確匹配、`*.' 後綴匹配，或係清單主機的
+  /// 子域名（www↔裸域跳轉常見）。
+  static bool hostAllowed(String host, List<String> patterns) {
+    final name = host.trim().toLowerCase();
+    if (name.isEmpty) return false;
+    for (final pattern in patterns) {
+      if (pattern.startsWith('*.')) {
+        if (name.endsWith(pattern.substring(1))) return true;
+      } else if (name == pattern || name.endsWith('.$pattern')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// 主框架導航政策：只攔 http/https 主框架跳去清單外主機的導航；
+  /// 子框架（驗證 iframe）、非 http(s) scheme 一律放行。
+  static NavigationActionPolicy navigationPolicy(
+    NavigationAction action,
+    List<String> patterns,
+  ) {
+    if (action.isForMainFrame != true) {
+      return NavigationActionPolicy.ALLOW;
+    }
+    final uri = action.request.url;
+    if (uri == null) return NavigationActionPolicy.ALLOW;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') {
+      return NavigationActionPolicy.ALLOW;
+    }
+    if (uri.host.isEmpty) return NavigationActionPolicy.ALLOW;
+    return hostAllowed(uri.host, patterns)
+        ? NavigationActionPolicy.ALLOW
+        : NavigationActionPolicy.CANCEL;
+  }
+
+  /// JS alert：即時自動關閉，唔出原生彈窗擋 UI。
+  static Future<JsAlertResponse> dismissAlert(
+    InAppWebViewController controller,
+    JsAlertRequest request,
+  ) async => JsAlertResponse(handledByClient: true);
+
+  /// JS confirm：自動當「確定」關閉（同用戶撳 Ok 一致）。
+  static Future<JsConfirmResponse> dismissConfirm(
+    InAppWebViewController controller,
+    JsConfirmRequest request,
+  ) async => JsConfirmResponse(
+    handledByClient: true,
+    action: JsConfirmResponseAction.CONFIRM,
+  );
+
+  /// JS prompt：自動取消（JS 攞到 null）。
+  static Future<JsPromptResponse> dismissPrompt(
+    InAppWebViewController controller,
+    JsPromptRequest request,
+  ) async => JsPromptResponse(
+    handledByClient: true,
+    action: JsPromptResponseAction.CANCEL,
+    value: '',
+  );
+}
+
 class _ChallengeResult {
   const _ChallengeResult(this.cookies, this.userAgent);
 
@@ -410,13 +534,16 @@ class _ChallengeResult {
   final String userAgent;
 }
 
-/// 整屏验证页：用户在这里过完 Cloudflare 挑战，页面轮询 Cookie，
-/// 拿到 cf_clearance 就自动收起并把 Cookie / UA 交回桥接。
+/// 整屏验证页：用户在这里过完人机挑战，页面轮询 Cookie，
+/// 拿到已知验证 Cookie（cf_clearance / cdndefend_js_cookie）就自动
+/// 收起并把 Cookie / UA 交回桥接；页面同时受 VerifyPageGuard 保护，
+/// 站方反侦测脚本的弹窗与外跳不会把验证劫走。
 /// 与 modules 的浏览器验证页同一套做法，只是地址由站源决定、结果交给核心桥接。
 class _ChallengePage extends StatefulWidget {
-  const _ChallengePage({required this.url});
+  const _ChallengePage({required this.url, required this.source});
 
   final String url;
+  final String source;
 
   @override
   State<_ChallengePage> createState() => _ChallengePageState();
@@ -428,6 +555,10 @@ class _ChallengePageState extends State<_ChallengePage> {
   bool _busy = false;
   bool _done = false;
   String _status = '';
+
+  /// 主框架導航放行清單（模組申報域名 + 驗證基建域名）。
+  late final List<String> _allowedHosts =
+      VerifyPageGuard.allowedHostsFor(widget.source, widget.url);
 
   @override
   void initState() {
@@ -490,7 +621,7 @@ class _ChallengePageState extends State<_ChallengePage> {
         pairs.add('$name=${cookie.value}');
       }
       final cookieHeader = pairs.join('; ');
-      if (auto && !cookieHeader.contains('cf_clearance=')) {
+      if (auto && !VerifyPageGuard.hasClearance(cookieHeader)) {
         return;
       }
       if (cookieHeader.isEmpty) {
@@ -540,6 +671,7 @@ class _ChallengePageState extends State<_ChallengePage> {
                   domStorageEnabled: true,
                   thirdPartyCookiesEnabled: true,
                   supportZoom: true,
+                  useShouldOverrideUrlLoading: true,
                 ),
                 onWebViewCreated: (controller) {
                   _controller = controller;
@@ -548,6 +680,19 @@ class _ChallengePageState extends State<_ChallengePage> {
                 onLoadStop: (controller, url) {
                   _capture(auto: true);
                 },
+                // 站方反侦测脚本弹窗/外跳防护（见 VerifyPageGuard）：
+                // 对话框即时自动关，主框架跳去申报名单外域名取消。
+                shouldOverrideUrlLoading: (controller, action) async {
+                  final policy =
+                      VerifyPageGuard.navigationPolicy(action, _allowedHosts);
+                  if (policy == NavigationActionPolicy.CANCEL) {
+                    _setStatus(zh('已阻止页面跳到外部网站，验证页面保持不变；通过后会自动保存。'));
+                  }
+                  return policy;
+                },
+                onJsAlert: VerifyPageGuard.dismissAlert,
+                onJsConfirm: VerifyPageGuard.dismissConfirm,
+                onJsPrompt: VerifyPageGuard.dismissPrompt,
               ),
             ),
             Padding(
