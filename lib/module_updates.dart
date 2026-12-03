@@ -30,8 +30,7 @@ List<ModuleUpdate> availableModuleUpdates(
   return [
     for (final module in installed)
       if (latest[module.id] case final entry?)
-        if (module.error.isEmpty &&
-            isNewerModuleVersion(entry.version, module.version) &&
+        if (isNewerModuleVersion(entry.version, module.version) &&
             ignored[module.id] != entry.version)
           ModuleUpdate(module, entry),
   ];
