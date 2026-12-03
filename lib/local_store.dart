@@ -2129,6 +2129,11 @@ class LocalStore extends ChangeNotifier {
   Future<void> syncTouchModules(Map<String, String> payloads) =>
       _queue(() async {
         if (locked) return;
+        // 防呆：瞬時空讀取（例如 modules() 暫時回空）唔可以
+        // 觸發全量墓碑，否則會 mass-delete 所有模組。
+        if (payloads.isEmpty && _syncMeta.modulePayloads.isNotEmpty) {
+          return;
+        }
         var changed = false;
         for (final entry in payloads.entries) {
           if (_syncMeta.modulePayloads[entry.key] != entry.value) {
@@ -2186,6 +2191,12 @@ class LocalStore extends ChangeNotifier {
             },
             _ => null,
           };
+        }
+        // modules 冇 payload 又唔係明確墓碑時跳過成項：
+        // payload 未 populate（例如 installed 標記缺失）唔可以
+        // 被當成刪除，否則會 mass-tombstone 所有模組。
+        if (collection == 'modules' && data == null && !deleted) {
+          continue;
         }
         items.add(
           SyncItem(

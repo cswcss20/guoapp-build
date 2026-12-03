@@ -80,6 +80,7 @@ func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {
 			continue
 		}
 		info := moduleInfo(module.manifest)
+		info.Installed = true
 		if !registeredProviderSource(module.manifest.ID) {
 			info.Error = "模块未能加载，详见诊断日志"
 		}

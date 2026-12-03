@@ -240,6 +240,8 @@ class SyncEngine extends ChangeNotifier {
   Future<void> _refreshModulePayloads() async {
     try {
       final modules = await repository.modules();
+      // 防呆：空清單唔好行 diff，瞬時空讀取唔可以 mass-tombstone。
+      if (modules.isEmpty) return;
       final order = store.sourceOrder;
       final payloads = <String, String>{};
       for (final module in modules) {

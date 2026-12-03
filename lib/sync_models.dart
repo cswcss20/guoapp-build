@@ -194,6 +194,9 @@ class SyncMeta {
       (entry) => entry.collection == item.collection && entry.id == item.id,
     );
     if (item.deleted) tombstones.add(item);
+    if (item.collection == 'modules' && item.deleted) {
+      modulePayloads.remove(item.id);
+    }
   }
 
   /// 移除書記（例如 history 300 截斷：唔出 tombstone，
