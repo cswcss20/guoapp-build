@@ -452,8 +452,11 @@ func nativeDispatch(input nativeInput) (any, error) {
 			return nil, err
 		}
 		// 密鑰到手（或清除）後重載模組：加密模組即時可用/停用。
+		// 回傳最新站源清單俾 Dart 同步（冷啟動 initialize 時密鑰
+		// 未到，加密模組未註冊；冇呢份清單 Dart 會成個 session
+		// 用舊清單，加密模組顯示成未註冊）。
 		engine.downloader.loadModules()
-		return map[string]any{"ok": true}, nil
+		return map[string]any{"ok": true, "sources": engine.sourceList()}, nil
 	case "sourceDevices":
 		return engine.sourceDevices(ctx, nativeActionSource(input), input.Command == "register")
 	case "sourceAccount":

@@ -1183,7 +1183,12 @@ class NativeRepository extends AppRepository {
 
   @override
   Future<void> setModuleKey(String key) async {
-    await _call({'action': 'setModuleKey', 'moduleKey': key});
+    final result = await _call({'action': 'setModuleKey', 'moduleKey': key});
+    // 核心重載模組後回傳最新站源清單：冷啟動 initialize 時密鑰
+    // 未到，加密模組唔喺清單入面；密鑰到手後要用呢份清單刷新，
+    // 否則成個 session 都當加密模組未註冊（登入頁顯示模組 id、
+    // 「未申报名登录页地址」）。登出清密鑰時同樣刷新（模組停用）。
+    if (result['sources'] is List) _installSources(result['sources']);
   }
 
   @override
