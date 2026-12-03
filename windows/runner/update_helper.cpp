@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
+#include <winver.h>
 
 #include <cwchar>
 #include <string>
@@ -415,41 +416,51 @@ std::wstring ExpandEnv(const std::wstring& value) {
   return result;
 }
 
-std::wstring ReadInstallLocationFromRegistry() {
+// Reads InstallLocation from the Inno Setup uninstall key. Sets
+// *from_hklm when the key was found under HKLM (an all-users install,
+// which setup can only service with elevation). Both registry views are
+// tried: Inno Setup is a 32-bit program and may record the key under
+// WOW6432Node.
+std::wstring ReadInstallLocationFromRegistry(bool* from_hklm) {
+  *from_hklm = false;
   const std::wstring subkey =
       L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" +
       PackageNameWide() + L"_is1";
   const HKEY roots[] = {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+  const REGSAM views[] = {KEY_WOW64_64KEY, KEY_WOW64_32KEY};
   for (const HKEY root : roots) {
-    HKEY key = nullptr;
-    if (::RegOpenKeyExW(root, subkey.c_str(), 0, KEY_QUERY_VALUE, &key) !=
-        ERROR_SUCCESS) {
-      continue;
-    }
-    DWORD type = 0;
-    DWORD bytes = 0;
-    LONG status = ::RegQueryValueExW(key, L"InstallLocation", nullptr, &type,
-                                     nullptr, &bytes);
-    if (status == ERROR_SUCCESS && bytes > 0 &&
-        (type == REG_SZ || type == REG_EXPAND_SZ)) {
-      std::vector<wchar_t> buffer(bytes / sizeof(wchar_t) + 1, L'\0');
-      status = ::RegQueryValueExW(
-          key, L"InstallLocation", nullptr, &type,
-          reinterpret_cast<BYTE*>(buffer.data()), &bytes);
-      if (status == ERROR_SUCCESS) {
-        std::wstring value(buffer.data());
-        if (type == REG_EXPAND_SZ) {
-          value = ExpandEnv(value);
-        }
-        TrimTrailingSeparators(&value);
-        ::RegCloseKey(key);
-        if (!value.empty()) {
-          return value;
-        }
+    for (const REGSAM view : views) {
+      HKEY key = nullptr;
+      if (::RegOpenKeyExW(root, subkey.c_str(), 0, KEY_QUERY_VALUE | view,
+                          &key) != ERROR_SUCCESS) {
         continue;
       }
+      DWORD type = 0;
+      DWORD bytes = 0;
+      LONG status = ::RegQueryValueExW(key, L"InstallLocation", nullptr,
+                                       &type, nullptr, &bytes);
+      if (status == ERROR_SUCCESS && bytes > 0 &&
+          (type == REG_SZ || type == REG_EXPAND_SZ)) {
+        std::vector<wchar_t> buffer(bytes / sizeof(wchar_t) + 1, L'\0');
+        status = ::RegQueryValueExW(
+            key, L"InstallLocation", nullptr, &type,
+            reinterpret_cast<BYTE*>(buffer.data()), &bytes);
+        if (status == ERROR_SUCCESS) {
+          std::wstring value(buffer.data());
+          if (type == REG_EXPAND_SZ) {
+            value = ExpandEnv(value);
+          }
+          TrimTrailingSeparators(&value);
+          ::RegCloseKey(key);
+          if (!value.empty()) {
+            *from_hklm = (root == HKEY_LOCAL_MACHINE);
+            return value;
+          }
+          continue;
+        }
+      }
+      ::RegCloseKey(key);
     }
-    ::RegCloseKey(key);
   }
   return std::wstring();
 }
@@ -481,22 +492,48 @@ std::wstring GetTempDir() {
   return result;
 }
 
-std::wstring ResolveInstallDir(const HelperArgs& args, Logger* log) {
-  std::wstring location = ReadInstallLocationFromRegistry();
-  if (!location.empty()) {
-    log->WriteWide(L"installDir from registry: " + location);
-    return location;
+struct InstallDirInfo {
+  std::wstring dir;
+  // True when the uninstall key lives under HKLM (all-users install).
+  bool from_hklm = false;
+};
+
+InstallDirInfo ResolveInstallDir(const HelperArgs& args, Logger* log) {
+  InstallDirInfo info;
+  bool from_hklm = false;
+  const std::wstring registry = ReadInstallLocationFromRegistry(&from_hklm);
+  info.from_hklm = from_hklm;
+  if (!registry.empty()) {
+    log->WriteWide(L"installDir from registry: " + registry +
+                   (from_hklm ? L" (HKLM)" : L" (HKCU)"));
+  }
+  // The running exe's directory is ground truth for where this copy
+  // lives; the registry value can be stale (moved install, second copy
+  // installed elsewhere). Updating the copy that is actually running is
+  // what the user asked for.
+  const std::wstring exe_dir = ParentDir(NormalizePath(args.current_exe));
+  if (!exe_dir.empty()) {
+    if (!registry.empty() && !PathsEqual(registry, exe_dir)) {
+      log->WriteWide(L"installDir registry/exe mismatch; using exe dir: " +
+                     exe_dir);
+    }
+    info.dir = exe_dir;
+    return info;
+  }
+  if (!registry.empty()) {
+    info.dir = registry;
+    return info;
   }
   const std::wstring local_app_data = GetEnvVar(L"LOCALAPPDATA");
   if (!local_app_data.empty()) {
-    location = JoinPath(JoinPath(local_app_data, L"Programs"),
+    info.dir = JoinPath(JoinPath(local_app_data, L"Programs"),
                         PackageNameWide());
-    log->WriteWide(L"installDir fallback: " + location);
-    return location;
+    log->WriteWide(L"installDir fallback: " + info.dir);
+    return info;
   }
-  location = ParentDir(NormalizePath(args.current_exe));
-  log->WriteWide(L"installDir fallback (exe dir): " + location);
-  return location;
+  log->WriteWide(L"installDir fallback (exe dir): " + exe_dir);
+  info.dir = exe_dir;
+  return info;
 }
 
 bool WriteReadyFile(const HelperArgs& args, Logger* log) {
@@ -548,29 +585,63 @@ std::wstring SelfExePath() {
 // attempts. A copy that is still running cannot be deleted and is simply
 // skipped; it will be cleaned up by a later attempt.
 void CleanupStaleHelpers(const std::wstring& temp_dir,
-                         const std::wstring& keep_path, Logger* log) {
+                         const std::wstring& keep_dir, Logger* log) {
   if (temp_dir.empty()) {
     return;
   }
-  const std::wstring pattern = JoinPath(temp_dir, L"hopeapp-update-helper-*.exe");
-  WIN32_FIND_DATAW data{};
-  HANDLE find = ::FindFirstFileW(pattern.c_str(), &data);
-  if (find == INVALID_HANDLE_VALUE) {
-    return;
+  // Loose helper exes left by older versions.
+  {
+    const std::wstring pattern =
+        JoinPath(temp_dir, L"hopeapp-update-helper-*.exe");
+    WIN32_FIND_DATAW data{};
+    HANDLE find = ::FindFirstFileW(pattern.c_str(), &data);
+    if (find != INVALID_HANDLE_VALUE) {
+      do {
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+          continue;
+        }
+        const std::wstring path = JoinPath(temp_dir, data.cFileName);
+        if (::DeleteFileW(path.c_str())) {
+          log->WriteWide(L"cleaned stale helper: " + path);
+        }
+      } while (::FindNextFileW(find, &data));
+      ::FindClose(find);
+    }
   }
-  do {
-    if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-      continue;
+  // Per-attempt helper directories (exe + DLL copies). The ready files
+  // (hopeapp-update-<nonce>.ready) also match this pattern but are files,
+  // not directories, so they are skipped here.
+  {
+    const std::wstring pattern = JoinPath(temp_dir, L"hopeapp-update-*");
+    WIN32_FIND_DATAW data{};
+    HANDLE find = ::FindFirstFileW(pattern.c_str(), &data);
+    if (find != INVALID_HANDLE_VALUE) {
+      do {
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+          continue;
+        }
+        const std::wstring dir = JoinPath(temp_dir, data.cFileName);
+        if (PathsEqual(dir, keep_dir)) {
+          continue;
+        }
+        WIN32_FIND_DATAW inner{};
+        HANDLE inner_find =
+            ::FindFirstFileW(JoinPath(dir, L"*").c_str(), &inner);
+        if (inner_find != INVALID_HANDLE_VALUE) {
+          do {
+            if ((inner.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+              ::DeleteFileW(JoinPath(dir, inner.cFileName).c_str());
+            }
+          } while (::FindNextFileW(inner_find, &inner));
+          ::FindClose(inner_find);
+        }
+        if (::RemoveDirectoryW(dir.c_str())) {
+          log->WriteWide(L"cleaned stale helper dir: " + dir);
+        }
+      } while (::FindNextFileW(find, &data));
+      ::FindClose(find);
     }
-    const std::wstring path = JoinPath(temp_dir, data.cFileName);
-    if (PathsEqual(path, keep_path)) {
-      continue;
-    }
-    if (::DeleteFileW(path.c_str())) {
-      log->WriteWide(L"cleaned stale helper: " + path);
-    }
-  } while (::FindNextFileW(find, &data));
-  ::FindClose(find);
+  }
 }
 
 bool ReadyFileContainsNonce(const HelperArgs& args) {
@@ -592,20 +663,21 @@ bool ReadyFileContainsNonce(const HelperArgs& args) {
          std::string::npos;
 }
 
-// Copies this exe to %TEMP% and relaunches the copy with --relocated.
+// Copies this exe (and every DLL next to it) to a per-attempt %TEMP%
+// directory and relaunches the copy with --relocated.
 //
 // Why: the launcher instance runs from the install-dir exe. Setup must
-// overwrite that exe, and Inno Setup's Restart Manager (CloseApplications
-// defaults to yes, filter *.exe,*.dll,*.chm) tries to close every process
-// locking files it replaces. The helper has no window for Restart Manager
-// to ask, and it must stay alive to run setup and relaunch the app, so
-// setup stalls at "Closing applications..." and aborts; even without
-// Restart Manager, Windows cannot overwrite a running exe image. Running
-// the real helper from %TEMP% leaves the install dir completely unlocked.
+// overwrite that exe and every DLL beside it. The runner exe statically
+// imports flutter_windows.dll, the plugin DLLs and the app-local VC
+// runtime, so ANY instance of it keeps those install-dir files locked
+// for as long as it runs. Inno Setup's Restart Manager (CloseApplications
+// defaults to yes, filter *.exe,*.dll,*.chm) cannot close a windowless
+// helper, and Windows cannot replace a loaded DLL image, so setup
+// aborts. Moving only the exe image is not enough: the copy would still
+// load (and lock) the install-dir DLLs. Copying the DLLs alongside and
+// launching from the temp directory (the exe's own directory is first
+// in the DLL search order) leaves the install dir completely unlocked.
 //
-// The copy still needs flutter_windows.dll and the plugin DLLs at load
-// time (regular imports of the runner exe), so it is launched with the
-// install dir as its working directory, which the DLL search includes.
 // The copy writes the ready file; this launcher only waits for that proof
 // and then exits, so Dart's ready-file handshake is unchanged.
 bool RelocateToTemp(const HelperArgs& args, Logger* log) {
@@ -615,10 +687,19 @@ bool RelocateToTemp(const HelperArgs& args, Logger* log) {
     log->Write("relocate: cannot resolve self path or temp dir");
     return false;
   }
+  const std::wstring install_dir = ParentDir(NormalizePath(args.current_exe));
   // The nonce is 32 hex chars from Dart, so it is filename-safe.
+  const std::wstring helper_dir =
+      JoinPath(temp_dir, L"hopeapp-update-" + args.nonce);
+  CleanupStaleHelpers(temp_dir, helper_dir, log);
+  if (!::CreateDirectoryW(helper_dir.c_str(), nullptr) &&
+      ::GetLastError() != ERROR_ALREADY_EXISTS) {
+    log->Write("relocate: create helper dir failed error=" +
+               std::to_string(::GetLastError()));
+    return false;
+  }
   const std::wstring copy_path =
-      JoinPath(temp_dir, L"hopeapp-update-helper-" + args.nonce + L".exe");
-  CleanupStaleHelpers(temp_dir, copy_path, log);
+      JoinPath(helper_dir, L"hopeapp-update-helper.exe");
   if (!::CopyFileW(self.c_str(), copy_path.c_str(), FALSE)) {
     log->Write("relocate: copy failed error=" +
                std::to_string(::GetLastError()));
@@ -626,19 +707,48 @@ bool RelocateToTemp(const HelperArgs& args, Logger* log) {
   }
   log->WriteWide(L"relocate: copied helper to " + copy_path);
 
+  // Copy the load-time DLLs so the relocated helper never maps (locks)
+  // the install-dir copies setup has to replace.
+  int dll_copied = 0;
+  int dll_failed = 0;
+  {
+    WIN32_FIND_DATAW data{};
+    HANDLE find = ::FindFirstFileW(JoinPath(install_dir, L"*.dll").c_str(),
+                                   &data);
+    if (find != INVALID_HANDLE_VALUE) {
+      do {
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+          continue;
+        }
+        const std::wstring src = JoinPath(install_dir, data.cFileName);
+        const std::wstring dst = JoinPath(helper_dir, data.cFileName);
+        if (::CopyFileW(src.c_str(), dst.c_str(), FALSE)) {
+          ++dll_copied;
+        } else {
+          ++dll_failed;
+          if (dll_failed <= 3) {
+            log->WriteWide(L"relocate: dll copy failed: " + src);
+          }
+        }
+      } while (::FindNextFileW(find, &data));
+      ::FindClose(find);
+    }
+  }
+  log->Write("relocate: copied " + std::to_string(dll_copied) + " dlls (" +
+             std::to_string(dll_failed) + " failed)");
+
   std::wstring command_line =
       L"\"" + copy_path + L"\" --hopeapp-update-helper --setup \"" +
       args.setup_path + L"\" --app-pid " + std::to_wstring(args.app_pid) +
       L" --current-exe \"" + args.current_exe + L"\" --log \"" +
       args.log_path + L"\" --ready \"" + args.ready_path + L"\" --nonce \"" +
       args.nonce + L"\" --relocated";
-  const std::wstring install_dir = ParentDir(NormalizePath(args.current_exe));
   STARTUPINFOW startup{};
   startup.cb = sizeof(startup);
   PROCESS_INFORMATION info{};
   const BOOL created = ::CreateProcessW(
       nullptr, command_line.data(), nullptr, nullptr, FALSE, 0, nullptr,
-      install_dir.empty() ? nullptr : install_dir.c_str(), &startup, &info);
+      helper_dir.c_str(), &startup, &info);
   if (!created) {
     log->Write("relocate: launch failed error=" +
                std::to_string(::GetLastError()));
@@ -675,6 +785,155 @@ bool RelocateToTemp(const HelperArgs& args, Logger* log) {
   return true;
 }
 
+bool IsProcessElevated() {
+  HANDLE token = nullptr;
+  if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    return false;
+  }
+  TOKEN_ELEVATION elevation{};
+  DWORD size = 0;
+  const BOOL ok = ::GetTokenInformation(token, TokenElevation, &elevation,
+                                        sizeof(elevation), &size);
+  ::CloseHandle(token);
+  return ok && elevation.TokenIsElevated != 0;
+}
+
+// Ground-truth writability probe: setup needs to create/replace files in
+// the install dir, so try creating (and auto-deleting) a probe file.
+bool IsDirWritable(const std::wstring& dir, const std::wstring& nonce) {
+  if (dir.empty()) {
+    return false;
+  }
+  const std::wstring probe =
+      JoinPath(dir, L"hopeapp-update-probe-" + nonce + L".tmp");
+  HANDLE file = ::CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr,
+                              CREATE_NEW,
+                              FILE_ATTRIBUTE_TEMPORARY |
+                                  FILE_FLAG_DELETE_ON_CLOSE,
+                              nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  ::CloseHandle(file);
+  return true;
+}
+
+std::wstring GetFileVersionString(const std::wstring& path) {
+  DWORD handle = 0;
+  const DWORD size = ::GetFileVersionInfoSizeW(path.c_str(), &handle);
+  if (size == 0) {
+    return L"unknown";
+  }
+  std::vector<BYTE> data(size);
+  if (!::GetFileVersionInfoW(path.c_str(), 0, size, data.data())) {
+    return L"unknown";
+  }
+  VS_FIXEDFILEINFO* info = nullptr;
+  UINT length = 0;
+  if (!::VerQueryValueW(data.data(), L"\\",
+                        reinterpret_cast<LPVOID*>(&info), &length) ||
+      info == nullptr) {
+    return L"unknown";
+  }
+  return std::to_wstring(HIWORD(info->dwFileVersionMS)) + L"." +
+         std::to_wstring(LOWORD(info->dwFileVersionMS)) + L"." +
+         std::to_wstring(HIWORD(info->dwFileVersionLS)) + L"." +
+         std::to_wstring(LOWORD(info->dwFileVersionLS));
+}
+
+const char* SetupExitMeaning(DWORD code) {
+  switch (code) {
+    case 0:
+      return "success";
+    case 1:
+      return "setup failed to initialize";
+    case 2:
+      return "user cancelled before install";
+    case 3:
+      return "fatal error during installation";
+    case 4:
+      return "fatal error during prepare-to-install";
+    case 5:
+      return "user cancelled during prepare-to-install";
+    default:
+      return "unknown";
+  }
+}
+
+struct SetupResult {
+  bool ran = false;
+  DWORD exit_code = 1;
+};
+
+// Runs setup and waits for it. When the install dir is not writable by
+// this (non-elevated) helper — an all-users install under Program Files,
+// recorded under HKLM — setup is launched elevated via ShellExecuteEx
+// "runas" so the user gets a UAC prompt instead of a silent
+// access-denied abort. Setup's own manifest is asInvoker
+// (PrivilegesRequired=lowest), so a plain CreateProcess never elevates.
+SetupResult RunSetup(const HelperArgs& args, const std::wstring& install_dir,
+                     bool install_from_hklm, const std::wstring& setup_log,
+                     Logger* log) {
+  SetupResult result;
+  const std::wstring setup_args =
+      L"/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /DIR=\"" +
+      install_dir + L"\" /LOG=\"" + setup_log + L"\"";
+  const bool elevated = IsProcessElevated();
+  const bool writable = IsDirWritable(install_dir, args.nonce);
+  const bool need_elevation = !elevated && (!writable || install_from_hklm);
+  log->Write(std::string("setup launch: elevated=") + (elevated ? "1" : "0") +
+             " dirWritable=" + (writable ? "1" : "0") +
+             " fromHKLM=" + (install_from_hklm ? "1" : "0") +
+             " elevate=" + (need_elevation ? "1" : "0"));
+
+  HANDLE process = nullptr;
+  if (need_elevation) {
+    SHELLEXECUTEINFOW exec{};
+    exec.cbSize = sizeof(exec);
+    exec.fMask = SEE_MASK_NOCLOSEPROCESS;
+    exec.lpVerb = L"runas";
+    exec.lpFile = args.setup_path.c_str();
+    exec.lpParameters = setup_args.c_str();
+    exec.nShow = SW_SHOWNORMAL;
+    if (!::ShellExecuteExW(&exec) || exec.hProcess == nullptr) {
+      log->Write("setup elevated launch failed error=" +
+                 std::to_string(::GetLastError()) +
+                 " (1223 = user declined UAC)");
+      return result;
+    }
+    process = exec.hProcess;
+  } else {
+    std::wstring command_line = L"\"" + args.setup_path + L"\" " + setup_args;
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION info{};
+    if (!::CreateProcessW(nullptr, command_line.data(), nullptr, nullptr,
+                          FALSE, 0, nullptr, nullptr, &startup, &info)) {
+      log->Write("setup launch failed error=" +
+                 std::to_string(::GetLastError()));
+      return result;
+    }
+    ::CloseHandle(info.hThread);
+    process = info.hProcess;
+  }
+
+  const DWORD wait = ::WaitForSingleObject(process, kSetupTimeoutMs);
+  if (wait == WAIT_OBJECT_0) {
+    ::GetExitCodeProcess(process, &result.exit_code);
+    result.ran = true;
+  } else {
+    log->Write("setup timed out; terminating setup");
+    if (!::TerminateProcess(process, 1)) {
+      log->Write("terminate setup failed error=" +
+                 std::to_string(::GetLastError()));
+    }
+    ::WaitForSingleObject(process, 5000);
+    result.exit_code = 1;
+  }
+  ::CloseHandle(process);
+  return result;
+}
+
 }  // namespace
 
 int RunUpdateHelper(int argc, wchar_t** argv) {
@@ -687,7 +946,8 @@ int RunUpdateHelper(int argc, wchar_t** argv) {
             " exe=" + WideToUtf8(args.current_exe) +
             " helperPid=" + std::to_string(helper_pid) +
             " nonce=" + WideToUtf8(args.nonce) +
-            (args.relocated ? " relocated=1" : " relocated=0"));
+            (args.relocated ? " relocated=1" : " relocated=0") +
+            " elevated=" + (IsProcessElevated() ? "1" : "0"));
 
   // Validate before signalling readiness: Dart exits as soon as the ready
   // file appears, so it must only appear once the helper is committed to
@@ -741,46 +1001,29 @@ int RunUpdateHelper(int argc, wchar_t** argv) {
     ::Sleep(kWaitPollMs);
   }
 
-  const std::wstring install_dir = ResolveInstallDir(args, &log);
+  const InstallDirInfo install = ResolveInstallDir(args, &log);
+  const std::wstring install_dir = install.dir;
   log.WriteWide(L"installDir=" + install_dir);
+  const std::wstring installed_exe =
+      JoinPath(install_dir, ExecutableNameWide());
+  log.WriteWide(L"installed exe version before: " +
+                GetFileVersionString(installed_exe));
 
   const std::wstring temp_dir = GetTempDir();
   const std::wstring setup_log = temp_dir.empty()
                                      ? L"hopeapp-setup.log"
                                      : JoinPath(temp_dir, L"hopeapp-setup.log");
 
-  std::wstring command_line = L"\"" + args.setup_path +
-                              L"\" /SILENT /SUPPRESSMSGBOXES /NORESTART "
-                              L"/DIR=\"" +
-                              install_dir + L"\" /LOG=\"" + setup_log + L"\"";
-  STARTUPINFOW startup{};
-  startup.cb = sizeof(startup);
-  PROCESS_INFORMATION info{};
-  DWORD setup_exit = 1;
-  bool setup_ran = false;
-  if (::CreateProcessW(nullptr, command_line.data(), nullptr, nullptr, FALSE,
-                       0, nullptr, nullptr, &startup, &info)) {
-    const DWORD wait = ::WaitForSingleObject(info.hProcess, kSetupTimeoutMs);
-    if (wait == WAIT_OBJECT_0) {
-      ::GetExitCodeProcess(info.hProcess, &setup_exit);
-      setup_ran = true;
-    } else {
-      log.Write("setup timed out; terminating setup");
-      ::TerminateProcess(info.hProcess, 1);
-      ::WaitForSingleObject(info.hProcess, 5000);
-      setup_exit = 1;
-    }
-    ::CloseHandle(info.hThread);
-    ::CloseHandle(info.hProcess);
-  } else {
-    log.Write("setup launch failed error=" +
-              std::to_string(::GetLastError()));
-  }
-  log.Write("setup exit code=" + std::to_string(setup_exit));
+  const SetupResult setup =
+      RunSetup(args, install_dir, install.from_hklm, setup_log, &log);
+  const bool setup_ran = setup.ran;
+  const DWORD setup_exit = setup.exit_code;
+  log.Write("setup exit code=" + std::to_string(setup_exit) + " (" +
+            SetupExitMeaning(setup_exit) + ")");
+  log.WriteWide(L"installed exe version after: " +
+                GetFileVersionString(installed_exe));
 
   // Always try to bring the app back, even when setup failed.
-  const std::wstring installed_exe =
-      JoinPath(install_dir, ExecutableNameWide());
   std::wstring target;
   if (FileExists(installed_exe)) {
     target = installed_exe;
