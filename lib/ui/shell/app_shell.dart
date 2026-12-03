@@ -166,7 +166,7 @@ class AppShellState extends State<AppShell> {
       if (!mounted) return;
       final engine = AppScope.of(context).syncEngine;
       engine?.start();
-      if (engine != null && engine.paired && engine.state.autoSync) {
+      if (engine != null && engine.paired) {
         unawaited(engine.syncNow());
       }
     });

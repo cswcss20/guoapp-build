@@ -28,7 +28,7 @@ Future<void> showLoginPromptDialog(
     builder: (dialog) => AlertDialog(
       title: Text(zh('登入後先可下載')),
       content: Text(
-        zh('線上倉庫的站源要登入同步帳號先下載得。去「設定 → 帳號同步」登入或配對，返嚟再撳下載。'),
+        zh('線上倉庫的站源要登入同步帳號先下載得。去「設定 → 帳號同步」登入或建立帳號，返嚟再撳下載。'),
       ),
       actions: [
         FocusRing(

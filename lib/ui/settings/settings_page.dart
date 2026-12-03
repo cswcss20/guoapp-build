@@ -158,8 +158,8 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsGroup.proxy => '连接方式、代理地址',
       SettingsGroup.sync =>
           AppScope.of(context).syncEngine?.paired == true
-          ? '已配对'
-          : '未配对',
+          ? '已登入'
+          : '未登入',
       SettingsGroup.about =>
         scope.version.isEmpty ? '版本未知' : '版本 ${scope.version}',
       SettingsGroup.diagnostics => '播放调试日记、备份与恢复',

@@ -17,7 +17,11 @@ const syncCollections = {
   'modules',
 };
 
-const defaultSyncServerUrl = 'http://152.69.197.88:8788';
+const defaultSyncServerUrl = 'https://sync.happyav.eu.org';
+
+/// 舊版預設伺服器地址（IP 直連）。載入 syncState 時若發現存咗呢個
+/// 地址，自動遷移到域名版（見 [SyncState.fromJson]）。
+const legacySyncServerUrl = 'http://152.69.197.88:8788';
 
 /// 全域設定入面唔同步的 key（裝置/版本級狀態）。
 const syncExcludedGlobalKeys = {'acceptedTerms', 'ignoredUpdate'};
@@ -291,6 +295,7 @@ class SyncMeta {
 class SyncState {
   SyncState({
     this.token = '',
+    this.username = '',
     this.serverUrl = defaultSyncServerUrl,
     this.lastPullTs = 0,
     this.lastSyncAt = 0,
@@ -301,10 +306,21 @@ class SyncState {
   });
 
   String token;
+
+  /// 登入/註冊時存低的用戶名（帳號頁顯示用）。舊配對帳號冇用戶名，
+  /// 顯示時退回「同步帳號」。
+  String username;
+
+  /// 同步伺服器地址。+160 起 UI 唔再提供編輯，預設域名版；欄位保留
+  /// 做內部覆寫路徑（改 syncState.json 即可，StoreGate 同引擎共用）。
   String serverUrl;
   int lastPullTs;
   int lastSyncAt;
   String deviceId;
+
+  /// 舊版自動同步開關，+160 起同步登入後永遠自動、冇開關。
+  /// 欄位保留只為 syncState.json 相容；載入時一律當 true，
+  /// 存咗 false 都唔會停同步，引擎亦唔再讀呢個欄位。
   bool autoSync;
   String lastError;
 
@@ -315,9 +331,31 @@ class SyncState {
 
   bool get paired => token.isNotEmpty;
 
+  SyncState copyWith({
+    String? token,
+    String? username,
+    String? serverUrl,
+    int? lastPullTs,
+    int? lastSyncAt,
+    String? deviceId,
+    String? lastError,
+    bool? adultUnlocked,
+  }) => SyncState(
+    token: token ?? this.token,
+    username: username ?? this.username,
+    serverUrl: serverUrl ?? this.serverUrl,
+    lastPullTs: lastPullTs ?? this.lastPullTs,
+    lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+    deviceId: deviceId ?? this.deviceId,
+    autoSync: true,
+    lastError: lastError ?? this.lastError,
+    adultUnlocked: adultUnlocked ?? this.adultUnlocked,
+  );
+
   Map<String, dynamic> toJson() => {
     'version': 1,
     'token': token,
+    'username': username,
     'serverUrl': serverUrl,
     'lastPullTs': lastPullTs,
     'lastSyncAt': lastSyncAt,
@@ -329,13 +367,17 @@ class SyncState {
 
   factory SyncState.fromJson(Map<String, dynamic> json) => SyncState(
     token: json['token'] as String? ?? '',
-    serverUrl: (json['serverUrl'] as String? ?? '').isEmpty
-        ? defaultSyncServerUrl
-        : json['serverUrl'] as String,
+    username: json['username'] as String? ?? '',
+    // 舊 IP 地址自動遷移到域名版（+160）；空值同樣用預設。
+    serverUrl: switch (json['serverUrl'] as String? ?? '') {
+      '' || legacySyncServerUrl => defaultSyncServerUrl,
+      final url => url,
+    },
     lastPullTs: (json['lastPullTs'] as num?)?.toInt() ?? 0,
     lastSyncAt: (json['lastSyncAt'] as num?)?.toInt() ?? 0,
     deviceId: json['deviceId'] as String? ?? '',
-    autoSync: json['autoSync'] != false,
+    // 同步永遠自動：舊檔存咗 false 都忽略，一律 true。
+    autoSync: true,
     lastError: json['lastError'] as String? ?? '',
     adultUnlocked: json['adultUnlocked'] == true,
   );

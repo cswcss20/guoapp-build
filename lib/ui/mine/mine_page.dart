@@ -253,7 +253,7 @@ class _SyncCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        zh(paired ? '已配对 · 轻点查看同步状态' : '未配对 · 轻点创建或加入账号'),
+                        zh(paired ? '已登入 · 轻点查看同步状态' : '未登入 · 轻点登入或建立帳號'),
                         style: TextStyle(
                           fontSize: 13,
                           color: colors.onSurfaceVariant,

@@ -14,6 +14,7 @@ import 'ui/modules/module_install.dart';
 
 /// 帳號同步引擎：pull→套用→push 循環。失敗一律靜默重試
 /// （寫診斷日誌 + lastError），唔阻 UI。下載檔案唔同步。
+/// 登入後同步永遠自動（啟動/回到前台/本地修改/定時），冇開關。
 class SyncEngine extends ChangeNotifier {
   SyncEngine(this.store, this.repository);
 
@@ -40,10 +41,20 @@ class SyncEngine extends ChangeNotifier {
     unawaited(_gate.refreshEntitlements());
   }
 
+  /// 兌換贊助碼後由帳號頁呼叫，即時刷新權益快取。
+  Future<void> refreshEntitlements() => _gate.refreshEntitlements();
+
   void start() {
+    // +160 遷移：舊 IP 伺服器地址換域名版（fromJson 已處理載入時
+    // 遷移，呢度確保寫返檔案，之後唔再出現舊地址）。
+    if (state.serverUrl == legacySyncServerUrl) {
+      unawaited(
+        store.saveSyncState(state.copyWith(serverUrl: defaultSyncServerUrl)),
+      );
+    }
     store.onSyncDirty = _schedulePush;
     _periodic ??= Timer.periodic(const Duration(minutes: 15), (_) {
-      if (paired && state.autoSync) unawaited(syncNow());
+      if (paired) unawaited(syncNow());
     });
   }
 
@@ -57,13 +68,13 @@ class SyncEngine extends ChangeNotifier {
   }
 
   void _schedulePush() {
-    if (_disposed || !paired || !state.autoSync || _authFailed) return;
+    if (_disposed || !paired || _authFailed) return;
     _debounce?.cancel();
     _debounce = Timer(const Duration(seconds: 30), () => unawaited(syncNow()));
   }
 
   void onResume() {
-    if (paired && state.autoSync && !_authFailed) {
+    if (paired && !_authFailed) {
       _debounce?.cancel();
       _debounce = Timer(
         const Duration(seconds: 3),
@@ -78,126 +89,99 @@ class SyncEngine extends ChangeNotifier {
   }
 
   // ---- 帳號操作（UI 呼叫，錯誤以 StateError 拋出）----
+  //
+  // +160 起帳號頁只剩登入/註冊/登出：配對碼、設定碼、設定登入密碼
+  // 同伺服器地址編輯全部移除。伺服器地址固定用預設域名
+  // （defaultSyncServerUrl），syncState 欄位保留做內部覆寫。
 
-  Future<String> createAccount() async {
-    final result = await _request('POST', '/account', auth: false);
-    final token = result['token'] as String? ?? '';
-    final code = result['pairingCode'] as String? ?? '';
-    if (token.isEmpty) throw StateError('服务器没有返回配对凭证');
-    await store.saveSyncState(
-      SyncState(
-        token: token,
-        serverUrl: state.serverUrl,
-        deviceId: state.deviceId,
-        autoSync: state.autoSync,
-        adultUnlocked: state.adultUnlocked,
-      ),
-    );
-    _authFailed = false;
-    _refreshEntitlements();
-    unawaited(syncNow());
-    return code;
+  /// 密碼政策（同伺服器一致）：至少 8 位，包含大小寫字母及數字。
+  /// 只喺設定/更改密碼時檢查；舊密碼登入不受影響。
+  static bool passwordMeetsPolicy(String password) {
+    if (password.length < 8 || password.length > 128) return false;
+    var upper = false, lower = false, digit = false;
+    for (final unit in password.codeUnits) {
+      if (unit >= 0x41 && unit <= 0x5A) upper = true;
+      if (unit >= 0x61 && unit <= 0x7A) lower = true;
+      if (unit >= 0x30 && unit <= 0x39) digit = true;
+    }
+    return upper && lower && digit;
   }
 
-  Future<void> pairWithCode(String code) async {
-    final clean = code.trim().toUpperCase();
-    if (clean.length != 8) throw StateError('配对码需要 8 个字符');
-    final result = await _request(
-      'POST',
-      '/pair',
-      auth: false,
-      body: {'pairingCode': clean},
-    );
-    final token = result['token'] as String? ?? '';
-    if (token.isEmpty) throw StateError('配对失败，请检查配对码');
-    await store.saveSyncState(
-      SyncState(
-        token: token,
-        serverUrl: state.serverUrl,
-        deviceId: state.deviceId,
-        autoSync: state.autoSync,
-        adultUnlocked: state.adultUnlocked,
-      ),
-    );
-    _authFailed = false;
-    _refreshEntitlements();
-    unawaited(syncNow());
-  }
-
-  Future<String> freshPairingCode() async {
-    final result = await _request('POST', '/pairing-code');
-    final code = result['pairingCode'] as String? ?? '';
-    if (code.isEmpty) throw StateError('服务器没有返回配对码');
-    return code;
-  }
+  static const passwordPolicyHint = '密碼至少 8 位，包含大小寫字母及數字';
 
   /// 用帳號密碼登入（伺服器回 per-device token，之後照常 pull）。
-  Future<void> login(String username, String password) async {
-    final result = await _request(
-      'POST',
-      '/login',
-      auth: false,
-      body: {'username': username.trim(), 'pass' 'word': password},
-    );
-    final token = result['token'] as String? ?? '';
-    if (token.isEmpty) throw StateError('登入失败，请检查账号密码');
-    await store.saveSyncState(
-      SyncState(
-        token: token,
-        serverUrl: state.serverUrl,
-        deviceId: state.deviceId,
-        autoSync: state.autoSync,
-        adultUnlocked: state.adultUnlocked,
-      ),
-    );
-    _authFailed = false;
-    _refreshEntitlements();
-    unawaited(syncNow());
+  Future<void> login(String username, String password) =>
+      _authenticate('/login', username, password);
+
+  /// 建立新帳號（POST /register，回覆同 /login 一樣），成功即當登入。
+  Future<void> register(String username, String password) {
+    if (!passwordMeetsPolicy(password)) {
+      throw StateError(passwordPolicyHint);
+    }
+    return _authenticate('/register', username, password);
   }
 
-  /// 已配對裝置設定/更改登入帳號密碼。
-  Future<void> setCredentials(String username, String password) async {
-    await _request(
-      'POST',
-      '/set-credentials',
-      body: {'username': username.trim(), 'pass' 'word': password},
-    );
+  /// 忘記密碼：用管理員發出嘅重設碼重設密碼，成功即當登入。
+  Future<void> resetPassword(
+    String username,
+    String resetCode,
+    String newPassword,
+  ) async {
+    final name = username.trim();
+    if (name.isEmpty) throw StateError('請輸入用戶名');
+    if (resetCode.trim().isEmpty) throw StateError('請輸入重設碼');
+    if (!passwordMeetsPolicy(newPassword)) {
+      throw StateError(passwordPolicyHint);
+    }
+    final Map<String, dynamic> result;
+    try {
+      result = await _request(
+        'POST',
+        '/reset-password',
+        auth: false,
+        body: {
+          'username': name,
+          'resetCode': resetCode.trim(),
+          'newPass' 'word': newPassword,
+        },
+      );
+    } on StateError catch (failure) {
+      throw StateError(_friendlyAuthError(failure.message, '/reset-password'));
+    }
+    await _acceptToken(result, name);
   }
 
-  Future<String> freshSetupCode() async {
-    final result = await _request('POST', '/setup-code');
-    final code = result['setupCode'] as String? ?? '';
-    if (code.isEmpty) throw StateError('服务器没有返回設定碼');
-    return code;
-  }
-
-  /// 用設定碼為現有帳號建立登入（伺服器回 token，之後照常 pull）。
-  Future<void> setupCredentials(
-    String setupCode,
+  Future<void> _authenticate(
+    String path,
     String username,
     String password,
   ) async {
-    final clean = setupCode.trim().toUpperCase();
-    if (clean.length != 8) throw StateError('設定碼需要 8 个字符');
-    final result = await _request(
-      'POST',
-      '/setup-credentials',
-      auth: false,
-      body: {
-        'setupCode': clean,
-        'username': username.trim(),
-        'pass' 'word': password,
-      },
-    );
+    final name = username.trim();
+    if (name.isEmpty) throw StateError('請輸入用戶名');
+    if (password.isEmpty) throw StateError('請輸入密碼');
+    final Map<String, dynamic> result;
+    try {
+      result = await _request(
+        'POST',
+        path,
+        auth: false,
+        body: {'username': name, 'pass' 'word': password},
+      );
+    } on StateError catch (failure) {
+      throw StateError(_friendlyAuthError(failure.message, path));
+    }
+    await _acceptToken(result, name);
+  }
+
+  /// 登入/註冊/重設成功後嘅共同收尾：存 token、刷新權益、觸發同步。
+  Future<void> _acceptToken(Map<String, dynamic> result, String name) async {
     final token = result['token'] as String? ?? '';
-    if (token.isEmpty) throw StateError('建立登入失败，请检查設定碼');
+    if (token.isEmpty) throw StateError('登入失敗，請稍後再試');
     await store.saveSyncState(
-      SyncState(
+      state.copyWith(
         token: token,
-        serverUrl: state.serverUrl,
-        deviceId: state.deviceId,
-        autoSync: state.autoSync,
-        adultUnlocked: state.adultUnlocked,
+        username: result['username'] as String? ?? name,
+        lastError: '',
       ),
     );
     _authFailed = false;
@@ -205,60 +189,47 @@ class SyncEngine extends ChangeNotifier {
     unawaited(syncNow());
   }
 
-  Future<void> unlink() async {
+  /// 將伺服器錯誤訊息轉成人話俾帳號頁 inline 顯示。
+  String _friendlyAuthError(String message, String path) {
+    if (message.contains('409')) return '用戶名已被使用';
+    if (message.contains('429')) return '嘗試太多次，請稍後再試';
+    if (message.contains('401')) {
+      if (path == '/reset-password') {
+        if (message.contains('expired')) return '重設碼已過期，請向管理員索取新碼';
+        if (message.contains('already used')) return '重設碼已使用，請向管理員索取新碼';
+        return '用戶名或重設碼不正確';
+      }
+      return '登入失敗，請檢查用戶名同密碼';
+    }
+    if (message.contains('400')) {
+      return path == '/login'
+          ? '登入失敗，請檢查用戶名同密碼'
+          : passwordPolicyHint;
+    }
+    return message;
+  }
+
+  /// 登出：清 token 同用戶名，本機資料保留（同舊解除配對一樣）。
+  Future<void> logout() async {
     await store.saveSyncState(
-      SyncState(
-        serverUrl: state.serverUrl,
-        deviceId: state.deviceId,
-        autoSync: state.autoSync,
+      state.copyWith(
+        token: '',
+        username: '',
+        lastPullTs: 0,
+        lastSyncAt: 0,
+        adultUnlocked: false,
+        lastError: '',
       ),
     );
     _authFailed = false;
-    notifyListeners();
-  }
-
-  Future<void> setServerUrl(String url) async {
-    final clean = url.trim();
-    if (clean.isEmpty ||
-        !(clean.startsWith('http://') || clean.startsWith('https://'))) {
-      throw StateError('服务器地址需要以 http:// 或 https:// 开头');
-    }
-    await store.saveSyncState(
-      SyncState(
-        token: state.token,
-        serverUrl: clean,
-        lastPullTs: state.lastPullTs,
-        lastSyncAt: state.lastSyncAt,
-        deviceId: state.deviceId,
-        autoSync: state.autoSync,
-        adultUnlocked: state.adultUnlocked,
-        lastError: state.lastError,
-      ),
-    );
-    notifyListeners();
-  }
-
-  Future<void> setAutoSync(bool value) async {
-    await store.saveSyncState(
-      SyncState(
-        token: state.token,
-        serverUrl: state.serverUrl,
-        lastPullTs: state.lastPullTs,
-        lastSyncAt: state.lastSyncAt,
-        deviceId: state.deviceId,
-        autoSync: value,
-        adultUnlocked: state.adultUnlocked,
-        lastError: state.lastError,
-      ),
-    );
     notifyListeners();
   }
 
   // ---- 同步循環 ----
 
-  Future<void> syncNow({bool manual = false}) async {
+  Future<void> syncNow() async {
     if (_busy || _disposed || !paired || store.locked) return;
-    if (_authFailed && !manual) return;
+    if (_authFailed) return;
     _busy = true;
     notifyListeners();
     final epoch = store.profileEpoch;
@@ -290,21 +261,17 @@ class SyncEngine extends ChangeNotifier {
         await store.syncClearPushed(chunk);
       }
       await store.saveSyncState(
-        SyncState(
-          token: state.token,
-          serverUrl: state.serverUrl,
+        state.copyWith(
           lastPullTs: serverTime,
           lastSyncAt: DateTime.now().millisecondsSinceEpoch,
-          deviceId: state.deviceId,
-          autoSync: state.autoSync,
-          adultUnlocked: state.adultUnlocked,
+          lastError: '',
         ),
       );
       _authFailed = false;
       _refreshEntitlements();
     } on _SyncAuthFailure {
       _authFailed = true;
-      await _recordError('配对已失效，请重新配对');
+      await _recordError('登入已失效，請重新登入');
     } catch (error) {
       await _recordError('同步失败：$error');
     } finally {
@@ -316,18 +283,7 @@ class SyncEngine extends ChangeNotifier {
   Future<void> _recordError(String message) async {
     DiaryService.add('[同步] $message');
     try {
-      await store.saveSyncState(
-        SyncState(
-          token: state.token,
-          serverUrl: state.serverUrl,
-          lastPullTs: state.lastPullTs,
-          lastSyncAt: state.lastSyncAt,
-          deviceId: state.deviceId,
-          autoSync: state.autoSync,
-          adultUnlocked: state.adultUnlocked,
-          lastError: message,
-        ),
-      );
+      await store.saveSyncState(state.copyWith(lastError: message));
     } catch (_) {}
   }
 

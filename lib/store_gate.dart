@@ -84,21 +84,8 @@ class StoreGate {
 
   // ---- 權益 ----
 
-  Future<void> _saveAdult(bool value) {
-    final state = store.syncState;
-    return store.saveSyncState(
-      SyncState(
-        token: state.token,
-        serverUrl: state.serverUrl,
-        lastPullTs: state.lastPullTs,
-        lastSyncAt: state.lastSyncAt,
-        deviceId: state.deviceId,
-        autoSync: state.autoSync,
-        lastError: state.lastError,
-        adultUnlocked: value,
-      ),
-    );
-  }
+  Future<void> _saveAdult(bool value) =>
+      store.saveSyncState(store.syncState.copyWith(adultUnlocked: value));
 
   /// 由伺服器刷新權益快取。失敗靜默保留舊快取（離線照樣顯示
   /// 鎖定狀態；真正下載以伺服器 403 為準）。

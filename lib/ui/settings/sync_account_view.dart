@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../local_store.dart';
 import '../../sync_engine.dart';
@@ -9,10 +8,11 @@ import '../redeem_dialog.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
-import 'settings_rows.dart';
 
-/// 帳號同步頁（取代舊「用户」頁）：建立/加入同步帳號、
-/// 產生配對碼、同步狀態、解除配對、伺服器地址。
+/// 帳號同步頁（+160 簡化版）：未登入只顯示登入/註冊表單（連
+/// 「忘記密碼」重設表單）；已登入顯示帳號卡（用戶名＋贊助狀態）、
+/// 同步卡同登出。配對碼、設定碼、設定登入密碼同伺服器地址編輯
+/// 已全部移除。
 class SyncAccountView extends StatelessWidget {
   const SyncAccountView({super.key, required this.store});
   final LocalStore store;
@@ -29,8 +29,8 @@ class SyncAccountView extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([store, engine]),
       builder: (context, _) => engine.paired
-          ? _Paired(engine: engine, store: store)
-          : _Unpaired(engine: engine),
+          ? _LoggedIn(engine: engine, store: store)
+          : _LoginForm(engine: engine),
     );
   }
 }
@@ -43,88 +43,240 @@ String _formatTime(int ms) {
       '${two(time.hour)}:${two(time.minute)}';
 }
 
-class _Unpaired extends StatelessWidget {
-  const _Unpaired({required this.engine});
+/// 未登入：用戶名＋密碼＋登入/創建帳號，錯誤 inline 顯示。
+/// 「忘記密碼」切換去重設表單（用戶名＋重設碼＋新密碼）。
+class _LoginForm extends StatefulWidget {
+  const _LoginForm({required this.engine});
   final SyncEngine engine;
 
   @override
-  Widget build(BuildContext context) => GroupCard(
-    children: [
-      SettingsTile(
-        title: '创建同步账号',
-        subtitle: '生成新账号并显示配对码，其他设备输入配对码即可加入',
-        trailing: const Icon(Icons.person_add_alt_1_rounded),
-        onTap: () => _create(context),
-      ),
-      SettingsTile(
-        title: '输入配对码加入',
-        subtitle: '已有其他设备创建账号时使用',
-        trailing: const Icon(Icons.link_rounded),
-        onTap: () => _join(context),
-      ),
-      SettingsTile(
-        title: '登入同步帳號',
-        subtitle: '用帳號密碼登入，自動載入同步記錄',
-        trailing: const Icon(Icons.login_rounded),
-        onTap: () => _login(context),
-      ),
-      SettingsTile(
-        title: '用設定碼建立登入',
-        subtitle: '已有同步帳號但未設定登入帳號密碼時使用',
-        trailing: const Icon(Icons.key_rounded),
-        onTap: () => _setup(context),
-      ),
-      _ServerUrlTile(engine: engine),
-    ],
-  );
+  State<_LoginForm> createState() => _LoginFormState();
+}
 
-  Future<void> _create(BuildContext context) async {
-    final code = await showDialog<String>(
-      context: context,
-      builder: (_) => _BusyDialog(
-        title: '创建同步账号',
-        action: engine.createAccount,
-      ),
-    );
-    if (code != null && context.mounted) {
-      await _showPairingCode(context, code);
+class _LoginFormState extends State<_LoginForm> {
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _resetCodeController = TextEditingController();
+  final _newPasswordController = TextEditingController();
+  String? _busyAction; // 'login' / 'register' / 'reset'
+  String? _error;
+  bool _resetMode = false;
+
+  bool get _busy => _busyAction != null;
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _passwordController.dispose();
+    _resetCodeController.dispose();
+    _newPasswordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit({required bool register}) async {
+    if (_busy) return;
+    setState(() {
+      _busyAction = register ? 'register' : 'login';
+      _error = null;
+    });
+    try {
+      if (register) {
+        await widget.engine.register(
+          _usernameController.text,
+          _passwordController.text,
+        );
+      } else {
+        await widget.engine.login(
+          _usernameController.text,
+          _passwordController.text,
+        );
+      }
+      // 成功後 store 通知會令上層切換去已登入畫面，呢度唔使再做野。
+    } catch (failure) {
+      if (mounted) {
+        setState(() {
+          _busyAction = null;
+          _error = failure is StateError ? failure.message : '$failure';
+        });
+      }
     }
   }
 
-  Future<void> _join(BuildContext context) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _CodeDialog(
-        title: '输入配对码',
-        helper: '在已配对设备上打开「账号同步」获取配对码（15 分钟内有效）',
-        onSubmit: engine.pairWithCode,
-      ),
+  Future<void> _submitReset() async {
+    if (_busy) return;
+    setState(() {
+      _busyAction = 'reset';
+      _error = null;
+    });
+    try {
+      await widget.engine.resetPassword(
+        _usernameController.text,
+        _resetCodeController.text,
+        _newPasswordController.text,
+      );
+      // 成功後同登入一樣，上層自動切換去已登入畫面。
+    } catch (failure) {
+      if (mounted) {
+        setState(() {
+          _busyAction = null;
+          _error = failure is StateError ? failure.message : '$failure';
+        });
+      }
+    }
+  }
+
+  Widget _actionButton({required bool register, required String label}) {
+    final busy = _busyAction == (register ? 'register' : 'login');
+    final child = busy
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Text(zh(label));
+    final onPressed = _busy ? null : () => _submit(register: register);
+    return FocusRing(
+      radius: 20,
+      child: register
+          ? OutlinedButton(onPressed: onPressed, child: child)
+          : FilledButton(onPressed: onPressed, child: child),
     );
   }
 
-  Future<void> _login(BuildContext context) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _CredentialsDialog(
-        mode: _CredMode.login,
-        onSubmit: (_, username, password) => engine.login(username, password),
-      ),
-    );
-  }
+  Widget _errorText(BuildContext context) => Text(
+    zh(_error!),
+    style: TextStyle(color: Theme.of(context).colorScheme.error),
+  );
 
-  Future<void> _setup(BuildContext context) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _CredentialsDialog(
-        mode: _CredMode.setup,
-        onSubmit: engine.setupCredentials,
+  @override
+  Widget build(BuildContext context) =>
+      _resetMode ? _buildResetForm(context) : _buildLoginForm(context);
+
+  Widget _buildLoginForm(BuildContext context) => GroupCard(
+    children: [
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            FormTextField(
+              controller: _usernameController,
+              autofocus: true,
+              enabled: !_busy,
+              maxLength: 32,
+              decoration: InputDecoration(
+                labelText: zh('用戶名'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            FormTextField(
+              controller: _passwordController,
+              enabled: !_busy,
+              obscure: true,
+              maxLength: 128,
+              onSubmitted: (_) => _submit(register: false),
+              decoration: InputDecoration(
+                labelText: zh('密碼'),
+                helperText: zh('至少 8 位，包含大小寫字母及數字'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            if (_error != null) _errorText(context),
+            _actionButton(register: false, label: '登入'),
+            _actionButton(register: true, label: '創建帳號'),
+            FocusRing(
+              radius: 20,
+              child: TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _resetMode = true;
+                        _error = null;
+                      }),
+                child: Text(zh('忘記密碼')),
+              ),
+            ),
+          ],
+        ),
       ),
-    );
-  }
+    ],
+  );
+
+  Widget _buildResetForm(BuildContext context) => GroupCard(
+    children: [
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            FormTextField(
+              controller: _usernameController,
+              autofocus: true,
+              enabled: !_busy,
+              maxLength: 32,
+              decoration: InputDecoration(
+                labelText: zh('用戶名'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            FormTextField(
+              controller: _resetCodeController,
+              enabled: !_busy,
+              maxLength: 8,
+              decoration: InputDecoration(
+                labelText: zh('重設碼'),
+                helperText: zh('重設碼向管理員索取'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            FormTextField(
+              controller: _newPasswordController,
+              enabled: !_busy,
+              obscure: true,
+              maxLength: 128,
+              onSubmitted: (_) => _submitReset(),
+              decoration: InputDecoration(
+                labelText: zh('新密碼'),
+                helperText: zh('至少 8 位，包含大小寫字母及數字'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            if (_error != null) _errorText(context),
+            FocusRing(
+              radius: 20,
+              child: FilledButton(
+                onPressed: _busy ? null : _submitReset,
+                child: _busyAction == 'reset'
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(zh('重設密碼')),
+              ),
+            ),
+            FocusRing(
+              radius: 20,
+              child: TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _resetMode = false;
+                        _error = null;
+                      }),
+                child: Text(zh('返回登入')),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
-class _Paired extends StatelessWidget {
-  const _Paired({required this.engine, required this.store});
+/// 已登入：帳號卡＋同步卡＋登出。
+class _LoggedIn extends StatelessWidget {
+  const _LoggedIn({required this.engine, required this.store});
   final SyncEngine engine;
   final LocalStore store;
 
@@ -132,6 +284,7 @@ class _Paired extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = engine.state;
     final counts = store.syncCounts();
+    final username = state.username.isEmpty ? '同步帳號' : state.username;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -139,18 +292,23 @@ class _Paired extends StatelessWidget {
         GroupCard(
           children: [
             SettingsTile(
-              title: engine.busy ? '正在同步…' : '立即同步',
-              subtitle: '上次同步：${_formatTime(state.lastSyncAt)}',
-              trailing: engine.busy
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync_rounded),
-              onTap: engine.busy
-                  ? null
-                  : () => engine.syncNow(manual: true),
+              icon: Icons.person_rounded,
+              title: username,
+              subtitle: state.adultUnlocked ? '贊助狀態：已贊助' : '贊助狀態：未贊助',
             ),
+            if (!state.adultUnlocked)
+              SettingsTile(
+                title: '輸入贊助碼',
+                subtitle: '兌換後呢個帳號喺所有裝置都解鎖限制級站源',
+                trailing: const Icon(Icons.card_giftcard_rounded),
+                onTap: () => _redeem(context),
+              ),
+          ],
+        ),
+        // 同步卡只顯示資訊：同步內容計數同上次同步時間。同步一律
+        // 自動（登入/啟動/回到前台/本地修改），冇手動掣、冇開關。
+        GroupCard(
+          children: [
             SettingsTile(
               title: '同步内容',
               subtitle:
@@ -158,10 +316,22 @@ class _Paired extends StatelessWidget {
                   '历史 ${counts['history']} · 设置 ${counts['settings']} · '
                   '模块 ${counts['modules']}',
             ),
+            SettingsTile(
+              title: '上次同步',
+              subtitle: engine.busy
+                  ? '正在同步…'
+                  : _formatTime(state.lastSyncAt),
+              trailing: engine.busy
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+            ),
             if (engine.authFailed)
               SettingsTile(
-                title: '配对已失效',
-                subtitle: '服务器不接受当前配对，请解除配对后重新加入',
+                title: '登入已失效',
+                subtitle: '伺服器不接受目前登入，請登出後重新登入',
                 trailing: Icon(
                   Icons.error_outline_rounded,
                   color: Theme.of(context).colorScheme.error,
@@ -176,66 +346,15 @@ class _Paired extends StatelessWidget {
                   color: Theme.of(context).colorScheme.error,
                 ),
               ),
-            SwitchTile(
-              title: '自动同步',
-              subtitle: '启动、回到前台和本地修改后自动同步',
-              value: state.autoSync,
-              onChanged: (value) => engine.setAutoSync(value),
-            ),
           ],
         ),
         GroupCard(
           children: [
             SettingsTile(
-              title: '生成配对码',
-              subtitle: '在另一台设备输入此配对码加入同一账号（15 分钟内有效）',
-              trailing: const Icon(Icons.qr_code_2_rounded),
-              onTap: () => _freshCode(context),
-            ),
-            SettingsTile(
-              title: '設定登入密碼',
-              subtitle: '設定後可用帳號密碼喺其他裝置登入載入記錄',
-              trailing: const Icon(Icons.password_rounded),
-              onTap: () => _setCredentials(context),
-            ),
-            SettingsTile(
-              title: '生成設定碼',
-              subtitle: '俾未配對裝置為呢個帳號建立登入用（15 分鐘内有效）',
-              trailing: const Icon(Icons.key_rounded),
-              onTap: () => _freshSetupCode(context),
-            ),
-          ],
-        ),
-        GroupCard(
-          children: [
-            SettingsTile(
-              title: '限制級站源',
-              subtitle: state.adultUnlocked
-                  ? '已解鎖，線上倉庫的限制級站源可以下載'
-                  : '未解鎖，輸入贊助碼後先下載得限制級站源',
-              trailing: Icon(
-                state.adultUnlocked
-                    ? Icons.lock_open_rounded
-                    : Icons.lock_rounded,
-              ),
-            ),
-            if (!state.adultUnlocked)
-              SettingsTile(
-                title: '輸入贊助碼',
-                subtitle: '兌換後呢個帳號喺所有裝置都解鎖限制級站源',
-                trailing: const Icon(Icons.card_giftcard_rounded),
-                onTap: () => _redeem(context),
-              ),
-          ],
-        ),
-        GroupCard(
-          children: [
-            _ServerUrlTile(engine: engine),
-            SettingsTile(
-              title: '解除配对',
-              subtitle: '只解除与服务器的关联，本机数据保留',
-              trailing: const Icon(Icons.link_off_rounded),
-              onTap: () => _unlink(context),
+              title: '登出',
+              subtitle: '只清除登入狀態，本機資料保留',
+              trailing: const Icon(Icons.logout_rounded),
+              onTap: () => _logout(context),
             ),
           ],
         ),
@@ -243,54 +362,23 @@ class _Paired extends StatelessWidget {
     );
   }
 
-  Future<void> _freshCode(BuildContext context) async {
-    final code = await showDialog<String>(
-      context: context,
-      builder: (_) =>
-          _BusyDialog(title: '生成配对码', action: engine.freshPairingCode),
-    );
-    if (code != null && context.mounted) {
-      await _showPairingCode(context, code);
-    }
-  }
-
-  Future<void> _setCredentials(BuildContext context) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _CredentialsDialog(
-        mode: _CredMode.setCredentials,
-        onSubmit: (_, username, password) =>
-            engine.setCredentials(username, password),
-      ),
-    );
-  }
-
-  Future<void> _freshSetupCode(BuildContext context) async {
-    final code = await showDialog<String>(
-      context: context,
-      builder: (_) =>
-          _BusyDialog(title: '生成設定碼', action: engine.freshSetupCode),
-    );
-    if (code != null && context.mounted) {
-      await _showSetupCode(context, code);
-    }
-  }
-
   Future<void> _redeem(BuildContext context) async {
     final unlocked = await showRedeemDialog(context, store);
-    if (unlocked && context.mounted) {
+    if (!unlocked) return;
+    await engine.refreshEntitlements();
+    if (context.mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(zh('已解鎖限制級站源'))));
     }
   }
 
-  Future<void> _unlink(BuildContext context) async {
+  Future<void> _logout(BuildContext context) async {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text(zh('解除配对？')),
-        content: Text(zh('解除后本机数据保留，但不再与其他设备同步。')),
+        title: Text(zh('登出？')),
+        content: Text(zh('登出後本機資料保留，但不再與其他裝置同步。')),
         actions: [
           FocusRing(
             radius: 20,
@@ -304,406 +392,12 @@ class _Paired extends StatelessWidget {
             radius: 20,
             child: FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text(zh('解除配对')),
+              child: Text(zh('登出')),
             ),
           ),
         ],
       ),
     );
-    if (accepted == true) await engine.unlink();
+    if (accepted == true) await engine.logout();
   }
-}
-
-class _ServerUrlTile extends StatelessWidget {
-  const _ServerUrlTile({required this.engine});
-  final SyncEngine engine;
-
-  /// The raw server URL stays hidden until the user opens the
-  /// edit dialog — the tile only shows connection status.
-  String get _status {
-    if (!engine.paired) return '未连接';
-    if (engine.authFailed) return '配对已失效';
-    if (engine.state.lastError.isNotEmpty) return '连接失败';
-    return '已连接';
-  }
-
-  @override
-  Widget build(BuildContext context) => SettingsTile(
-    title: '同步服务器',
-    subtitle: _status,
-    trailing: const Icon(Icons.dns_outlined),
-    onTap: () => showDialog<void>(
-      context: context,
-      builder: (_) => _CodeDialog(
-        title: '同步服务器地址',
-        helper: '默认：http://152.69.197.88:8788',
-        initial: engine.state.serverUrl,
-        maxLength: 200,
-        onSubmit: engine.setServerUrl,
-      ),
-    ),
-  );
-}
-
-Future<void> _showPairingCode(BuildContext context, String code) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(zh('配对码')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            SelectableText(
-              code,
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                letterSpacing: 4,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(zh('在另一台设备打开「设置 → 账号同步 → 输入配对码加入」，15 分钟内有效，只能用一次。')),
-          ],
-        ),
-        actions: [
-          FocusRing(
-            radius: 20,
-            child: TextButton(
-              onPressed: () => Clipboard.setData(ClipboardData(text: code)),
-              child: Text(zh('复制')),
-            ),
-          ),
-          FocusRing(
-            radius: 20,
-            child: FilledButton(
-              autofocus: true,
-              onPressed: () => Navigator.pop(context),
-              child: Text(zh('完成')),
-            ),
-          ),
-        ],
-      ),
-    );
-
-/// 執行非同步動作並回傳字串結果的 busy/error 對話框。
-class _BusyDialog extends StatefulWidget {
-  const _BusyDialog({required this.title, required this.action});
-  final String title;
-  final Future<String> Function() action;
-
-  @override
-  State<_BusyDialog> createState() => _BusyDialogState();
-}
-
-class _BusyDialogState extends State<_BusyDialog> {
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _run();
-  }
-
-  Future<void> _run() async {
-    try {
-      final result = await widget.action();
-      if (mounted) Navigator.pop(context, result);
-    } catch (failure) {
-      if (mounted) {
-        setState(
-          () => _error = failure is StateError ? failure.message : '$failure',
-        );
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(zh(widget.title)),
-    content: SizedBox(
-      width: 352,
-      child: _error == null
-          ? const Row(
-              spacing: 12,
-              children: [
-                SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                Text('正在连接服务器…'),
-              ],
-            )
-          : Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-    ),
-    actions: [
-      if (_error != null)
-        FocusRing(
-          radius: 20,
-          child: FilledButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(context),
-            child: Text(zh('关闭')),
-          ),
-        ),
-    ],
-  );
-}
-
-/// 文字輸入對話框（配對碼/伺服器地址共用）。
-class _CodeDialog extends StatefulWidget {
-  const _CodeDialog({
-    required this.title,
-    required this.helper,
-    required this.onSubmit,
-    this.initial = '',
-    this.maxLength = 8,
-  });
-  final String title;
-  final String helper;
-  final Future<void> Function(String value) onSubmit;
-  final String initial;
-  final int maxLength;
-
-  @override
-  State<_CodeDialog> createState() => _CodeDialogState();
-}
-
-class _CodeDialogState extends State<_CodeDialog> {
-  late final _controller = TextEditingController(text: widget.initial);
-  var _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.onSubmit(_controller.text);
-      if (mounted) Navigator.pop(context);
-    } catch (failure) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = failure is StateError ? failure.message : '$failure';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(zh(widget.title)),
-    content: SizedBox(
-      width: 352,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 8,
-        children: [
-          FormTextField(
-            controller: _controller,
-            autofocus: true,
-            enabled: !_busy,
-            maxLength: widget.maxLength,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              helperText: zh(widget.helper),
-              errorText: _error,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      FocusRing(
-        radius: 20,
-        child: TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: Text(zh('取消')),
-        ),
-      ),
-      FocusRing(
-        radius: 20,
-        child: FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: Text(zh('确定')),
-        ),
-      ),
-    ],
-  );
-}
-
-Future<void> _showSetupCode(BuildContext context, String code) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(zh('設定碼')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            SelectableText(
-              code,
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                letterSpacing: 4,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(zh('在另一台设备打开「设置 → 账号同步 → 用設定碼建立登入」，15 分钟内有效，只能用一次。')),
-          ],
-        ),
-        actions: [
-          FocusRing(
-            radius: 20,
-            child: TextButton(
-              onPressed: () => Clipboard.setData(ClipboardData(text: code)),
-              child: Text(zh('复制')),
-            ),
-          ),
-          FocusRing(
-            radius: 20,
-            child: FilledButton(
-              autofocus: true,
-              onPressed: () => Navigator.pop(context),
-              child: Text(zh('完成')),
-            ),
-          ),
-        ],
-      ),
-    );
-
-enum _CredMode { login, setCredentials, setup }
-
-/// 帳號密碼對話框（登入／設定登入密碼／設定碼建立登入共用）。
-/// onSubmit 參數：(設定碼, 帳號, 密碼)；非 setup 模式設定碼傳空字串。
-class _CredentialsDialog extends StatefulWidget {
-  const _CredentialsDialog({required this.mode, required this.onSubmit});
-  final _CredMode mode;
-  final Future<void> Function(String setupCode, String username, String password)
-  onSubmit;
-
-  @override
-  State<_CredentialsDialog> createState() => _CredentialsDialogState();
-}
-
-class _CredentialsDialogState extends State<_CredentialsDialog> {
-  final _codeController = TextEditingController();
-  final _usernameController = TextEditingController();
-  final _passwordController = TextEditingController();
-  var _busy = false;
-  String? _error;
-
-  String get _title => switch (widget.mode) {
-    _CredMode.login => '登入同步帳號',
-    _CredMode.setCredentials => '設定登入密碼',
-    _CredMode.setup => '用設定碼建立登入',
-  };
-
-  @override
-  void dispose() {
-    _codeController.dispose();
-    _usernameController.dispose();
-    _passwordController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.onSubmit(
-        _codeController.text,
-        _usernameController.text,
-        _passwordController.text,
-      );
-      if (mounted) Navigator.pop(context);
-    } catch (failure) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = failure is StateError ? failure.message : '$failure';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(zh(_title)),
-    content: SizedBox(
-      width: 352,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 12,
-        children: [
-          if (widget.mode == _CredMode.setup)
-            FormTextField(
-              controller: _codeController,
-              autofocus: true,
-              enabled: !_busy,
-              maxLength: 8,
-              decoration: InputDecoration(
-                labelText: zh('設定碼'),
-                helperText: zh('在已配对设备上生成，或由服务器管理员提供（15 分钟内有效）'),
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          FormTextField(
-            controller: _usernameController,
-            autofocus: widget.mode != _CredMode.setup,
-            enabled: !_busy,
-            maxLength: 32,
-            decoration: InputDecoration(
-              labelText: zh('帳號'),
-              helperText: widget.mode == _CredMode.login
-                  ? null
-                  : zh('3-32 个字符：英文小写、数字、_ . -'),
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          FormTextField(
-            controller: _passwordController,
-            enabled: !_busy,
-            obscure: true,
-            maxLength: 128,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: zh('密碼'),
-              helperText: widget.mode == _CredMode.login
-                  ? null
-                  : zh('至少 8 个字符'),
-              errorText: _error,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      FocusRing(
-        radius: 20,
-        child: TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: Text(zh('取消')),
-        ),
-      ),
-      FocusRing(
-        radius: 20,
-        child: FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: Text(zh('确定')),
-        ),
-      ),
-    ],
-  );
 }
