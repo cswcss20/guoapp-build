@@ -12,8 +12,10 @@ import '../../library_sync.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../source_modules.dart';
+import '../../store_gate.dart';
 import '../../webview_bridge.dart';
 import '../app_scope.dart';
+import '../redeem_dialog.dart';
 import '../settings/captcha_account_view.dart';
 import '../settings/settings_rows.dart';
 import 'module_install.dart';
@@ -134,6 +136,23 @@ class _ModulesPageState extends State<ModulesPage>
 
   AppRepository get _repository => AppScope.of(context).repository;
 
+  StoreGate get _gate => StoreGate(_store, _repository);
+
+  bool _lastPaired = false;
+  bool _lastAdult = false;
+
+  /// 登入狀態或權益變咗（例如喺帳號頁登入/兌換完返嚟）就刷新
+  /// 索引，鎖定標記先跟得上。
+  void _onStoreChanged() {
+    final state = _store.syncState;
+    if (state.paired == _lastPaired && state.adultUnlocked == _lastAdult) {
+      return;
+    }
+    _lastPaired = state.paired;
+    _lastAdult = state.adultUnlocked;
+    if (mounted) unawaited(_loadIndex());
+  }
+
   /// 瀏覽器登入保存成功後即刻同步一次站方收藏入追劇（模組冇 library
   /// 能力時 LibrarySync 會自行略過）。失敗靜默，追劇頁有手動同步掣。
   void _syncLibrary(String source) {
@@ -151,6 +170,9 @@ class _ModulesPageState extends State<ModulesPage>
   @override
   void initState() {
     super.initState();
+    _lastPaired = _store.syncState.paired;
+    _lastAdult = _store.syncState.adultUnlocked;
+    _store.addListener(_onStoreChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refresh();
       _loadIndex();
@@ -159,6 +181,7 @@ class _ModulesPageState extends State<ModulesPage>
 
   @override
   void dispose() {
+    _store.removeListener(_onStoreChanged);
     _tabs.dispose();
     _groupsScope.dispose();
     _detailScope.dispose();
@@ -192,7 +215,7 @@ class _ModulesPageState extends State<ModulesPage>
       _indexError = null;
     });
     try {
-      final index = await _repository.moduleIndex();
+      final index = await _gate.fetchIndex();
       if (mounted) setState(() => _index = index);
     } catch (failure) {
       if (mounted) setState(() => _indexError = '$failure');
@@ -220,14 +243,36 @@ class _ModulesPageState extends State<ModulesPage>
     }
   }
 
-  Future<void> _installIndexed(ModuleIndexEntry entry) => _run(
-    () async => _install(
-      await _repository.prepareModule(
-        indexed: entry.id,
-        bundled: entry.bundled,
-      ),
-    ),
-  );
+  ModuleIndexEntry? _freshEntry(ModuleIndexEntry entry) {
+    for (final candidate in _index?.entries ?? const <ModuleIndexEntry>[]) {
+      if (candidate.id == entry.id && candidate.bundled == entry.bundled) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /// 線上安裝先過商店閘門：未登入出登入提示，鎖定出贊助碼
+  /// 對話框（兌換成功刷新索引後繼續下載）。內置模組唔使下載，
+  /// 直行。真正下載經 StoreGate（伺服器優先）。
+  Future<void> _installIndexed(ModuleIndexEntry entry) async {
+    if (!entry.bundled) {
+      final gate = _gate;
+      if (!gate.loggedIn) {
+        await showLoginPromptDialog(context, _store);
+        return;
+      }
+      if (gate.needsRedeem(entry)) {
+        final unlocked = await showRedeemDialog(context, _store);
+        if (!unlocked || !mounted) return;
+        await _loadIndex();
+        if (!mounted) return;
+        entry = _freshEntry(entry) ?? entry.copyWith(locked: false);
+        _show(zh('已解鎖，正在下載 ${entry.name}'));
+      }
+    }
+    await _run(() async => _install(await _gate.prepareIndexed(entry)));
+  }
 
   Future<void> _install(SourceModule module) async {
     if (!mounted) return;
@@ -243,12 +288,28 @@ class _ModulesPageState extends State<ModulesPage>
       applyModuleInstall(_repository, _store, module);
 
   Future<void> _installAll(List<ModuleIndexEntry> entries) async {
+    final gate = _gate;
+    if (!gate.loggedIn && entries.any((entry) => !entry.bundled)) {
+      await showLoginPromptDialog(context, _store);
+      return;
+    }
+    final downloadable = [
+      for (final entry in entries)
+        if (gate.canDownload(entry)) entry,
+    ];
+    final lockedCount = entries.length - downloadable.length;
+    if (downloadable.isEmpty) {
+      _show(zh('未安裝的站源都需要贊助碼解鎖，撳個別站源的「解鎖」兌換'));
+      return;
+    }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (_) => BatchInstallDialog(
-        entries: entries,
-        title: '安装 ${entries.length} 个站源？',
-        message: '这些站源会逐个安装并启用。',
+        entries: downloadable,
+        title: '安装 ${downloadable.length} 个站源？',
+        message: lockedCount > 0
+            ? '这些站源会逐个安装并启用。另有 $lockedCount 个需要贊助碼解鎖，今次會跳過。'
+            : '这些站源会逐个安装并启用。',
       ),
     );
     if (accepted != true) return;
@@ -258,7 +319,7 @@ class _ModulesPageState extends State<ModulesPage>
         (await installIndexedModules(
           _repository,
           _store,
-          entries,
+          downloadable,
           canContinue: () => !_store.locked && _store.profileEpoch == epoch,
         )).message,
       ),
@@ -884,6 +945,7 @@ class _ModuleCard extends StatelessWidget {
     required this.version,
     required this.id,
     required this.body,
+    this.locked = false,
     this.trailing,
     this.leading = const [],
     this.actions = const [],
@@ -891,6 +953,7 @@ class _ModuleCard extends StatelessWidget {
   });
   final String name;
   final bool adult;
+  final bool locked;
   final String version;
   final String id;
   final List<Widget> body;
@@ -921,7 +984,7 @@ class _ModuleCard extends StatelessWidget {
       children: [
         DefaultTextStyle.merge(
           style: theme.textTheme.titleMedium?.copyWith(fontSize: 18),
-          child: _ModuleTitle(zh(name), adult: adult),
+          child: _ModuleTitle(zh(name), adult: adult, locked: locked),
         ),
         const SizedBox(height: 2),
         Text(zh('版本：${version.isEmpty ? '未标注' : version}'), style: meta),
@@ -1204,23 +1267,33 @@ class _IndexCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final locked = entry.locked;
     return _ModuleCard(
       name: entry.name,
       adult: entry.adult,
+      locked: locked,
       version: entry.version,
       id: entry.id,
       body: [
         if (entry.description.isNotEmpty) Text(zh(entry.description)),
+        if (locked)
+          Text(
+            zh('需要贊助碼解鎖先下載得'),
+            style: TextStyle(color: colors.error),
+          ),
         if (records != null)
           Text(zh('待恢复：$records'), style: TextStyle(color: colors.primary)),
       ],
+      onTap: locked ? onInstall : null,
       trailing: FocusRing(
         radius: 20,
         child: FilledButton.tonalIcon(
           style: _cardButton(colors, primary: true),
           onPressed: onInstall,
-          icon: const Icon(Icons.download_rounded),
-          label: Text(zh('安装')),
+          icon: Icon(
+            locked ? Icons.lock_rounded : Icons.download_rounded,
+          ),
+          label: Text(zh(locked ? '解鎖' : '安装')),
         ),
       ),
     );
@@ -1228,33 +1301,61 @@ class _IndexCard extends StatelessWidget {
 }
 
 class _ModuleTitle extends StatelessWidget {
-  const _ModuleTitle(this.text, {required this.adult});
+  const _ModuleTitle(this.text, {required this.adult, this.locked = false});
   final String text;
   final bool adult;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
-    if (!adult) return Text(text);
+    if (!adult && !locked) return Text(text);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Row(
       spacing: 8,
       children: [
         Flexible(child: Text(text)),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: colors.errorContainer,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            zh('限制级'),
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: colors.onErrorContainer,
-              fontWeight: FontWeight.w600,
+        if (adult)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.errorContainer,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              zh('限制级'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onErrorContainer,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-        ),
+        if (locked)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.secondaryContainer,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 2,
+              children: [
+                Icon(
+                  Icons.lock_rounded,
+                  size: 12,
+                  color: colors.onSecondaryContainer,
+                ),
+                Text(
+                  zh('未解鎖'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSecondaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

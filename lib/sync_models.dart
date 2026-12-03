@@ -297,6 +297,7 @@ class SyncState {
     this.deviceId = '',
     this.autoSync = true,
     this.lastError = '',
+    this.adultUnlocked = false,
   });
 
   String token;
@@ -306,6 +307,11 @@ class SyncState {
   String deviceId;
   bool autoSync;
   String lastError;
+
+  /// 限制級模組權益快取（GET /entitlements 的 adult）：登入/同步時
+  /// 由伺服器刷新，離線時用快取判斷鎖定顯示；真正下載仍以伺服器
+  /// /store/file 的 403 為準。解除配對時重置。
+  bool adultUnlocked;
 
   bool get paired => token.isNotEmpty;
 
@@ -318,6 +324,7 @@ class SyncState {
     'deviceId': deviceId,
     'autoSync': autoSync,
     'lastError': lastError,
+    'adultUnlocked': adultUnlocked,
   };
 
   factory SyncState.fromJson(Map<String, dynamic> json) => SyncState(
@@ -330,6 +337,7 @@ class SyncState {
     deviceId: json['deviceId'] as String? ?? '',
     autoSync: json['autoSync'] != false,
     lastError: json['lastError'] as String? ?? '',
+    adultUnlocked: json['adultUnlocked'] == true,
   );
 }
 

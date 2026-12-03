@@ -5,6 +5,7 @@ import '../../local_store.dart';
 import '../../sync_engine.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
+import '../redeem_dialog.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
@@ -61,6 +62,18 @@ class _Unpaired extends StatelessWidget {
         trailing: const Icon(Icons.link_rounded),
         onTap: () => _join(context),
       ),
+      SettingsTile(
+        title: '登入同步帳號',
+        subtitle: '用帳號密碼登入，自動載入同步記錄',
+        trailing: const Icon(Icons.login_rounded),
+        onTap: () => _login(context),
+      ),
+      SettingsTile(
+        title: '用設定碼建立登入',
+        subtitle: '已有同步帳號但未設定登入帳號密碼時使用',
+        trailing: const Icon(Icons.key_rounded),
+        onTap: () => _setup(context),
+      ),
       _ServerUrlTile(engine: engine),
     ],
   );
@@ -85,6 +98,26 @@ class _Unpaired extends StatelessWidget {
         title: '输入配对码',
         helper: '在已配对设备上打开「账号同步」获取配对码（15 分钟内有效）',
         onSubmit: engine.pairWithCode,
+      ),
+    );
+  }
+
+  Future<void> _login(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _CredentialsDialog(
+        mode: _CredMode.login,
+        onSubmit: (_, username, password) => engine.login(username, password),
+      ),
+    );
+  }
+
+  Future<void> _setup(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _CredentialsDialog(
+        mode: _CredMode.setup,
+        onSubmit: engine.setupCredentials,
       ),
     );
   }
@@ -159,6 +192,40 @@ class _Paired extends StatelessWidget {
               trailing: const Icon(Icons.qr_code_2_rounded),
               onTap: () => _freshCode(context),
             ),
+            SettingsTile(
+              title: '設定登入密碼',
+              subtitle: '設定後可用帳號密碼喺其他裝置登入載入記錄',
+              trailing: const Icon(Icons.password_rounded),
+              onTap: () => _setCredentials(context),
+            ),
+            SettingsTile(
+              title: '生成設定碼',
+              subtitle: '俾未配對裝置為呢個帳號建立登入用（15 分鐘内有效）',
+              trailing: const Icon(Icons.key_rounded),
+              onTap: () => _freshSetupCode(context),
+            ),
+          ],
+        ),
+        GroupCard(
+          children: [
+            SettingsTile(
+              title: '限制級站源',
+              subtitle: state.adultUnlocked
+                  ? '已解鎖，線上倉庫的限制級站源可以下載'
+                  : '未解鎖，輸入贊助碼後先下載得限制級站源',
+              trailing: Icon(
+                state.adultUnlocked
+                    ? Icons.lock_open_rounded
+                    : Icons.lock_rounded,
+              ),
+            ),
+            if (!state.adultUnlocked)
+              SettingsTile(
+                title: '輸入贊助碼',
+                subtitle: '兌換後呢個帳號喺所有裝置都解鎖限制級站源',
+                trailing: const Icon(Icons.card_giftcard_rounded),
+                onTap: () => _redeem(context),
+              ),
           ],
         ),
         GroupCard(
@@ -184,6 +251,37 @@ class _Paired extends StatelessWidget {
     );
     if (code != null && context.mounted) {
       await _showPairingCode(context, code);
+    }
+  }
+
+  Future<void> _setCredentials(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _CredentialsDialog(
+        mode: _CredMode.setCredentials,
+        onSubmit: (_, username, password) =>
+            engine.setCredentials(username, password),
+      ),
+    );
+  }
+
+  Future<void> _freshSetupCode(BuildContext context) async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          _BusyDialog(title: '生成設定碼', action: engine.freshSetupCode),
+    );
+    if (code != null && context.mounted) {
+      await _showSetupCode(context, code);
+    }
+  }
+
+  Future<void> _redeem(BuildContext context) async {
+    final unlocked = await showRedeemDialog(context, store);
+    if (unlocked && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(zh('已解鎖限制級站源'))));
     }
   }
 
@@ -416,6 +514,174 @@ class _CodeDialogState extends State<_CodeDialog> {
             onSubmitted: (_) => _submit(),
             decoration: InputDecoration(
               helperText: zh(widget.helper),
+              errorText: _error,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      FocusRing(
+        radius: 20,
+        child: TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: Text(zh('取消')),
+        ),
+      ),
+      FocusRing(
+        radius: 20,
+        child: FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: Text(zh('确定')),
+        ),
+      ),
+    ],
+  );
+}
+
+Future<void> _showSetupCode(BuildContext context, String code) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(zh('設定碼')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            SelectableText(
+              code,
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                letterSpacing: 4,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(zh('在另一台设备打开「设置 → 账号同步 → 用設定碼建立登入」，15 分钟内有效，只能用一次。')),
+          ],
+        ),
+        actions: [
+          FocusRing(
+            radius: 20,
+            child: TextButton(
+              onPressed: () => Clipboard.setData(ClipboardData(text: code)),
+              child: Text(zh('复制')),
+            ),
+          ),
+          FocusRing(
+            radius: 20,
+            child: FilledButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context),
+              child: Text(zh('完成')),
+            ),
+          ),
+        ],
+      ),
+    );
+
+enum _CredMode { login, setCredentials, setup }
+
+/// 帳號密碼對話框（登入／設定登入密碼／設定碼建立登入共用）。
+/// onSubmit 參數：(設定碼, 帳號, 密碼)；非 setup 模式設定碼傳空字串。
+class _CredentialsDialog extends StatefulWidget {
+  const _CredentialsDialog({required this.mode, required this.onSubmit});
+  final _CredMode mode;
+  final Future<void> Function(String setupCode, String username, String password)
+  onSubmit;
+
+  @override
+  State<_CredentialsDialog> createState() => _CredentialsDialogState();
+}
+
+class _CredentialsDialogState extends State<_CredentialsDialog> {
+  final _codeController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  var _busy = false;
+  String? _error;
+
+  String get _title => switch (widget.mode) {
+    _CredMode.login => '登入同步帳號',
+    _CredMode.setCredentials => '設定登入密碼',
+    _CredMode.setup => '用設定碼建立登入',
+  };
+
+  @override
+  void dispose() {
+    _codeController.dispose();
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.onSubmit(
+        _codeController.text,
+        _usernameController.text,
+        _passwordController.text,
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (failure) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = failure is StateError ? failure.message : '$failure';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(zh(_title)),
+    content: SizedBox(
+      width: 352,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          if (widget.mode == _CredMode.setup)
+            FormTextField(
+              controller: _codeController,
+              autofocus: true,
+              enabled: !_busy,
+              maxLength: 8,
+              decoration: InputDecoration(
+                labelText: zh('設定碼'),
+                helperText: zh('在已配对设备上生成，或由服务器管理员提供（15 分钟内有效）'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          FormTextField(
+            controller: _usernameController,
+            autofocus: widget.mode != _CredMode.setup,
+            enabled: !_busy,
+            maxLength: 32,
+            decoration: InputDecoration(
+              labelText: zh('帳號'),
+              helperText: widget.mode == _CredMode.login
+                  ? null
+                  : zh('3-32 个字符：英文小写、数字、_ . -'),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          FormTextField(
+            controller: _passwordController,
+            enabled: !_busy,
+            obscure: true,
+            maxLength: 128,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: zh('密碼'),
+              helperText: widget.mode == _CredMode.login
+                  ? null
+                  : zh('至少 8 个字符'),
               errorText: _error,
               border: const OutlineInputBorder(),
             ),

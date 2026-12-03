@@ -117,9 +117,12 @@ class ModuleIndexEntry {
     required this.version,
     this.description = '',
     this.repo = '',
+    this.tag = '',
+    this.sha256 = const {},
     this.adult = false,
     this.comic = false,
     this.bundled = false,
+    this.locked = false,
   });
   factory ModuleIndexEntry.fromJson(Map<String, dynamic> json) =>
       ModuleIndexEntry(
@@ -128,21 +131,55 @@ class ModuleIndexEntry {
         version: json['version'] as String? ?? '',
         description: json['description'] as String? ?? '',
         repo: json['repo'] as String? ?? '',
+        tag: json['tag'] as String? ?? '',
+        sha256: switch (json['sha256']) {
+          final Map raw => {
+            for (final entry in raw.entries)
+              if (entry.key is String && entry.value is String)
+                entry.key as String: entry.value as String,
+          },
+          _ => const {},
+        },
         adult: json['adult'] == true,
         comic: json['comic'] == true,
         bundled: json['bundled'] == true,
+        locked: json['locked'] == true,
       );
   final String id;
   final String name;
   final String version;
   final String description;
   final String repo;
+
+  /// 模組發佈標籤（例如 v1.0.129）同逐檔 SHA256：經同步伺服器
+  /// /store/file 下載時用嚟定位同驗證，公開倉庫路徑由核心處理。
+  final String tag;
+  final Map<String, String> sha256;
   final bool adult;
 
   /// 漫畫源申報（索引 comic 欄位）：模組頁分組用，漫畫組優先於
   /// 限制級組。舊索引冇此欄位時為 false。
   final bool comic;
   final bool bundled;
+
+  /// 伺服器按帳號權益計算的鎖定標記（限制級且未解鎖）：鎖定模組
+  /// 只可瀏覽，撳下載會出贊助碼對話框。公開倉庫 fallback 時由
+  /// 本地權益快取推算。
+  final bool locked;
+
+  ModuleIndexEntry copyWith({bool? locked}) => ModuleIndexEntry(
+    id: id,
+    name: name,
+    version: version,
+    description: description,
+    repo: repo,
+    tag: tag,
+    sha256: sha256,
+    adult: adult,
+    comic: comic,
+    bundled: bundled,
+    locked: locked ?? this.locked,
+  );
 }
 
 class ModuleStore {

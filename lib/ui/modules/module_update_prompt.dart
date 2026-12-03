@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../local_store.dart';
 import '../../module_updates.dart';
+import '../../store_gate.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
@@ -29,11 +30,12 @@ Future<void> checkModuleUpdatesAtStartup(
       _checked = true;
       return;
     }
+    final gate = StoreGate(store, repository);
     updates = availableModuleUpdates(
       installed,
-      (await repository.moduleIndex()).entries,
+      (await gate.fetchIndex()).entries,
       preferences.ignored,
-    );
+    ).where((update) => gate.canDownload(update.latest)).toList();
     _checked = true;
   } catch (_) {
     return;

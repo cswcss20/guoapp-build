@@ -186,6 +186,10 @@ abstract class AppRepository {
   bool get supportsSourceManagement => false;
   Future<List<SourceModule>> modules() async => const [];
   Future<ModuleStore> moduleIndex() async => throw AppFailure('当前环境不支持模块商店');
+
+  /// 只攞內置模組索引（唔上網）：商店閘門經伺服器攞線上索引時，
+  /// 用嚟補返內置清單。
+  Future<List<ModuleIndexEntry>> bundledIndex() async => const [];
   Future<SourceModule> prepareModule({
     String file = '',
     String url = '',
@@ -1127,6 +1131,16 @@ class NativeRepository extends AppRepository {
       for (final row in result['items'] as List? ?? const [])
         ModuleIndexEntry.fromJson(Map<String, dynamic>.from(row as Map)),
     ], warning: result['warning'] as String? ?? '');
+  }
+
+  @override
+  Future<List<ModuleIndexEntry>> bundledIndex() async {
+    _adminPermission();
+    final result = await _call({'action': 'bundledIndex'});
+    return [
+      for (final row in result['items'] as List? ?? const [])
+        ModuleIndexEntry.fromJson(Map<String, dynamic>.from(row as Map)),
+    ];
   }
 
   @override

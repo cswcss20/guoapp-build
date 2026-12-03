@@ -4,6 +4,7 @@ import '../../core_bridge.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../source_modules.dart';
+import '../../store_gate.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
@@ -42,16 +43,14 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
   final failures = <String>[];
   final notices = <String>[];
   var succeeded = 0;
+  final gate = StoreGate(store, repository);
   for (final entry in entries) {
     if (canContinue != null && !canContinue()) break;
     try {
       final warning = await applyModuleInstall(
         repository,
         store,
-        await repository.prepareModule(
-          indexed: entry.id,
-          bundled: entry.bundled,
-        ),
+        await gate.prepareIndexed(entry),
         enable: enable,
       );
       succeeded++;
@@ -87,7 +86,8 @@ Future<void> offerRestoredModules(
       for (final module in await repository.modules()) module.id,
     };
     final latest = <String, ModuleIndexEntry>{};
-    for (final entry in (await repository.moduleIndex()).entries) {
+    for (final entry in (await StoreGate(store, repository).fetchIndex())
+        .entries) {
       final current = latest[entry.id];
       if (current == null ||
           isNewerModuleVersion(entry.version, current.version)) {

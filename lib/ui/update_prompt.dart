@@ -11,6 +11,7 @@ import '../app_device.dart';
 import '../app_update.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
+import '../store_gate.dart';
 import 'app_scope.dart';
 import 'modules/module_update_prompt.dart';
 import 'widgets/focus_ring.dart';
@@ -46,7 +47,7 @@ Future<void> _checkAppUpdateAtStartup(
   try {
     current = await currentAppVersion();
     if (!store.checkUpdates) return;
-    final latest = await repository.checkUpdate(current);
+    final latest = await StoreGate(store, repository).checkUpdate(current);
     if (latest == null) return;
     update = latest;
   } catch (_) {
@@ -67,7 +68,9 @@ Future<void> _checkAppUpdateAtStartup(
 }
 
 Future<void> checkUpdateManually(BuildContext context) async {
-  final repository = AppScope.of(context).repository;
+  final scope = AppScope.of(context);
+  final repository = scope.repository;
+  final syncStore = scope.syncEngine?.store;
   final messenger = ScaffoldMessenger.of(context);
   final String current;
   final AppUpdate? update;
@@ -77,7 +80,9 @@ Future<void> checkUpdateManually(BuildContext context) async {
     if (last != null && DateTime.now().difference(last) < _manualCooldown) {
       update = _lastManualUpdate;
     } else {
-      update = await repository.checkUpdate(current);
+      update = syncStore != null
+          ? await StoreGate(syncStore, repository).checkUpdate(current)
+          : await repository.checkUpdate(current);
       _lastManualCheck = DateTime.now();
       _lastManualUpdate = update;
     }
