@@ -296,13 +296,20 @@ class _LoggedIn extends StatelessWidget {
               title: username,
               subtitle: state.adultUnlocked ? '贊助狀態：已贊助' : '贊助狀態：未贊助',
             ),
-            if (!state.adultUnlocked)
+            if (!state.adultUnlocked) ...[
               SettingsTile(
                 title: '輸入贊助碼',
                 subtitle: '兌換後呢個帳號喺所有裝置都解鎖限制級站源',
                 trailing: const Icon(Icons.card_giftcard_rounded),
                 onTap: () => _redeem(context),
               ),
+              SettingsTile(
+                title: 'Telegram 贊助：$sponsorBotHandle',
+                subtitle: '喺 Telegram 贊助後即時攞贊助碼',
+                trailing: const Icon(Icons.open_in_new_rounded),
+                onTap: () => openSponsorBot(context),
+              ),
+            ],
           ],
         ),
         // 同步卡只顯示資訊：同步內容計數同上次同步時間。同步一律

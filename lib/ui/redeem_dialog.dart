@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../local_store.dart';
 import '../store_gate.dart';
@@ -7,6 +9,25 @@ import 'app_scope.dart';
 import 'settings/settings_page.dart';
 import 'widgets/focus_ring.dart';
 import 'widgets/form_text_field.dart';
+
+/// 贊助用 Telegram bot：付款後即時發贊助碼，亦可自助重設密碼。
+const sponsorBotUrl = 'https://t.me/hopeappvip_bot';
+const sponsorBotHandle = '@hopeappvip_bot';
+
+/// 用外部瀏覽器/Telegram 開贊助 bot；開唔到就複製連結。
+Future<void> openSponsorBot(BuildContext context) async {
+  final opened = await launchUrl(
+    Uri.parse(sponsorBotUrl),
+    mode: LaunchMode.externalApplication,
+  ).catchError((_) => false);
+  if (opened) return;
+  await Clipboard.setData(const ClipboardData(text: sponsorBotUrl));
+  if (context.mounted) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(zh('无法打开 Telegram，链接已复制'))));
+  }
+}
 
 /// 輸入贊助碼解鎖限制級模組。成功回 true（呼叫方刷新索引/頁面），
 /// 取消或失敗回 false。商店鎖定卡同帳號同步頁共用。
@@ -104,6 +125,14 @@ class _RedeemDialogState extends State<_RedeemDialog> {
         spacing: 8,
         children: [
           Text(zh('限制級站源要贊助碼解鎖。兌換成功後，呢個同步帳號喺所有裝置都下載得。')),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _busy ? null : () => openSponsorBot(context),
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: Text(zh('Telegram 贊助：$sponsorBotHandle')),
+            ),
+          ),
           FormTextField(
             controller: _controller,
             autofocus: true,

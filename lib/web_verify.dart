@@ -61,12 +61,19 @@ class WebVerify {
 
   /// 驗證頁 WebView 的 UA。WKWebView 平台（iOS/macOS）不可以用偽裝的
   /// Windows Chrome UA（指紋不一致會被 Cloudflare 拒絕挑戰），回 null
-  /// 用平台預設 UA；Windows/Android 維持 Chrome UA 不變。
-  static String? get _webViewUserAgent =>
-      (defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.macOS)
-      ? null
-      : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
+  /// 用平台預設 UA；Android 用真實 Android Chrome UA；Windows 維持
+  /// Windows Chrome UA。
+  static String? get _webViewUserAgent {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.iOS:
+      case TargetPlatform.macOS:
+        return null;
+      case TargetPlatform.android:
+        return 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+      default:
+        return 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
+    }
+  }
 
   Future<String> resolve(String url) async {
     final address = url.trim();
