@@ -38,9 +38,7 @@ class ModulesPage extends StatefulWidget {
 }
 
 ModuleIndexEntry? _updateFor(SourceModule module, ModuleIndexEntry? entry) =>
-    entry != null &&
-        module.error.isEmpty &&
-        isNewerModuleVersion(entry.version, module.version)
+    entry != null && isNewerModuleVersion(entry.version, module.version)
     ? entry
     : null;
 
