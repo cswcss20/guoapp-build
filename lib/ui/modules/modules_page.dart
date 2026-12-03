@@ -27,6 +27,7 @@ import '../widgets/bar_button.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
+import '../widgets/search_field.dart';
 
 class ModulesPage extends StatefulWidget {
   const ModulesPage({super.key, required this.store});
@@ -138,6 +139,8 @@ class _ModulesPageState extends State<ModulesPage>
   );
   final _groupFocus = [for (final _ in _tabLabels) FocusNode()];
   var _detailFocused = false;
+  final _searchController = TextEditingController();
+  var _query = '';
 
   LocalStore get _store => widget.store;
 
@@ -195,6 +198,7 @@ class _ModulesPageState extends State<ModulesPage>
     for (final node in _groupFocus) {
       node.dispose();
     }
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -468,6 +472,29 @@ class _ModulesPageState extends State<ModulesPage>
     separatorBuilder: (_, _) => const SizedBox(height: 12),
   );
 
+  /// 搜尋過濾：名稱或標識包含關鍵字（唔分大小寫）。
+  bool _matches(String name, String id) {
+    final query = _query.trim().toLowerCase();
+    return query.isEmpty ||
+        name.toLowerCase().contains(query) ||
+        id.toLowerCase().contains(query);
+  }
+
+  /// 已安裝/線上倉庫 tab 頂部搜尋框，輸入即時過濾。
+  Widget _searchBar() => Padding(
+    padding: AppScope.of(context).television
+        ? const EdgeInsets.fromLTRB(24, 8, televisionInset, 4)
+        : const EdgeInsets.fromLTRB(16, 8, 16, 4),
+    child: SearchField(
+      hint: '搜索模块名称或标识',
+      controller: _searchController,
+      onChanged: (value) => setState(() => _query = value),
+      onSubmitted: (_) {},
+    ),
+  );
+
+  bool get _searchableTab => _tabs.index == 0 || _tabs.index == 1;
+
   Future<void> _reorder(List<SourceModule> modules, int from, int to) async {
     final ids = [for (final module in modules) module.id];
     ids.insert(to, ids.removeAt(from));
@@ -586,27 +613,37 @@ class _ModulesPageState extends State<ModulesPage>
       onUninstall: enabled ? () => _uninstall(module) : null,
     );
     final header = [if (_error case final error?) _Note(error)];
-    if (modules != null &&
-        modules.length > 1 &&
+    // 搜尋中唔俾拖動排序：過濾後嘅子集寫回 sourceOrder 會亂序。
+    final visible = modules == null
+        ? null
+        : [
+            for (final module in modules)
+              if (_matches(module.name, module.id)) module,
+          ];
+    if (visible != null &&
+        _query.trim().isEmpty &&
+        visible.length > 1 &&
         !_store.locked &&
         !AppScope.of(context).television) {
-      return _reorderable(modules, header, card);
+      return _reorderable(visible, header, card);
     }
     return _list([
       ...header,
-      if (modules == null && _error == null)
+      if (visible == null && _error == null)
         const _Loading()
-      else if (modules != null && modules.isEmpty)
+      else if (visible != null && visible.isEmpty && modules!.isEmpty)
         _Note(zh('还没有安装模块。站源以模块的形式提供，可以从在线仓库、内置或手动安装。'))
-      else if (modules != null)
+      else if (visible != null && visible.isEmpty)
+        _Note(zh('没有符合的模块'))
+      else if (visible != null)
         for (var group = 0; group < _groupTitles.length; group++)
-          if (modules.any(
+          if (visible.any(
             (module) =>
                 _moduleGroup(adult: module.adult, comic: module.comic, image: module.image) == group,
           )) ...[
             _SectionHeader(
               title: _groupTitles[group],
-              count: modules
+              count: visible
                   .where(
                     (module) =>
                         _moduleGroup(
@@ -618,7 +655,7 @@ class _ModulesPageState extends State<ModulesPage>
                   )
                   .length,
             ),
-            for (final module in modules)
+            for (final module in visible)
               if (_moduleGroup(adult: module.adult, comic: module.comic, image: module.image) ==
                   group)
                 card(module),
@@ -655,6 +692,13 @@ class _ModulesPageState extends State<ModulesPage>
             }))
             .map((pair) => pair.$2),
     ];
+    // 線上倉庫跟搜尋框過濾顯示；「安裝全部」仍以全部未安裝為準。
+    final visible = bundled
+        ? entries
+        : [
+            for (final entry in entries)
+              if (_matches(entry.name, entry.id)) entry,
+          ];
     return _list([
       if (warning.isNotEmpty) _Note(warning),
       if (!bundled && entries.isNotEmpty)
@@ -677,15 +721,17 @@ class _ModulesPageState extends State<ModulesPage>
         _Note(zh(bundled ? '这个安装包没有内置模块。' : '仓库里还没有模块。'))
       else if (entries.isEmpty && listed.isNotEmpty)
         _Note(zh(bundled ? '内置模块都已安装。' : '仓库里的模块都已安装。'))
+      else if (visible.isEmpty && entries.isNotEmpty)
+        _Note(zh('没有符合的模块'))
       else
         for (var group = 0; group < _groupTitles.length; group++)
-          if (entries.any(
+          if (visible.any(
             (entry) =>
                 _moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image) == group,
           )) ...[
             _SectionHeader(
               title: _groupTitles[group],
-              count: entries
+              count: visible
                   .where(
                     (entry) =>
                         _moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image) ==
@@ -693,7 +739,7 @@ class _ModulesPageState extends State<ModulesPage>
                   )
                   .length,
             ),
-            for (final entry in entries)
+            for (final entry in visible)
               if (_moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image) == group)
                 _IndexCard(
                   entry: entry,
@@ -754,6 +800,7 @@ class _ModulesPageState extends State<ModulesPage>
   Widget _body() => Column(
     children: [
       if (_busy) const LinearProgressIndicator(),
+      if (_searchableTab) _searchBar(),
       Expanded(
         child: TabBarView(
           controller: _tabs,
@@ -886,6 +933,7 @@ class _ModulesPageState extends State<ModulesPage>
         ),
       ),
       if (_busy) const LinearProgressIndicator(),
+      if (_searchableTab) _searchBar(),
       Expanded(
         child: KeyedSubtree(key: ValueKey(_tabs.index), child: _content()),
       ),
