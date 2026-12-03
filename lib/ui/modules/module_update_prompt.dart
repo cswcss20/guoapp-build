@@ -10,6 +10,7 @@ import 'module_install.dart';
 
 var _checked = false;
 var _checking = false;
+var _retried = false;
 
 enum _ModuleUpdateChoice { later, ignore, update }
 
@@ -31,13 +32,24 @@ Future<void> checkModuleUpdatesAtStartup(
       return;
     }
     final gate = StoreGate(store, repository);
+    final entries = (await gate.fetchIndex()).entries;
+    // 先刷新權益快取，限制級更新唔會俾舊快取誤濾。
+    await gate.refreshEntitlements();
     updates = availableModuleUpdates(
       installed,
-      (await gate.fetchIndex()).entries,
+      entries,
       preferences.ignored,
     ).where((update) => gate.canDownload(update.latest)).toList();
     _checked = true;
   } catch (_) {
+    // 啟動嗰刻網絡未就緒之類嘅暫時失敗：30 秒後重試一次，
+    // 唔好成個 session 都冇提示。
+    if (!_retried) {
+      _retried = true;
+      Future.delayed(const Duration(seconds: 30), () {
+        if (context.mounted) checkModuleUpdatesAtStartup(context, store);
+      });
+    }
     return;
   } finally {
     _checking = false;
