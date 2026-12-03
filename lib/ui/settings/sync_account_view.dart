@@ -226,8 +226,16 @@ class _LoginFormState extends State<_LoginForm> {
               maxLength: 8,
               decoration: InputDecoration(
                 labelText: zh('重設碼'),
-                helperText: zh('重設碼向管理員索取'),
+                helperText: zh('已贊助用戶可喺 Telegram bot 用 /reset 自助攞碼'),
                 border: const OutlineInputBorder(),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _busy ? null : () => openSponsorBot(context),
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: Text(zh('Telegram：$sponsorBotHandle（/reset 重設密碼）')),
               ),
             ),
             FormTextField(
@@ -296,20 +304,23 @@ class _LoggedIn extends StatelessWidget {
               title: username,
               subtitle: state.adultUnlocked ? '贊助狀態：已贊助' : '贊助狀態：未贊助',
             ),
-            if (!state.adultUnlocked) ...[
+            if (!state.adultUnlocked)
               SettingsTile(
                 title: '輸入贊助碼',
                 subtitle: '兌換後呢個帳號喺所有裝置都解鎖限制級站源',
                 trailing: const Icon(Icons.card_giftcard_rounded),
                 onTap: () => _redeem(context),
               ),
-              SettingsTile(
-                title: 'Telegram 贊助：$sponsorBotHandle',
-                subtitle: '喺 Telegram 贊助後即時攞贊助碼',
-                trailing: const Icon(Icons.open_in_new_rounded),
-                onTap: () => openSponsorBot(context),
-              ),
-            ],
+            // TG bot 連結永遠顯示：未贊助用戶用嚟贊助攞碼，已贊助
+            // 用戶要用 bot 嘅 /reset 自助重設密碼，唔可以贊助後收埋。
+            SettingsTile(
+              title: 'Telegram：$sponsorBotHandle',
+              subtitle: state.adultUnlocked
+                  ? '忘記密碼可喺 bot 用 /reset 自助重設'
+                  : '喺 Telegram 贊助後即時攞贊助碼',
+              trailing: const Icon(Icons.open_in_new_rounded),
+              onTap: () => openSponsorBot(context),
+            ),
           ],
         ),
         // 同步卡只顯示資訊：同步內容計數同上次同步時間。同步一律
