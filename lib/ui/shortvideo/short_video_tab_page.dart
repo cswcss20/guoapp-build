@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core_bridge.dart';
 import '../../drama_feed.dart';
 import '../../local_store.dart';
 import '../../models.dart';

@@ -948,7 +948,7 @@ class _ZoomablePageState extends State<_ZoomablePage>
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     if (HardwareKeyboard.instance.isControlPressed) return;
-    PointerSignalResolver.instance.register(event, (_) {
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
       if (!mounted) return;
       if (_zoomed) {
         final box = _viewerKey.currentContext?.findRenderObject() as RenderBox?;
