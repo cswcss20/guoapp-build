@@ -668,7 +668,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
 
   Widget _bottomBar() {
     return Material(
-      color: Colors.black,
+      color: Colors.black.withValues(alpha: .78),
       child: SafeArea(
         top: false,
         child: Padding(
@@ -755,7 +755,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
       appBar: _fullscreen
           ? null
           : AppBar(
-              backgroundColor: Colors.black,
+              backgroundColor: Colors.black.withValues(alpha: .78),
               foregroundColor: Colors.white,
               // 閱讀器頂欄固定黑底白字，唔跟 app 主題：主題嘅
               // appBarTheme.titleTextStyle 帶住 onSurface 色，會蓋過

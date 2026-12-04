@@ -26,6 +26,7 @@ import '../widgets/page_header.dart';
 import '../widgets/scroll_arrows.dart';
 import '../widgets/search_field.dart';
 import '../widgets/status_view.dart';
+import '../widgets/glass.dart';
 
 enum _FollowTab { dramas, tags, library }
 
@@ -896,7 +897,13 @@ class _FollowPageState extends State<FollowPage> {
       bottomNavigationBar: selection == null
           ? null
           : Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              // shell 浮動玻璃列之下要抬高，唔好俾藥丸遮住。
+              padding: EdgeInsets.fromLTRB(
+                16,
+                8,
+                16,
+                12 + ShellBottomInset.of(context),
+              ),
               child: SizedBox(height: 48, child: _removeButton(view)),
             ),
     );
@@ -1088,12 +1095,10 @@ class _FollowPageState extends State<FollowPage> {
     ).hasMatch(item.tag);
     return FocusRing(
       radius: 14,
-      child: Material(
-        color: selected
-            ? colors.primaryContainer
-            : colors.surfaceContainerHigh,
+      child: GlassMaterial(
+        color: colors.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
+        selected: selected,
         child: InkWell(
           focusNode: focusNode,
           onTap: selection == null
@@ -1234,7 +1239,8 @@ class _FollowPageState extends State<FollowPage> {
                 inset,
                 12,
                 inset,
-                AppScope.of(context).television ? 27 : 32,
+                (AppScope.of(context).television ? 27 : 32) +
+                    ShellBottomInset.of(context),
               ),
               sliver: SliverToBoxAdapter(
                 child: Wrap(
@@ -1374,7 +1380,9 @@ class _FollowPageState extends State<FollowPage> {
               ],
               SliverPadding(
                 padding: EdgeInsets.only(
-                  bottom: AppScope.of(context).television ? 27 : 32,
+                  bottom:
+                      (AppScope.of(context).television ? 27 : 32) +
+                      ShellBottomInset.of(context),
                 ),
               ),
             ],
@@ -1482,7 +1490,9 @@ class _FollowPageState extends State<FollowPage> {
                   : _coverGridSliver(context, items, inset, width),
               SliverPadding(
                 padding: EdgeInsets.only(
-                  bottom: AppScope.of(context).television ? 27 : 32,
+                  bottom:
+                      (AppScope.of(context).television ? 27 : 32) +
+                      ShellBottomInset.of(context),
                 ),
               ),
             ],
@@ -1521,7 +1531,9 @@ class _FollowPageState extends State<FollowPage> {
             _avatarGridSliver(context, view.shown, inset, width),
             SliverPadding(
               padding: EdgeInsets.only(
-                bottom: AppScope.of(context).television ? 27 : 32,
+                bottom:
+                    (AppScope.of(context).television ? 27 : 32) +
+                    ShellBottomInset.of(context),
               ),
             ),
           ],

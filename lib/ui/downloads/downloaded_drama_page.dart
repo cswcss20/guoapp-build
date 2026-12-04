@@ -26,6 +26,7 @@ import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/status_view.dart';
+import '../widgets/glass.dart';
 import 'download_actions.dart';
 import 'merge_actions.dart';
 
@@ -1023,15 +1024,10 @@ class _EpisodeCard extends StatelessWidget {
       excludeSemantics: true,
       child: FocusRing(
         radius: 14,
-        child: Material(
+        child: GlassMaterial(
           color: colors.surfaceContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: selected == true
-                ? BorderSide(color: colors.primary, width: 2)
-                : BorderSide.none,
-          ),
-          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(14),
+          selected: selected == true,
           child: InkWell(
             onTap: onTap,
             onLongPress: onLongPress,
@@ -1091,7 +1087,7 @@ class _EpisodeCard extends StatelessWidget {
                       width: 36,
                       height: 36,
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerHighest,
+                        color: glassCellColor(context),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(

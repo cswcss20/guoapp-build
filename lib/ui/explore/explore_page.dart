@@ -448,6 +448,8 @@ class ExplorePageState extends State<ExplorePage> {
                         source: source,
                         feed: explore.feedOf(explore.tab),
                         categoryName: explore.tab.name,
+                        // 內容捲入玻璃導覽列底下，覆蓋層要抬高避開藥丸。
+                        bottomInset: ShellBottomInset.of(context),
                       )
                     : _paged
                     ? _pagerView(explore, inset, tabs)
@@ -750,7 +752,7 @@ class ExplorePageState extends State<ExplorePage> {
                 inset,
                 8,
                 inset,
-                television ? 27 : 16,
+                (television ? 27 : 16) + ShellBottomInset.of(context),
               ),
               sliver: SliverToBoxAdapter(child: FeedFooter(feed: feed)),
             ),

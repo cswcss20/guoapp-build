@@ -7,6 +7,7 @@ import '../../models.dart';
 import '../theme/motion.dart';
 import '../widgets/choice_panel.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/glass.dart';
 
 class SeasonStrip extends StatefulWidget {
   const SeasonStrip({
@@ -233,7 +234,7 @@ class _SeasonStripState extends State<SeasonStrip> {
     return FocusRing(
       radius: 12,
       child: Material(
-        color: selected ? colors.primaryContainer : colors.surfaceContainer,
+        color: glassCellColor(context, selected: selected),
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),

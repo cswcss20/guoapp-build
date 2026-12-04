@@ -13,6 +13,7 @@ import '../modules/modules_page.dart';
 import '../shell/app_shell.dart';
 import '../settings/settings_page.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/glass.dart';
 import '../widgets/page_header.dart';
 
 class MinePage extends StatelessWidget {
@@ -97,7 +98,7 @@ class MinePage extends StatelessWidget {
 
   Widget _phone(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: EdgeInsets.only(bottom: 24 + ShellBottomInset.of(context)),
       children: [
         const PageHeader(title: '我的'),
         Padding(
@@ -211,13 +212,7 @@ class _SyncCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final engine = AppScope.of(context).syncEngine;
     final paired = engine?.paired ?? false;
-    return FocusRing(
-      radius: 20,
-      child: Material(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+    final card = InkWell(
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -268,8 +263,10 @@ class _SyncCard extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
+    );
+    return FocusRing(
+      radius: 20,
+      child: GlassCard(borderRadius: BorderRadius.circular(20), child: card),
     );
   }
 }
@@ -283,41 +280,37 @@ class _Entry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return FocusRing(
-      radius: 20,
-      child: Material(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            height: 60,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                spacing: 14,
-                children: [
-                  Icon(icon, size: 22, color: colors.onSurfaceVariant),
-                  Expanded(
-                    child: Text(
-                      zh(title),
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
+    final card = InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: 60,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            spacing: 14,
+            children: [
+              Icon(icon, size: 22, color: colors.onSurfaceVariant),
+              Expanded(
+                child: Text(
+                  zh(title),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
                   ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ],
+                ),
               ),
-            ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colors.onSurfaceVariant,
+              ),
+            ],
           ),
         ),
       ),
+    );
+    return FocusRing(
+      radius: 20,
+      child: GlassCard(borderRadius: BorderRadius.circular(20), child: card),
     );
   }
 }
@@ -344,10 +337,8 @@ class _TelevisionEntry extends StatelessWidget {
     return FocusRing(
       radius: 20,
       scale: 1,
-      child: Material(
-        color: colors.surfaceContainer,
+      child: GlassCard(
         borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           focusNode: focusNode,
           focusColor: Colors.transparent,

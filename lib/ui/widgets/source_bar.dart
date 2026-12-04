@@ -154,11 +154,11 @@ class _RecentSearchFieldState extends State<_RecentSearchField> {
           child: TextFieldTapRegion(
             child: SizedBox(
               width: widget.width,
-              child: Material(
-                elevation: 3,
+              child: GlassSurface(
                 borderRadius: BorderRadius.circular(12),
-                clipBehavior: Clip.antiAlias,
-                child: ConstrainedBox(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 360),
                   child: ListView(
                     shrinkWrap: true,
@@ -183,6 +183,7 @@ class _RecentSearchFieldState extends State<_RecentSearchField> {
                           ),
                         ),
                     ],
+                  ),
                   ),
                 ),
               ),

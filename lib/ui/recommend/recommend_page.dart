@@ -520,7 +520,8 @@ class _CoverPlaceholder extends StatelessWidget {
         Positioned(
           left: 20,
           right: 20,
-          bottom: 28,
+          // 抬高避開 shell 浮動玻璃導覽列（桌面／電視 inset 為 0）。
+          bottom: 28 + ShellBottomInset.of(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 6,

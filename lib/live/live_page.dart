@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../local_store.dart';
 
 import '../ui/app_scope.dart';
+import '../ui/shell/app_shell.dart';
 import '../ui/widgets/focus_ring.dart';
 import '../ui/widgets/horizontal_scroll_bar.dart';
 import '../ui/widgets/scroll_arrows.dart';
@@ -358,7 +359,12 @@ class _LivePageState extends State<LivePage> {
       );
     }
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        24 + ShellBottomInset.of(context),
+      ),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 220,
         mainAxisExtent: 176,

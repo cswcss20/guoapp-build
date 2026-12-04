@@ -5,6 +5,7 @@ import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/glass.dart';
 
 String formatBytes(int bytes) => bytes >= 1 << 30
     ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
@@ -114,7 +115,7 @@ class SourceTag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest,
+        color: glassCellColor(context),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(

@@ -395,7 +395,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: ColoredBox(
-        color: colors.surfaceContainerLow,
+        color: colors.surfaceContainerLow.withValues(alpha: .85),
         child: _episodeList(),
       ),
     );

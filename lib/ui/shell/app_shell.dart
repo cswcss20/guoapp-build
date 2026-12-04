@@ -23,6 +23,7 @@ import '../modules/module_install.dart';
 import '../widgets/bar_button.dart';
 import '../theme/motion.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/glass.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/source_bar.dart';
 import 'floating_tab_bar.dart';
@@ -119,6 +120,25 @@ class ShellBars extends InheritedNotifier<ValueNotifier<bool>> {
           ?.notifier
           ?.value ??
       true;
+}
+
+/// 手機浮動玻璃導覽列佔用嘅底部高度（列高＋底部邊距＋系統安全區）。
+///
+/// 手機 shell 以 extendBody 令內容捲入玻璃列底下（BackdropFilter 先有
+/// 內容可模糊）；各分頁嘅捲動列表要將呢個值加到底部 padding，最後一項
+/// 先可以完整捲到列上方唔俾遮住。桌面／電視冇浮動列，值為 0。
+class ShellBottomInset extends InheritedWidget {
+  const ShellBottomInset({super.key, required this.inset, required super.child});
+
+  final double inset;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellBottomInset>()?.inset ??
+      0;
+
+  @override
+  bool updateShouldNotify(ShellBottomInset oldWidget) =>
+      inset != oldWidget.inset;
 }
 
 class HideOnScroll extends StatelessWidget {
@@ -420,38 +440,45 @@ class AppShellState extends State<AppShell> {
         FormFactor.phone => ShellBars(
           notifier: _barsShown,
           child: Scaffold(
-            // 推薦頁整屏播放：影片鋪到浮動導覽列底下。
-            extendBody: _tab == AppTab.recommend,
+            // 液態玻璃：內容必須捲入浮動導覽列底下，BackdropFilter 先
+            // 有內容可模糊；唔開 extendBody 嘅話列下方只會係 Scaffold
+            // 背景色（一條黑帶），玻璃亦冇嘢可折射。
+            extendBody: true,
             body: NotificationListener<ScrollNotification>(
               onNotification: _scrolled,
-              child: pages,
+              child: ShellBottomInset(
+                inset: covered
+                    ? 0
+                    : FloatingTabBar.height +
+                          10 +
+                          MediaQuery.paddingOf(context).bottom,
+                child: pages,
+              ),
             ),
+            // 導覽列固定顯示，唔跟捲動隱藏。
             bottomNavigationBar: covered
                 ? null
-                : HideOnScroll(
-                    alignment: Alignment.topCenter,
-                    child: SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                        // 玻璃表面自己 ClipRRect＋陰影，唔好再包 ClipRRect
-                        // （會剪走陰影）。
-                        child: FloatingTabBar(
-                            selectedIndex: tabs.indexOf(_tab),
-                            onSelected: (index) => _tap(tabs[index]),
-                            items: [
-                              for (final tab in tabs)
-                                FloatingTabItem(
-                                  tabKey: ValueKey('nav-${tab.name}'),
-                                  icon: _badged(tab, Icon(tab.icon)),
-                                  selectedIcon: _badged(
-                                    tab,
-                                    Icon(tab.selectedIcon),
-                                  ),
-                                  label: zh(tab.label),
-                                ),
-                            ],
-                        ),
+                : SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      // 玻璃表面自己 ClipRRect＋陰影，唔好再包 ClipRRect
+                      // （會剪走陰影）。
+                      child: FloatingTabBar(
+                        selectedIndex: tabs.indexOf(_tab),
+                        onSelected: (index) => _tap(tabs[index]),
+                        items: [
+                          for (final tab in tabs)
+                            FloatingTabItem(
+                              tabKey: ValueKey('nav-${tab.name}'),
+                              icon: _badged(tab, Icon(tab.icon)),
+                              selectedIcon: _badged(
+                                tab,
+                                Icon(tab.selectedIcon),
+                              ),
+                              label: zh(tab.label),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -655,9 +682,16 @@ class _SideBarState extends State<_SideBar> {
     final expanded = widget.expanded;
     final onToggle = widget.onToggle;
     final metrics = _sideMetrics(desktop: desktop, expanded: expanded);
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLowest,
-      child: SafeArea(
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: glassGradientOf(context),
+        border: Border(
+          right: BorderSide(color: glassBorderColor(context)),
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
         right: false,
         child: AnimatedContainer(
           key: const ValueKey('side-bar'),
@@ -709,6 +743,7 @@ class _SideBarState extends State<_SideBar> {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -755,7 +790,9 @@ class _SideItem extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: ShapeDecoration(
         shape: const StadiumBorder(),
-        color: selected ? colors.primaryContainer : Colors.transparent,
+        color: selected
+            ? colors.primaryContainer.withValues(alpha: .8)
+            : Colors.transparent,
       ),
       child: Material(
         type: MaterialType.transparency,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../zh_script.dart';
 import 'focus_ring.dart';
+import 'glass.dart';
 
 /// 卡片封面直圖／橫圖切換（分段膠囊）。value 為 'portrait' / 'landscape'，
 /// 對應 LocalStore 的 coverCardAspect 設定。
@@ -20,7 +21,8 @@ class CoverAspectToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
+        color: glassCellColor(context),
+        border: Border.all(color: glassBorderColor(context)),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
@@ -49,7 +51,9 @@ class CoverAspectToggle extends StatelessWidget {
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: selected ? colors.secondaryContainer : Colors.transparent,
+            color: selected
+                ? colors.secondaryContainer.withValues(alpha: .8)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
           ),
           child: Row(

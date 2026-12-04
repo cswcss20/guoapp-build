@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
 import 'focus_ring.dart';
+import 'glass.dart';
 
 class ChoiceOption<T> {
   const ChoiceOption(this.value, this.label);
@@ -82,7 +83,6 @@ Future<T?> showChoicePanel<T>({
         showDragHandle: true,
         useSafeArea: true,
         constraints: const BoxConstraints(maxHeight: 640),
-        backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
         builder: panel,
       );
     case FormFactor.pad || FormFactor.window:
@@ -327,7 +327,9 @@ class _ChoiceCell<T> extends StatelessWidget {
     return FocusRing(
       radius: radius,
       child: Material(
-        color: selected ? colors.secondaryContainer : Colors.transparent,
+        color: selected
+            ? colors.secondaryContainer.withValues(alpha: .8)
+            : Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radius),
           side: selected
@@ -387,18 +389,14 @@ class _AnchoredRoute<T> extends PopupRoute<T> {
 
   @override
   Widget buildPage(BuildContext context, _, _) {
-    final colors = Theme.of(context).colorScheme;
     return CustomSingleChildLayout(
       delegate: _AnchoredLayout(anchor, width),
-      child: Material(
-        color: colors.surfaceContainerHigh,
-        elevation: 6,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: colors.outlineVariant),
+      child: GlassSurface(
+        borderRadius: BorderRadius.circular(16),
+        child: Material(
+          type: MaterialType.transparency,
+          child: builder(context),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: builder(context),
       ),
     );
   }

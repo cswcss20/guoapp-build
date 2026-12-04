@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../models.dart';
 import '../../zh_script.dart';
+import '../app_scope.dart';
+import 'glass.dart';
 
 /// Filter rows for a catalog category: one row per group declared by the
 /// source module, single-select chips, the first option being "全部/預設".
@@ -224,6 +226,9 @@ class _FilterGroupRowState extends State<_FilterGroupRow> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    // 手機版篩選 chip 用液態玻璃樣式，同分類列／tab bar 一致（唔用
+    // BackdropFilter）；桌面／電視維持 ChoiceChip 實色。
+    final phone = AppScope.formFactorOf(context) == FormFactor.phone;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -247,15 +252,23 @@ class _FilterGroupRowState extends State<_FilterGroupRow> {
             child: Row(
               children: [
                 for (final option in widget.group.options) ...[
-                  ChoiceChip(
-                    label: Text(zh(option.name)),
-                    selected:
-                        (widget.picks[widget.group.id] ?? '') == option.id,
-                    showCheckmark: false,
-                    shape: const StadiumBorder(),
-                    onSelected: (_) =>
-                        widget.onPick(widget.group.id, option.id),
-                  ),
+                  if (phone)
+                    GlassChip(
+                      label: zh(option.name),
+                      selected:
+                          (widget.picks[widget.group.id] ?? '') == option.id,
+                      onTap: () => widget.onPick(widget.group.id, option.id),
+                    )
+                  else
+                    ChoiceChip(
+                      label: Text(zh(option.name)),
+                      selected:
+                          (widget.picks[widget.group.id] ?? '') == option.id,
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
+                      onSelected: (_) =>
+                          widget.onPick(widget.group.id, option.id),
+                    ),
                   const SizedBox(width: 8),
                 ],
               ],

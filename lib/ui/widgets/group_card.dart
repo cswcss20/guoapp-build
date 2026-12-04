@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../zh_script.dart';
 import 'focus_ring.dart';
+import 'glass.dart';
 
 class GroupCard extends StatelessWidget {
   const GroupCard({super.key, required this.children});
@@ -9,14 +10,10 @@ class GroupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
+    // 全平台液態玻璃卡（設定、模組、外觀、同步等所有 GroupCard 表面
+    // 統一）；電視亦同——玻璃只係視覺，焦點環獨立繪製唔受影響。
+    return GlassCard(
+      borderRadius: BorderRadius.circular(18),
       child: Column(children: children),
     );
   }

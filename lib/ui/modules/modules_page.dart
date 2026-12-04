@@ -34,6 +34,7 @@ import '../widgets/group_card.dart';
 import '../widgets/scroll_arrows.dart';
 import '../widgets/search_field.dart';
 import '../widgets/skeleton.dart';
+import '../widgets/glass.dart';
 
 class ModulesPage extends StatefulWidget {
   const ModulesPage({super.key, required this.store});
@@ -811,11 +812,11 @@ class _ModulesPageState extends State<ModulesPage>
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Material(
-          elevation: 3,
+        child: GlassSurface(
           borderRadius: BorderRadius.circular(24),
-          color: theme.colorScheme.surfaceContainerHigh,
-          child: Padding(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Wrap(
               spacing: 8,
@@ -855,6 +856,7 @@ class _ModulesPageState extends State<ModulesPage>
                   child: Text(zh('批量卸载')),
                 ),
               ],
+            ),
             ),
           ),
         ),

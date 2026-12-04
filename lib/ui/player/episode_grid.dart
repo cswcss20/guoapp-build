@@ -8,6 +8,7 @@ import '../../models.dart';
 import '../../zh_script.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/glass.dart';
 
 const _cellHeight = 48.0;
 const _cellGap = 8.0;
@@ -377,13 +378,7 @@ class _EpisodeCell extends StatelessWidget {
         duration: Motion.of(context, Motion.short),
         curve: Motion.standard,
         decoration: ShapeDecoration(
-          color: current
-              ? colors.primaryContainer
-              : marker != null
-              ? colors.surfaceContainer
-              : theme.brightness == Brightness.dark
-              ? colors.surfaceContainerHigh
-              : colors.surfaceContainerLowest,
+          color: glassCellColor(context, selected: current),
           shape: RoundedRectangleBorder(borderRadius: radius),
         ),
         foregroundDecoration: ShapeDecoration(

@@ -18,6 +18,7 @@ import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/scroll_arrows.dart';
 import '../widgets/status_view.dart';
+import '../widgets/glass.dart';
 import 'download_actions.dart';
 import 'downloaded_drama_page.dart';
 import 'merge_actions.dart';
@@ -910,15 +911,10 @@ class _JobRow extends StatelessWidget {
       checked: selected,
       child: FocusRing(
         radius: 16,
-        child: Material(
+        child: GlassMaterial(
           color: colors.surfaceContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: selected == true
-                ? BorderSide(color: colors.primary, width: 2)
-                : BorderSide.none,
-          ),
-          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(16),
+          selected: selected == true,
           child: InkWell(
             onTap: selected == null ? null : onToggle,
             onLongPress: selected == null ? onSelect : null,
@@ -1075,10 +1071,9 @@ class _MergeRow extends StatelessWidget {
     final secondary = TextStyle(fontSize: 12, color: colors.onSurfaceVariant);
     return Semantics(
       label: '${task.fileName}，$state${detail.isEmpty ? '' : '，$detail'}',
-      child: Material(
+      child: GlassMaterial(
         color: colors.surfaceContainer,
         borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(

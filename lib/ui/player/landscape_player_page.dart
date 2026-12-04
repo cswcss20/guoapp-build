@@ -1302,7 +1302,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final session = _session;
     final episodes = panel == _Panel.episodes;
     return Material(
-      color: colors.surfaceContainerLow.withValues(alpha: .94),
+      color: colors.surfaceContainerLow.withValues(alpha: .85),
       child: Padding(
         padding: EdgeInsets.only(right: right, top: 8),
         child: Column(

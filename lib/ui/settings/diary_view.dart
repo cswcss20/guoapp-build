@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../diary_service.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/status_view.dart';
+import '../widgets/glass.dart';
 
 final _failure = RegExp('err|fail|exception|异常|失败', caseSensitive: false);
 
@@ -108,7 +109,7 @@ class _DiaryViewState extends State<DiaryView> {
                       setState(() => _focused = focused),
                   onKeyEvent: (_, event) => _onKey(event),
                   child: Material(
-                    color: colors.surfaceContainer,
+                    color: glassCellColor(context),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20),
                       side: focusVisible(_focused)

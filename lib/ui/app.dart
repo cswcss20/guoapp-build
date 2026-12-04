@@ -26,6 +26,7 @@ import 'theme/motion.dart';
 import 'theme/system_color.dart';
 import 'users/unlock_page.dart';
 import 'widgets/focus_ring.dart';
+import 'widgets/glass.dart';
 
 class DuanjuApp extends StatefulWidget {
   const DuanjuApp({
@@ -397,7 +398,9 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                         });
                       }
                     }
-                    return FocusOutlineMotion(
+                    // 對話框／底部彈板／Card／Chip 統一液態玻璃主題覆蓋
+                    // （手機＋桌面；電視維持原主題）。
+                    final content = FocusOutlineMotion(
                       child: FocusOutlineLayer(
                         child: FocusTraversalGroup(
                           policy: ReadingOrderTraversalPolicy(
@@ -421,6 +424,12 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                         ),
                       ),
                     );
+                    return television
+                        ? content
+                        : Theme(
+                            data: glassTheme(Theme.of(context)),
+                            child: content,
+                          );
                   },
                 ),
               ),

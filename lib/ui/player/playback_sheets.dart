@@ -37,7 +37,9 @@ Future<void> showPlayerSheet(
     context: context,
     isScrollControlled: true,
     barrierColor: barrierColor,
-    backgroundColor: theme.colorScheme.surfaceContainerLow,
+    backgroundColor: theme.colorScheme.surfaceContainerLow.withValues(
+      alpha: .88,
+    ),
     constraints: fitContent
         ? BoxConstraints(maxHeight: height)
         : BoxConstraints.tightFor(height: height),

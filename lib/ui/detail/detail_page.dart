@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show lerpDouble, ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -604,8 +604,16 @@ class _DetailPageState extends State<DetailPage> {
       toolbarHeight: height,
       backgroundColor: WidgetStateColor.resolveWith(
         (states) => states.contains(WidgetState.scrolledUnder)
-            ? colors.surfaceContainer
+            ? colors.surface.withValues(alpha: .45)
             : Colors.transparent,
+      ),
+      // 玻璃版 AppBar：捲動時內容喺半透明模糊底下透出（未捲動時只有
+      // 模糊、冇底色，封面 backdrop 本身已模糊，視覺上無痕）。
+      flexibleSpace: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: const SizedBox.expand(),
+        ),
       ),
       // 手機版：返回同刷新改液態玻璃圓掣（位於 Navigator 頁面內，
       // Tooltip/Overlay 祖先齊全）。
@@ -1214,9 +1222,7 @@ class _DetailPageState extends State<DetailPage> {
                 return FocusRing(
                   radius: 6,
                   child: Material(
-                    color: saved
-                        ? colors.primaryContainer
-                        : colors.surfaceContainerHighest,
+                    color: glassCellColor(context, selected: saved),
                     borderRadius: BorderRadius.circular(6),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
@@ -2050,7 +2056,7 @@ class _EpisodeCell extends StatelessWidget {
             '${episode.vip ? '，VIP' : ''}',
         excludeSemantics: true,
         child: Material(
-          color: current ? colors.primaryContainer : colors.surfaceContainer,
+          color: glassCellColor(context, selected: current),
           borderRadius: radius,
           clipBehavior: Clip.antiAlias,
           child: InkWell(

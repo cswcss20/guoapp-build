@@ -5,6 +5,7 @@ import '../../native_text_input.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import 'letter_keyboard.dart';
+import 'glass.dart';
 
 class SearchField extends StatelessWidget {
   const SearchField({
@@ -29,13 +30,14 @@ class SearchField extends StatelessWidget {
   final bool letterKeyboard;
   final TitleMatches? matches;
 
-  InputDecoration _decoration(ColorScheme colors) {
+  InputDecoration _decoration(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(height / 2);
     return InputDecoration(
       hintText: zh(hint),
       isDense: true,
       filled: true,
-      fillColor: colors.surfaceContainerHigh,
+      fillColor: glassCellColor(context),
       contentPadding: EdgeInsets.zero,
       prefixIcon: Icon(
         Icons.search_rounded,
@@ -44,7 +46,7 @@ class SearchField extends StatelessWidget {
       ),
       border: OutlineInputBorder(
         borderRadius: radius,
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: glassBorderColor(context)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: radius,
@@ -55,7 +57,7 @@ class SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final decoration = _decoration(Theme.of(context).colorScheme);
+    final decoration = _decoration(context);
     final television = AppScope.of(context).television;
     return SizedBox(
       height: height,
