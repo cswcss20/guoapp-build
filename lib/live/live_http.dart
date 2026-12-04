@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../app_http.dart';
 import '../core_bridge.dart';
 import '../zh_script.dart';
 import 'live_models.dart';
@@ -27,7 +28,7 @@ class LiveHttpResult {
 class LiveHttp {
   LiveHttp();
 
-  final HttpClient _client = HttpClient()
+  final HttpClient _client = HttpClient(context: appSecurityContext)
     ..connectionTimeout = const Duration(seconds: 10);
   final Map<String, String> _cookies = {};
 

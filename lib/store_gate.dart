@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import 'app_http.dart';
 import 'app_update.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
@@ -509,7 +510,7 @@ class StoreGate {
     int limit = 1 << 20,
     Duration timeout = _requestTimeout,
   }) async {
-    final client = HttpClient();
+    final client = HttpClient(context: appSecurityContext);
     try {
       final request = await (method == 'GET'
               ? client.getUrl(uri)

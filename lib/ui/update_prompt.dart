@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_device.dart';
+import '../app_http.dart';
 import '../app_update.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
@@ -246,7 +247,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
         await file.exists() &&
         await file.length() == widget.asset.size;
     if (!complete) {
-      final client = HttpClient();
+      final client = HttpClient(context: appSecurityContext);
       try {
         final request = await client.getUrl(Uri.parse(widget.asset.url));
         _request = request;

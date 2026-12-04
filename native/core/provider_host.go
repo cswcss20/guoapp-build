@@ -307,7 +307,7 @@ func (d *Downloader) directClient() *http.Client {
 			}
 		}
 		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: bundledRootCAs()}
 		if d.cfg.InsecureTLS {
 			transport.TLSClientConfig.InsecureSkipVerify = true
 		}

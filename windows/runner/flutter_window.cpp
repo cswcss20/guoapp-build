@@ -120,6 +120,53 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project)
 
 FlutterWindow::~FlutterWindow() {}
 
+// 自訂窗框 subclass proc（OnCreate 喺 RegisterPlugins 之後安裝）：
+// subclass 行喺 Win32Window::WndProc 之前，所以呢度答 WM_NCCALCSIZE
+// 係全條鏈最先，任何 plugin delegate 都冇機會改寫 client rect。
+LRESULT CALLBACK FlutterWindow::FrameSubclassProc(HWND hwnd, UINT message,
+                                                  WPARAM wparam,
+                                                  LPARAM lparam,
+                                                  UINT_PTR subclass_id,
+                                                  DWORD_PTR ref_data) {
+  auto* self = reinterpret_cast<FlutterWindow*>(ref_data);
+  switch (message) {
+    case WM_NCCALCSIZE: {
+      // client = window rect；最大化時內縮邊框厚度（同 MessageHandler
+      // 嘅後備處理一致，嗰邊而家只係雙保險）。
+      RECT* client = wparam
+                         ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0]
+                         : reinterpret_cast<RECT*>(lparam);
+      if (self && !self->fullscreen_ && !self->mini_ && IsZoomed(hwnd)) {
+        const int inset = FrameThickness(hwnd);
+        client->left += inset;
+        client->top += inset;
+        client->right -= inset;
+        client->bottom -= inset;
+      }
+      return 0;
+    }
+    case WM_STYLECHANGING:
+      // 任何人（plugin／engine／自己嘅 mini/fullscreen 路徑）經
+      // SetWindowLong 改 GWL_STYLE 時，都唔准加返 WS_CAPTION：
+      // 有 WS_CAPTION 先有 caption area 畀 DWM 畫灰帶。
+      if (wparam == GWL_STYLE) {
+        auto* style = reinterpret_cast<STYLESTRUCT*>(lparam);
+        style->styleNew &= ~WS_CAPTION;
+      }
+      break;
+    case WM_NCPAINT:
+      // 封鎖預設 non-client 繪製：client 已覆蓋成個 window rect，
+      // 唔需要系統畫任何 frame；DWM 陰影／圓角唔受 WM_NCPAINT 影響。
+      return 0;
+    case WM_NCDESTROY:
+      RemoveWindowSubclass(hwnd, FrameSubclassProc, subclass_id);
+      break;
+    default:
+      break;
+  }
+  return DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
@@ -136,6 +183,22 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  // 自訂窗框 subclass：必須喺 plugin 註冊之後安裝，確保 WM_NCCALCSIZE
+  // 由我哋最先答（subclass proc 行喺 window WndProc 之前，plugin
+  // delegate 經 HandleTopLevelWindowProc 只會喺我哋 MessageHandler
+  // 之後先行）。+168 只喺 MessageHandler 處理 NCCALCSIZE 實測仍有
+  // 灰帶（DWM 喺頂部畫出 caption 高度嘅 frame），改用 subclass +
+  // WM_STYLECHANGING 攔截 + WM_NCPAINT 封鎖三重保險。
+  SetWindowSubclass(GetHandle(), FrameSubclassProc, 1,
+                    reinterpret_cast<DWORD_PTR>(this));
+  // plugin／engine 初始化期間若有任何一層改過 style，再剝一次
+  // WS_CAPTION 並強制重算 non-client area（之後 STYLECHANGING
+  // 攔截會令 WS_CAPTION 永遠加唔返）。
+  SetWindowLongPtr(GetHandle(), GWL_STYLE,
+                   GetWindowLongPtr(GetHandle(), GWL_STYLE) & ~WS_CAPTION);
+  SetWindowPos(GetHandle(), nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
   media_controls_ = std::make_unique<MediaControls>(
       GetHandle(), flutter_controller_->engine()->messenger());
   device_channel_ =

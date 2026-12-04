@@ -30,6 +30,13 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // 頂層視窗 subclass：喺所有 plugin delegate 之前攔截
+  // WM_NCCALCSIZE／WM_STYLECHANGING／WM_NCPAINT，保證自訂窗框
+  // （client = window rect、永遠冇 WS_CAPTION）唔會被任何一層改寫。
+  static LRESULT CALLBACK FrameSubclassProc(HWND hwnd, UINT message,
+                                            WPARAM wparam, LPARAM lparam,
+                                            UINT_PTR subclass_id,
+                                            DWORD_PTR ref_data);
   void SetFullScreen(bool enabled);
   void EnterMiniWindow(double aspect, const flutter::EncodableMap& args);
   flutter::EncodableValue ExitMiniWindow();

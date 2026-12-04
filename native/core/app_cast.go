@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -48,7 +49,7 @@ type castDescription struct {
 	Device  castDescriptionDevice `xml:"device"`
 }
 
-var castClient = &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{}}
+var castClient = &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: bundledRootCAs()}}}
 
 var castSearchTargets = []string{
 	"urn:schemas-upnp-org:service:AVTransport:1",

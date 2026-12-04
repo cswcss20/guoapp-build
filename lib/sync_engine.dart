@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_http.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'local_store.dart';
@@ -448,7 +449,7 @@ class SyncEngine extends ChangeNotifier {
     Map<String, Object?>? body,
     bool auth = true,
   }) async {
-    final client = HttpClient();
+    final client = HttpClient(context: appSecurityContext);
     try {
       final uri = Uri.parse('${state.serverUrl}$path');
       final request = await (method == 'GET'

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'app_http.dart';
 import 'local_store.dart';
 
 /// 演員頭像外部補完：模組 detail() 冇畀 avatar 時，app 按演員名
@@ -64,7 +65,7 @@ class CastAvatarResolver {
   }
 
   Future<String?> _get(Uri uri, {Map<String, String>? headers}) async {
-    final client = HttpClient()
+    final client = HttpClient(context: appSecurityContext)
       ..connectionTimeout = const Duration(seconds: 8);
     try {
       final request = await client.getUrl(uri);

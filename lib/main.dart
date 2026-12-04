@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app_device.dart';
+import 'app_http.dart';
 import 'boss_key.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
@@ -27,6 +28,7 @@ import 'windows_data_migration.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initAppHttp();
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(AppTheme.systemBars(Brightness.dark));
@@ -35,14 +37,15 @@ Future<void> main() async {
     enablePortableData();
     if (portableDataPath == null) await migrateWindowsData();
     await windowManager.ensureInitialized();
-    // 自訂標題列（lib/ui/shell/window_title_bar.dart）接管，隱藏原生 bar，
-    // 邊框縮放由 window_manager 保留。經 waitUntilReadyToShow 喺顯示
-    // 之前套用 hidden style 再還原窗框，避免視窗已顯示先改 style
-    // 令 client area 同 Flutter surface 尺寸唔對齊、頂部留灰帶。
+    // 自訂標題列（lib/ui/shell/window_title_bar.dart）接管，原生窗框
+    // 由 runner 全權處理（無 WS_CAPTION + subclass 攔截 NCCALCSIZE），
+    // 唔再經 window_manager 嘅 TitleBarStyle.hidden：plugin 嗰邊會
+    // DwmExtendFrameIntoClientArea({0,0,0,0}) 再自己答 NCCALCSIZE，
+    // 同 runner 搶 client rect 計算，實測頂部會留灰帶。邊框縮放熱區
+    // 由 runner 嘅 WM_NCHITTEST 提供，唔靠 plugin。
     try {
       await windowManager.waitUntilReadyToShow(
         const WindowOptions(
-          titleBarStyle: TitleBarStyle.hidden,
           minimumSize: desktopMinimumSize,
         ),
         () async {
