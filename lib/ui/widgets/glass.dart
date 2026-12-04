@@ -114,7 +114,8 @@ class GlassChip extends StatelessWidget {
     required this.onTap,
     this.badge,
     this.fontSize = 13,
-    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+    this.height = 34,
   });
 
   final String label;
@@ -125,6 +126,9 @@ class GlassChip extends StatelessWidget {
   final VoidCallback onTap;
   final double fontSize;
   final EdgeInsets padding;
+
+  /// 固定高度（預設 34），避免橫捲列拉高成圓形。
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -167,7 +171,9 @@ class GlassChip extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(999),
-          child: DecoratedBox(
+          child: SizedBox(
+            height: height,
+            child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: gradient,
               borderRadius: BorderRadius.circular(999),
@@ -228,6 +234,7 @@ class GlassChip extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ),
@@ -413,6 +420,59 @@ Color glassBorderColor(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
     ? Colors.white.withValues(alpha: 0.16)
     : Colors.white.withValues(alpha: 0.45);
+
+/// 細格仔（集數格、季數格等）嘅玻璃漸層：同 [GlassChip] 一致，
+/// 選中用橄欖玻璃（primaryContainer 半透明），未選中用半透明白／深色。
+/// 只用平色 [glassCellColor] 喺深色背景上面會近乎隱形（睇落實色黑格），
+/// 格仔要配合 [glassCellDecoration] 嘅邊框先有玻璃感。
+LinearGradient glassCellGradientOf(
+  BuildContext context, {
+  bool selected = false,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  if (selected) {
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        colors.primaryContainer.withValues(alpha: 0.88),
+        colors.primaryContainer.withValues(alpha: 0.62),
+      ],
+    );
+  }
+  return theme.brightness == Brightness.dark
+      ? const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x59282A22), Color(0x33181913)],
+        )
+      : const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x40FFFFFF), Color(0x1AFFFFFF)],
+        );
+}
+
+/// 細格仔玻璃裝飾：[glassCellGradientOf] 漸層＋1px 高光邊框。
+/// 用法：DecoratedBox(decoration: glassCellDecoration(...), child:
+/// Material(type: MaterialType.transparency, ...))。
+BoxDecoration glassCellDecoration(
+  BuildContext context, {
+  bool selected = false,
+  BorderRadius borderRadius = const BorderRadius.all(Radius.circular(12)),
+}) {
+  final colors = Theme.of(context).colorScheme;
+  return BoxDecoration(
+    gradient: glassCellGradientOf(context, selected: selected),
+    borderRadius: borderRadius,
+    border: Border.all(
+      color: selected
+          ? colors.primary.withValues(alpha: 0.55)
+          : glassBorderColor(context),
+    ),
+  );
+}
 
 /// 玻璃主題覆蓋：對話框、底部彈板、Card、Chip、彈出選單統一
 /// 半透明玻璃底＋高光邊框。手機＋桌面套用（app.dart builder 按

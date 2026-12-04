@@ -1971,39 +1971,49 @@ class _GroupChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final m = metrics;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(m.chipRadius),
-    );
-    final padding = EdgeInsets.symmetric(horizontal: m.chipPadding);
-    final size = Size(0, m.chip);
+    final radius = BorderRadius.circular(m.chipRadius);
     return FocusRing(
       radius: m.chipRadius,
-      child: selected
-          ? FilledButton.tonal(
-              onPressed: onPressed,
-              style: FilledButton.styleFrom(
-                shape: shape,
-                padding: padding,
-                minimumSize: size,
-                textStyle: TextStyle(
-                  fontSize: m.chipText,
-                  fontWeight: FontWeight.w600,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: DecoratedBox(
+          decoration: glassCellDecoration(
+            context,
+            selected: selected,
+            borderRadius: radius,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: radius,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              child: SizedBox(
+                height: m.chip,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: m.chipPadding),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: m.chipText,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected
+                            ? colors.onPrimaryContainer
+                            : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              child: Text(label),
-            )
-          : OutlinedButton(
-              onPressed: onPressed,
-              style: OutlinedButton.styleFrom(
-                shape: shape,
-                padding: padding,
-                minimumSize: size,
-                foregroundColor: colors.onSurfaceVariant,
-                side: BorderSide(color: colors.outlineVariant),
-                textStyle: TextStyle(fontSize: m.chipText),
-              ),
-              child: Text(label),
             ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -2058,16 +2068,22 @@ class _EpisodeCell extends StatelessWidget {
                 : '第 ${episode.number} 集'}'
             '${episode.vip ? '，VIP' : ''}',
         excludeSemantics: true,
-        child: Material(
-          color: glassCellColor(context, selected: current),
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (named)
+        child: DecoratedBox(
+          decoration: glassCellDecoration(
+            context,
+            selected: current,
+            borderRadius: radius,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: radius,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (named)
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       14,
@@ -2100,7 +2116,8 @@ class _EpisodeCell extends StatelessWidget {
                       ),
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -2230,8 +2247,19 @@ class _CastAvatarState extends State<_CastAvatar> {
     final initial = name.isEmpty
         ? '?'
         : String.fromCharCode(name.runes.first);
-    final placeholder = ColoredBox(
-      color: colors.primaryContainer,
+    final placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            colors.primaryContainer.withValues(alpha: 0.55),
+            colors.primaryContainer.withValues(alpha: 0.3),
+          ],
+        ),
+        border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
+      ),
       child: Center(
         child: Text(
           initial,

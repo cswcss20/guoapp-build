@@ -463,7 +463,7 @@ class _Chip extends StatelessWidget {
       selected: selected,
       onTap: onTap,
       fontSize: 14,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
     ),
   );
 }
