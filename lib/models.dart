@@ -818,17 +818,34 @@ class Episode {
 bool episodesNamed(List<Episode> episodes) =>
     episodes.where((episode) => episode.named).length * 2 > episodes.length;
 
+/// detail() 可選回傳的一位演員（主演陣容）：name 必填，avatar
+/// （頭像 URL）與 role（飾演角色）可選，冇頭像時前端以首字佔位。
+class CastMember {
+  const CastMember({required this.name, this.avatar = '', this.role = ''});
+  final String name;
+  final String avatar;
+  final String role;
+
+  factory CastMember.fromJson(Map<String, dynamic> json) => CastMember(
+    name: json['name'] as String? ?? '',
+    avatar: json['avatar'] as String? ?? '',
+    role: json['role'] as String? ?? '',
+  );
+}
+
 class DramaDetail {
   DramaDetail(
     this.drama,
     this.episodes, {
     this.warning = '',
     this.seasons = const [],
+    this.cast = const [],
   });
   final Drama drama;
   final List<Episode> episodes;
   final String warning;
   final List<DramaSeason> seasons;
+  final List<CastMember> cast;
 
   DramaSeason? get nextSeason {
     final index = seasons.indexWhere((season) => season.drama.id == drama.id);
@@ -844,6 +861,11 @@ class DramaDetail {
           Episode(Map<String, dynamic>.from(rows[i] as Map), i + 1),
       ],
       warning: json['warning'] as String? ?? '',
+      cast: [
+        for (final row in (json['cast'] as List? ?? const []))
+          if (row is Map)
+            CastMember.fromJson(Map<String, dynamic>.from(row)),
+      ].where((member) => member.name.trim().isNotEmpty).toList(),
     );
   }
 }

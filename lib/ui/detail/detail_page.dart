@@ -25,7 +25,9 @@ import '../widgets/follow_button.dart';
 import '../theme/motion.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/pull_refresh.dart';
+import '../widgets/scroll_arrows.dart';
 import '../widgets/self_heal.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/status_view.dart';
 import 'season_strip.dart';
 import 'television_detail.dart';
@@ -197,6 +199,8 @@ class _DetailPageState extends State<DetailPage> {
   int? _groupTarget;
   bool _groupDragging = false;
   final _televisionDetail = GlobalKey<TelevisionDetailState>();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _episodeDrawerScroll = ScrollController();
   bool _entered = false;
   PlaybackHandle? _watched;
   late final bool _direct =
@@ -220,6 +224,7 @@ class _DetailPageState extends State<DetailPage> {
     _handle?.dispose();
     _details?.dispose();
     _groupPager?.dispose();
+    _episodeDrawerScroll.dispose();
     super.dispose();
   }
 
@@ -705,7 +710,7 @@ class _DetailPageState extends State<DetailPage> {
             if (details.episodes.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: _episodeStatus(details),
+                child: _episodeStatus(details, metrics: m, gutter: 20),
               )
             else ...[
               SliverToBoxAdapter(
@@ -718,13 +723,16 @@ class _DetailPageState extends State<DetailPage> {
                 SliverToBoxAdapter(
                   child: SizedBox(
                     height: m.chip + 2,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.fromLTRB(20, 2, 20, 0),
-                      itemCount: details.groupCount,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (context, group) =>
-                          _groupChip(details, m, group),
+                    child: HorizontalScrollArrows(
+                      builder: (context, controller) => ListView.separated(
+                        controller: controller,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(20, 2, 20, 0),
+                        itemCount: details.groupCount,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, group) =>
+                            _groupChip(details, m, group),
+                      ),
                     ),
                   ),
                 ),
@@ -827,7 +835,7 @@ class _DetailPageState extends State<DetailPage> {
         ? SizedBox(
             key: const ValueKey('status'),
             height: 320,
-            child: _episodeStatus(details),
+            child: _episodeStatus(details, metrics: m),
           )
         : Column(
             key: const ValueKey('episodes'),
@@ -858,6 +866,7 @@ class _DetailPageState extends State<DetailPage> {
     final episodes = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (details.cast.isNotEmpty) _castSection(details, m),
         if (details.seasons.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -867,7 +876,9 @@ class _DetailPageState extends State<DetailPage> {
       ],
     );
     return Scaffold(
+      key: _scaffoldKey,
       extendBodyBehindAppBar: true,
+      endDrawer: _episodeDrawer(details),
       appBar: _appBar(details, 64),
       body: SingleChildScrollView(
         child: _withBackdrop(
@@ -946,29 +957,65 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ),
           Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _cover(drama, _phone),
-                  const SizedBox(height: 20),
-                  Text(
-                    drama.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _cover(drama, _phone),
+                    const SizedBox(height: 20),
+                    Text(
+                      drama.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 20),
-                  const SizedBox.square(
-                    dimension: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                  ),
-                ],
+                    const SizedBox(height: 28),
+                    LayoutBuilder(
+                      builder: (context, constraints) => SizedBox(
+                        width: math.min(420.0, constraints.maxWidth),
+                        child: Shimmer(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const SkeletonLine(
+                                height: 15,
+                                widthFactor: .5,
+                                alignment: Alignment.center,
+                              ),
+                              const SizedBox(height: 12),
+                              const SkeletonLine(
+                                height: 15,
+                                widthFactor: .88,
+                                alignment: Alignment.center,
+                              ),
+                              const SizedBox(height: 6),
+                              const SkeletonLine(
+                                height: 15,
+                                widthFactor: .72,
+                                alignment: Alignment.center,
+                              ),
+                              const SizedBox(height: 24),
+                              ChipsGridSkeleton(
+                                cellHeight: _cellExtent(_phone),
+                                radius: _phone.cellRadius,
+                                gap: _phone.cellGap,
+                                columns: _phone.columns,
+                                rows: 2,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1306,12 +1353,36 @@ class _DetailPageState extends State<DetailPage> {
     ),
   );
 
-  Widget _episodeStatus(DramaDetails details, {bool autofocus = false}) =>
-      FadeSwitcher(
-        child: details.loading
-            ? const StatusView.loading(key: ValueKey('loading'))
-            : _episodeError(details, autofocus),
-      );
+  Widget _episodeStatus(
+    DramaDetails details, {
+    bool autofocus = false,
+    _Metrics? metrics,
+    double gutter = 0,
+  }) => FadeSwitcher(
+    child: details.loading
+        ? _episodeSkeleton(metrics, gutter)
+        : _episodeError(details, autofocus),
+  );
+
+  /// 集數載入中：跟真實選集格同尺寸嘅骨架格仔。
+  /// metrics 為 null 時係電視版（格高 48、10 列）。
+  Widget _episodeSkeleton(_Metrics? m, double gutter) => Padding(
+    key: const ValueKey('loading'),
+    padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 24),
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: Shimmer(
+        child: ChipsGridSkeleton(
+          cellHeight: m == null ? 48 : _cellExtent(m),
+          radius: m?.cellRadius ?? 10,
+          gap: m?.cellGap ?? 10,
+          columns: m?.columns ?? 10,
+          cellWidth: m?.cellWidth ?? 72,
+          rows: 3,
+        ),
+      ),
+    ),
+  );
 
   Widget _episodeError(DramaDetails details, bool autofocus) {
     return ErrorStatusView(
@@ -1371,8 +1442,216 @@ class _DetailPageState extends State<DetailPage> {
       ),
       if (details.currentIndex case final current?)
         TextButton(onPressed: () => _locate(current), child: Text(zh('定位当前'))),
+      if (MediaQuery.sizeOf(context).width >= 720)
+        IconButton(
+          tooltip: zh('选集面板'),
+          onPressed: _openEpisodeDrawer,
+          icon: const Icon(Icons.view_sidebar_rounded),
+        ),
     ],
   );
+
+  /// 主演陣容（模組 detail() 申報 cast 先顯示）：圓形頭像（冇圖以
+  /// 首字佔位）＋演員名＋飾演角色，橫向捲動，置於選集上方。
+  Widget _castSection(DramaDetails details, _Metrics m) {
+    final colors = Theme.of(context).colorScheme;
+    final cast = details.cast;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                zh('主演阵容'),
+                style: TextStyle(
+                  fontSize: m.meta + 3,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${cast.length} 位',
+                style: TextStyle(
+                  fontSize: m.meta,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 118,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: cast.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 16),
+              itemBuilder: (context, index) {
+                final member = cast[index];
+                final initial = String.fromCharCode(member.name.runes.first);
+                return SizedBox(
+                  width: 76,
+                  child: Column(
+                    children: [
+                      ClipOval(
+                        child: SizedBox(
+                          width: 60,
+                          height: 60,
+                          child: member.avatar.isEmpty
+                              ? ColoredBox(
+                                  color: colors.primaryContainer,
+                                  child: Center(
+                                    child: Text(
+                                      initial,
+                                      style: TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.onPrimaryContainer,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : Image.network(
+                                  member.avatar,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => ColoredBox(
+                                    color: colors.primaryContainer,
+                                    child: Center(
+                                      child: Text(
+                                        initial,
+                                        style: TextStyle(
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.onPrimaryContainer,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        member.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: m.meta,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (member.role.isNotEmpty)
+                        Text(
+                          '${zh('饰')} ${member.role}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: m.meta - 1,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openEpisodeDrawer() {
+    _scaffoldKey.currentState?.openEndDrawer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_episodeDrawerScroll.hasClients) return;
+      final current = _details?.currentIndex ?? 0;
+      final position = _episodeDrawerScroll.position;
+      _episodeDrawerScroll.jumpTo(
+        (current * 52.0 - 104).clamp(0.0, position.maxScrollExtent),
+      );
+    });
+  }
+
+  /// 右側滑出選集面板（闊屏用）：全部集數列表，現集高亮加剔號，撳即播。
+  Widget _episodeDrawer(DramaDetails details) {
+    final colors = Theme.of(context).colorScheme;
+    final current = details.currentIndex;
+    final named = episodesNamed(details.episodes);
+    return Drawer(
+      width: 320,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      zh(_novel ? '选章' : _comic ? '选话' : '选集'),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: zh('关闭'),
+                    onPressed: () =>
+                        _scaffoldKey.currentState?.closeEndDrawer(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                controller: _episodeDrawerScroll,
+                itemExtent: 52,
+                itemCount: details.episodes.length,
+                itemBuilder: (context, index) {
+                  final episode = details.episodes[index];
+                  final isCurrent = index == current;
+                  return ListTile(
+                    title: Text(
+                      named || _comic || _novel
+                          ? zh(episode.title)
+                          : '${episode.number}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: isCurrent
+                            ? FontWeight.w700
+                            : FontWeight.normal,
+                      ),
+                    ),
+                    trailing: isCurrent
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: colors.primary,
+                            size: 20,
+                          )
+                        : null,
+                    selected: isCurrent,
+                    selectedTileColor: colors.primaryContainer,
+                    onTap: () {
+                      _scaffoldKey.currentState?.closeEndDrawer();
+                      unawaited(_play(index));
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _seasonRow(DramaDetails details, _Metrics m) => SeasonStrip(
     seasons: details.seasons,

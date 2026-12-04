@@ -776,9 +776,10 @@ class _SearchPageState extends State<SearchPage> {
   ) {
     if (results.items.isEmpty) {
       if (results.loading) {
-        return const StatusView.loading(
-          key: ValueKey('loading'),
-          title: '正在搜索',
+        return DramaGridSkeleton(
+          key: const ValueKey('loading'),
+          coverAspect: widget.store.coverCardAspectSearch,
+          padding: EdgeInsets.fromLTRB(inset, television ? 16 : 8, inset, 0),
         );
       } else if (results.error.isNotEmpty) {
         return ErrorStatusView(
@@ -868,30 +869,28 @@ class _SearchPageState extends State<SearchPage> {
           icon: Icons.search_off_rounded,
         );
       }
-      // 首个结果还没回来：给转圈 + 实时进度，让用户知道在搜哪些站源。
-      return Center(
+      // 首个结果还没回来：顶部实时进度 + 海报骨架屏，
+      // 让用户知道在搜哪些站源，结果回来直接换成真卡。
+      return Column(
         key: const ValueKey('all-loading'),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox.square(
-                dimension: 32,
-                child: CircularProgressIndicator(strokeWidth: 3),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                zh('正在搜索全部源'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              if (progress != null && progress.total > 0) ...[
-                const SizedBox(height: 16),
-                _crossHeader(context, progress, _crossError),
-              ],
-            ],
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 12, inset, 0),
+            child: progress != null && progress.total > 0
+                ? _crossHeader(context, progress, _crossError)
+                : Text(
+                    zh('正在搜索全部源'),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
           ),
-        ),
+          Expanded(
+            child: DramaGridSkeleton(
+              coverAspect: widget.store.coverCardAspectSearch,
+              padding: EdgeInsets.fromLTRB(inset, 12, inset, 0),
+            ),
+          ),
+        ],
       );
     }
     return LayoutBuilder(

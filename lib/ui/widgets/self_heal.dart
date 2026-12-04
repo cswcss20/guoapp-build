@@ -222,7 +222,12 @@ class ErrorStatusView extends StatelessWidget {
 ///
 /// 平台不支持时返回 null，自愈引导会自动隐藏「完成人机验证」按钮。
 Future<bool> Function(String source)? webViewVerifier(BuildContext context) {
-  final repository = AppScope.of(context).repository;
+  final scope = AppScope.of(context);
+  final repository = scope.repository;
   if (!repository.supportsWebViewVerify) return null;
-  return repository.verifySource;
+  return (source) async {
+    final ok = await repository.verifySource(source);
+    if (ok) scope.store?.markVerified(source);
+    return ok;
+  };
 }

@@ -26,6 +26,7 @@ class SourceModule {
     this.shortVideo = false,
     this.baseUrl = '',
     this.installed = false,
+    this.bundled = false,
     this.previous = '',
     this.token = '',
     this.error = '',
@@ -62,6 +63,7 @@ class SourceModule {
     shortVideo: json['shortVideo'] == true,
     baseUrl: json['baseUrl'] as String? ?? '',
     installed: json['installed'] == true,
+    bundled: json['bundled'] == true,
     encrypted: json['encrypted'] == true,
     previous: json['previous'] as String? ?? '',
     token: json['token'] as String? ?? '',
@@ -99,6 +101,10 @@ class SourceModule {
   final bool shortVideo;
   final String baseUrl;
   final bool installed;
+
+  /// 隨安裝包派送的內置模組（核心 bundled 目錄）：首次啟動自動
+  /// 安裝，唔可以卸載（只可以停用），可以經商店更新。
+  final bool bundled;
 
   /// 檔案以帳號密鑰加密儲存（加密派送）：登入後先可用，登出後
   /// 顯示不可用。

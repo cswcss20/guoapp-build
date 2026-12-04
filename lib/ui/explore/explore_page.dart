@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import '../../drama_feed.dart';
 import '../../explore_feed.dart';
-import '../../live/live_page.dart';
 import '../../local_store.dart';
 import '../../zh_script.dart';
 import '../../models.dart';
@@ -195,11 +194,6 @@ class ExplorePageState extends State<ExplorePage> {
                   .catchError((Object _) {}),
             ),
           ),
-        BarButton(
-          icon: Icons.live_tv_rounded,
-          tooltip: zh('直播'),
-          onPressed: () => unawaited(openLive(context, store: widget.store, greenMode: !widget.store.showAdultContent)),
-        ),
         if (desktop)
           BarButton(
             icon: Icons.refresh_rounded,
@@ -266,6 +260,11 @@ class ExplorePageState extends State<ExplorePage> {
           ),
         );
       }
+      final inset = switch (form) {
+        FormFactor.phone => 16.0,
+        FormFactor.pad || FormFactor.window => 24.0,
+        FormFactor.television => televisionInset,
+      };
       if (explore.tabs.isEmpty) {
         // No "全部" placeholder tab any more: while categories load
         // show a loading state, and if the module returns none show
@@ -290,18 +289,24 @@ class ExplorePageState extends State<ExplorePage> {
                           action: '刷新',
                           onAction: () => unawaited(explore.refresh()),
                         )
-                      : const StatusView.loading(title: '正在加载分类'),
+                      : DramaGridSkeleton(
+                          coverAspect: widget.store.coverCardAspectFor(
+                            source.id,
+                            '',
+                          ),
+                          padding: EdgeInsets.fromLTRB(
+                            inset,
+                            desktop ? 20 : 16,
+                            inset,
+                            0,
+                          ),
+                        ),
                 ),
               ],
             ),
           ),
         );
       }
-      final inset = switch (form) {
-        FormFactor.phone => 16.0,
-        FormFactor.pad || FormFactor.window => 24.0,
-        FormFactor.television => televisionInset,
-      };
       final tabs = Padding(
         padding: EdgeInsets.symmetric(
           horizontal: form == FormFactor.phone ? 0 : inset,

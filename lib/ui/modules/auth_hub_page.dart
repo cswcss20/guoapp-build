@@ -8,6 +8,7 @@ import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../settings/captcha_account_view.dart';
 import '../widgets/page_header.dart';
+import '../widgets/skeleton.dart';
 import 'browser_auth_view.dart';
 import 'module_form_login_view.dart';
 
@@ -30,7 +31,20 @@ class _AuthHubPageState extends State<AuthHubPage> {
   @override
   void initState() {
     super.initState();
+    // 登入/驗證完成會寫入 store（markVerified/markLoginSaved），
+    // 聽住 store 變化即時刷新狀態，返嚟呢頁唔使手動重入。
+    widget.store.addListener(_onStoreChanged);
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _refresh() async {
@@ -68,7 +82,10 @@ class _AuthHubPageState extends State<AuthHubPage> {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
-            const PageHeader(title: '登入與驗證'),
+            PageHeader(
+              title: '登入與驗證',
+              onBack: () => Navigator.of(context).maybePop(),
+            ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -76,8 +93,8 @@ class _AuthHubPageState extends State<AuthHubPage> {
               )
             else if (modules == null)
               const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: CircularProgressIndicator()),
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: SkeletonList(avatar: true, metaLines: 1),
               )
             else ...[
               _section(
@@ -88,6 +105,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
                   for (final module in logins)
                     _LoginCard(
                       module: module,
+                      store: widget.store,
                       onSaved: () => setState(() {}),
                     ),
                 ],
@@ -99,7 +117,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
                   '${verifies.length} 個需要驗證的模組',
                   [
                     for (final module in verifies)
-                      _VerifyCard(module: module),
+                      _VerifyCard(module: module, store: widget.store),
                   ],
                 ),
               if (logins.isEmpty && verifies.isEmpty)
@@ -166,9 +184,24 @@ String _authTypeLabel(SourceModule module) {
   return auth.autoSave ? '瀏覽器驗證登入' : '瀏覽器登入';
 }
 
+/// 相對時間顯示（剛剛 / X 分鐘前 / X 小時前 / X 日前 / 日期）。
+String _relativeTime(DateTime time) {
+  final diff = DateTime.now().difference(time);
+  if (diff.inMinutes < 1) return '剛剛';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} 分鐘前';
+  if (diff.inHours < 24) return '${diff.inHours} 小時前';
+  if (diff.inDays < 30) return '${diff.inDays} 日前';
+  return '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
+}
+
 class _LoginCard extends StatelessWidget {
-  const _LoginCard({required this.module, required this.onSaved});
+  const _LoginCard({
+    required this.module,
+    required this.store,
+    required this.onSaved,
+  });
   final SourceModule module;
+  final LocalStore store;
   final VoidCallback onSaved;
 
   @override
@@ -177,30 +210,7 @@ class _LoginCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final auth = module.effectiveAuth!;
     final repository = AppScope.of(context).repository;
-    Widget? button;
-    if (auth.isCaptcha) {
-      button = captchaAccountAvailable(module.id)
-          ? CaptchaAccountButton(source: module.id, label: auth.entryLabel)
-          : null;
-    } else if (auth.isForm) {
-      button = ModuleFormLoginButton(
-        source: module.id,
-        label: auth.entryLabel,
-        onSaved: () {
-          LibraryLogin.invalidate(module.id);
-          onSaved();
-        },
-      );
-    } else if (auth.isBrowser && WebViewBridge.supported) {
-      button = BrowserAuthButton(
-        source: module.id,
-        label: auth.entryLabel,
-        onSaved: () {
-          LibraryLogin.invalidate(module.id);
-          onSaved();
-        },
-      );
-    }
+    final savedAt = store.loginSavedAt(module.id);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -219,34 +229,78 @@ class _LoginCard extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    zh('${module.name} 登入'),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  FutureBuilder<bool>(
-                    future: LibraryLogin.loggedIn(repository, module.id),
-                    builder: (context, snapshot) {
-                      final state = snapshot.hasData
-                          ? (snapshot.data! ? '已登入' : '未登入')
-                          : '登入狀態未知';
-                      return Text(
-                        zh('${_authTypeLabel(module)} · $state'),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
+              child: FutureBuilder<bool?>(
+                future: LibraryLogin.loggedInOrNull(repository, module.id),
+                builder: (context, snapshot) {
+                  final loggedIn = snapshot.data;
+                  // 狀態優先序：模組確認已登入 > 本機保存過登入狀態
+                  // （模組查唔到/回未登入時誠實顯示保存時間）> 未登入
+                  // > 未知。掣喺已登入/已保存時變「重新登入」。
+                  final done = loggedIn == true || savedAt != null;
+                  final state = loggedIn == true
+                      ? '已登入'
+                      : savedAt != null
+                      ? '已保存登入狀態 · ${_relativeTime(savedAt)}'
+                      : loggedIn == false
+                      ? '未登入'
+                      : '登入狀態未知';
+                  Widget? button;
+                  if (auth.isCaptcha) {
+                    button = captchaAccountAvailable(module.id)
+                        ? CaptchaAccountButton(
+                            source: module.id,
+                            label: auth.entryLabel,
+                          )
+                        : null;
+                  } else if (auth.isForm) {
+                    button = ModuleFormLoginButton(
+                      source: module.id,
+                      label: done ? '重新登入' : auth.entryLabel,
+                      onSaved: () {
+                        LibraryLogin.invalidate(module.id);
+                        onSaved();
+                      },
+                    );
+                  } else if (auth.isBrowser && WebViewBridge.supported) {
+                    button = BrowserAuthButton(
+                      source: module.id,
+                      label: done ? '重新登入' : auth.entryLabel,
+                      onSaved: () {
+                        LibraryLogin.invalidate(module.id);
+                        onSaved();
+                      },
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              zh('${module.name} 登入'),
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              zh('${_authTypeLabel(module)} · $state'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: done
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                  ),
-                ],
+                      ),
+                      if (button != null) button,
+                    ],
+                  );
+                },
               ),
             ),
-            if (button != null) button,
           ],
         ),
       ),
@@ -255,13 +309,15 @@ class _LoginCard extends StatelessWidget {
 }
 
 class _VerifyCard extends StatelessWidget {
-  const _VerifyCard({required this.module});
+  const _VerifyCard({required this.module, required this.store});
   final SourceModule module;
+  final LocalStore store;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final verifiedAt = store.verifiedAt(module.id);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -285,9 +341,15 @@ class _VerifyCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    zh('瀏覽器驗證（攞頁前過站方檢查）'),
+                    zh(
+                      verifiedAt != null
+                          ? '已驗證 · ${_relativeTime(verifiedAt)}'
+                          : '瀏覽器驗證（攞頁前過站方檢查）',
+                    ),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                      color: verifiedAt != null
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -298,6 +360,7 @@ class _VerifyCard extends StatelessWidget {
                 final repository = AppScope.of(context).repository;
                 try {
                   final ok = await repository.verifySource(module.id);
+                  if (ok) store.markVerified(module.id);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -314,7 +377,7 @@ class _VerifyCard extends StatelessWidget {
                 }
               },
               icon: const Icon(Icons.public_rounded),
-              label: Text(zh('去驗證')),
+              label: Text(zh(verifiedAt != null ? '重新驗證' : '去驗證')),
             ),
           ],
         ),

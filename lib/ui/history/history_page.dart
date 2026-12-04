@@ -15,6 +15,7 @@ import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
+import '../widgets/scroll_arrows.dart';
 import '../widgets/search_field.dart';
 import '../widgets/status_view.dart';
 
@@ -305,10 +306,13 @@ class _HistoryPageState extends State<HistoryPage> {
       for (final site in view.sources) _sourceChip(site.id, site.name, view),
     ];
     if (scroll) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.fromLTRB(inset, 4, inset, 8),
-        child: Row(spacing: 8, children: chips),
+      return HorizontalScrollArrows(
+        builder: (context, controller) => SingleChildScrollView(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.fromLTRB(inset, 4, inset, 8),
+          child: Row(spacing: 8, children: chips),
+        ),
       );
     }
     return Padding(

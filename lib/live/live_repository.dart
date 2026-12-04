@@ -15,7 +15,7 @@ class LiveRepository {
     : _http = http ?? LiveHttp();
 
   /// 模組直播源的數據通道（categories/catalog/detail/resolve）。
-  /// 由 openLive 在開啟直播頁時注入；未注入時模組源會報錯，
+  /// 由 LiveTabPage 在掛載直播標籤頁時注入；未注入時模組源會報錯，
   /// 內置源不受影響。
   AppRepository? appRepository;
 

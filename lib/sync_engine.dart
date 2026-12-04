@@ -324,10 +324,14 @@ class SyncEngine extends ChangeNotifier {
   ) async {
     if (plan.install.isEmpty && plan.uninstall.isEmpty) return;
     try {
-      final installed = {
-        for (final module in await repository.modules()) module.id,
+      final installedModules = {
+        for (final module in await repository.modules()) module.id: module,
       };
+      final installed = installedModules.keys.toSet();
       for (final id in plan.uninstall) {
+        // 內置模組唔跟同步刪除：每部機都有，舊版本裝置嘅墓碑唔可以
+        // 卸載咗佢（核心亦會拒絕）；停用狀態經 enabled payload 同步。
+        if (installedModules[id]?.bundled ?? false) continue;
         if (!installed.contains(id)) continue;
         try {
           await repository.uninstallModule(id);

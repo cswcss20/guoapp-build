@@ -68,6 +68,9 @@ class _ModuleFormLoginButtonState extends State<ModuleFormLoginButton> {
     if (status != null && mounted) {
       setState(() => _status = status);
       LibraryLogin.invalidate(widget.source);
+      if (status['loggedIn'] == true) {
+        AppScope.of(context).store?.markLoginSaved(widget.source);
+      }
       widget.onSaved?.call();
     }
   }
@@ -81,6 +84,7 @@ class _ModuleFormLoginButtonState extends State<ModuleFormLoginButton> {
         {},
       );
       LibraryLogin.invalidate(widget.source);
+      AppScope.of(context).store?.clearAuthStatus(widget.source);
       if (mounted) setState(() => _status = status);
     } catch (failure) {
       if (mounted) {

@@ -187,6 +187,14 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
         'ua': ua,
       });
       LibraryLogin.invalidate(widget.source);
+      // 記錄本機完成時間，登入與驗證中心顯示「已驗證/已保存」用：
+      // 自動保存型係驗證完成，手動保存型係登入狀態已保存。
+      final store = AppScope.of(context).store;
+      if (_autoSave) {
+        store?.markVerified(widget.source);
+      } else {
+        store?.markLoginSaved(widget.source);
+      }
       // 申報 bridge=true 時同時登記 WebView 桥接：之后该域名的主机
       // 请求改走真浏览器抓页，直连被 Cloudflare 挡时也能拿到页面。
       // 登记失败不影响上面的保存。帳號登入來源唔申報 bridge：
@@ -229,6 +237,7 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
     try {
       await _repository.sourceAccount(widget.source, 'clearCookies', {});
       LibraryLogin.invalidate(widget.source);
+      AppScope.of(context).store?.clearAuthStatus(widget.source);
       await CookieManager.instance().deleteCookies(url: WebUri(_authUrl));
       _poll?.cancel();
       if (mounted) {

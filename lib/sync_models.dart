@@ -24,7 +24,7 @@ const defaultSyncServerUrl = 'https://sync.happyav.eu.org';
 const legacySyncServerUrl = 'http://152.69.197.88:8788';
 
 /// 全域設定入面唔同步的 key（裝置/版本級狀態）。
-const syncExcludedGlobalKeys = {'acceptedTerms', 'ignoredUpdate'};
+const syncExcludedGlobalKeys = {'acceptedTerms', 'ignoredUpdate', 'authStatusAt'};
 
 /// 單用戶設定入面唔同步的 key（裝置級：當前探索來源、搜尋記錄）。
 const syncExcludedUserKeys = {'source', 'recentSearches'};

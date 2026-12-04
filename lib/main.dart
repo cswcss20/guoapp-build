@@ -35,6 +35,9 @@ Future<void> main() async {
     enablePortableData();
     if (portableDataPath == null) await migrateWindowsData();
     await windowManager.ensureInitialized();
+    // 自訂標題列（lib/ui/shell/window_title_bar.dart）接管，隱藏原生 bar，
+    // 邊框縮放由 window_manager 保留。
+    await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
     await rememberWindowFrame();
   }
   if (Platform.isMacOS) {

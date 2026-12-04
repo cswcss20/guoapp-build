@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -45,11 +46,14 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   bool get _paged => _mode != 'scroll';
   bool get _dual => _mode == 'dual';
   bool _fullscreen = false;
-  bool _autoPlay = false;
-  late int _autoInterval = widget.store.comicAutoInterval;
-  Timer? _autoTimer;
+
+  /// 顯示比例：0 = 適應寬度，否則固定比例（持久化喺 comicZoomRatio）。
+  late double _zoomRatio = widget.store.comicZoomRatio;
+  DateTime? _lastWheelTurn;
   int _currentPage = 0;
   int _generation = 0;
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _drawerScrollController = ScrollController();
   final _scrollController = ScrollController();
   PageController? _pageController;
   Timer? _saveTimer;
@@ -80,13 +84,13 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   @override
   void dispose() {
     _saveTimer?.cancel();
-    _autoTimer?.cancel();
     if (_fullscreen) {
       unawaited(
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
       );
     }
     _saveProgress();
+    _drawerScrollController.dispose();
     _scrollController.dispose();
     _pageController?.dispose();
     super.dispose();
@@ -271,57 +275,32 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     );
   }
 
-  void _toggleAutoPlay() {
-    setState(() => _autoPlay = !_autoPlay);
-    _autoTimer?.cancel();
-    if (!_autoPlay) return;
-    _autoTimer = Timer.periodic(Duration(seconds: _autoInterval), (_) {
-      if (!mounted || _pages.isEmpty) return;
-      _advancePage();
-    });
+  void _setZoomRatio(double ratio) {
+    if (ratio == _zoomRatio) return;
+    setState(() => _zoomRatio = ratio);
+    unawaited(widget.store.setComicZoomRatio(ratio));
   }
 
-  void _setAutoInterval(int seconds) {
-    setState(() => _autoInterval = seconds);
-    unawaited(widget.store.setComicAutoInterval(seconds));
-    if (_autoPlay) {
-      _autoTimer?.cancel();
-      _autoTimer = Timer.periodic(Duration(seconds: seconds), (_) {
-        if (!mounted || _pages.isEmpty) return;
-        _advancePage();
-      });
-    }
-  }
-
-  void _advancePage() {
+  /// 普通滾輪（冇撳 Ctrl）：分頁模式翻頁，條漫模式捲動列表。
+  /// 縮放只經 pinch / Ctrl+滾輪 / 雙擊，喺 [_ZoomablePage] 處理。
+  void _handleWheel(Offset delta) {
+    final d = delta.dy != 0 ? delta.dy : delta.dx;
+    if (d == 0) return;
     if (_paged) {
-      final controller = _pageController;
-      if (controller == null || !controller.hasClients) return;
-      final max = _dual ? _spreadCount - 1 : _pages.length - 1;
-      if (_currentSpread >= max) {
-        if (_hasNext) {
-          _switchChapter(_chapterIndex + 1);
-        } else {
-          _toggleAutoPlay();
-        }
+      final now = DateTime.now();
+      if (_lastWheelTurn != null &&
+          now.difference(_lastWheelTurn!) <
+              const Duration(milliseconds: 350)) {
         return;
       }
-      unawaited(
-        controller.nextPage(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        ),
-      );
+      _lastWheelTurn = now;
+      _stepPage(d > 0 ? 1 : -1);
     } else {
-      if (_currentPage + 1 >= _pages.length) {
-        if (_hasNext) {
-          _switchChapter(_chapterIndex + 1);
-        } else {
-          _toggleAutoPlay();
-        }
-        return;
-      }
-      _scrollToPage(_currentPage + 1);
+      if (!_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      _scrollController.jumpTo(
+        (position.pixels + d).clamp(0.0, position.maxScrollExtent),
+      );
     }
   }
 
@@ -346,7 +325,23 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     }
   }
 
-  Future<void> _showChapterList() async {
+  /// 闊屏（>= 720）用右側滑出面板選話，窄屏保留底部彈出列表。
+  void _showChapterList() {
+    if (MediaQuery.sizeOf(context).width >= 720) {
+      _scaffoldKey.currentState?.openEndDrawer();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_drawerScrollController.hasClients) return;
+        final position = _drawerScrollController.position;
+        _drawerScrollController.jumpTo(
+          (_chapterIndex * 52.0 - 104).clamp(0.0, position.maxScrollExtent),
+        );
+      });
+      return;
+    }
+    unawaited(_showChapterSheet());
+  }
+
+  Future<void> _showChapterSheet() async {
     final picked = await showModalBottomSheet<int>(
       context: context,
       builder: (sheetContext) => SafeArea(
@@ -368,6 +363,80 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     if (picked != null && picked != _chapterIndex) _switchChapter(picked);
   }
 
+  Widget _chapterDrawer() {
+    return Drawer(
+      width: 320,
+      backgroundColor: const Color(0xFF141414),
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      zh('目录'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: zh('关闭'),
+                    onPressed: () =>
+                        _scaffoldKey.currentState?.closeEndDrawer(),
+                    color: Colors.white70,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                controller: _drawerScrollController,
+                itemExtent: 52,
+                itemCount: widget.episodes.length,
+                itemBuilder: (context, index) {
+                  final current = index == _chapterIndex;
+                  return ListTile(
+                    title: Text(
+                      zh(widget.episodes[index].title),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: current ? Colors.white : Colors.white70,
+                        fontWeight: current
+                            ? FontWeight.w700
+                            : FontWeight.normal,
+                      ),
+                    ),
+                    trailing: current
+                        ? const Icon(
+                            Icons.check_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          )
+                        : null,
+                    selected: current,
+                    selectedTileColor: Colors.white24,
+                    onTap: () {
+                      _scaffoldKey.currentState?.closeEndDrawer();
+                      if (index != _chapterIndex) _switchChapter(index);
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _pageContent(int index, {required bool scrollable}) {
     final path = _paths[index];
     if (path == null) {
@@ -380,10 +449,11 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     }
     return _ZoomablePage(
       scrollable: scrollable,
+      zoomRatio: _zoomRatio,
       onZoomChanged: (zoomed) => _onPageZoomChanged(index, zoomed),
+      onWheel: _handleWheel,
       child: Image.file(
         File(path),
-        width: double.infinity,
         fit: BoxFit.fitWidth,
         errorBuilder: (context, error, stack) => _pageError(index, error),
       ),
@@ -505,8 +575,28 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     );
   }
 
-  Widget _modeButton(String mode, String label, IconData icon) {
+  Widget _modeButton(
+    String mode,
+    String label,
+    IconData icon, {
+    bool compact = false,
+  }) {
     final selected = _mode == mode;
+    if (compact) {
+      return IconButton(
+        tooltip: zh(label),
+        onPressed: _pages.isEmpty ? null : () => _setMode(mode),
+        icon: Icon(icon, size: 18),
+        color: selected ? Colors.black : Colors.white70,
+        style: IconButton.styleFrom(
+          backgroundColor: selected ? Colors.white : Colors.transparent,
+          shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      );
+    }
     return TextButton.icon(
       onPressed: _pages.isEmpty ? null : () => _setMode(mode),
       icon: Icon(icon, size: 16),
@@ -522,26 +612,43 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     );
   }
 
+  Widget _zoomRatioMenu() {
+    final label = _zoomRatio <= 0
+        ? zh('适应宽度')
+        : '${(_zoomRatio * 100).round()}%';
+    return PopupMenuButton<double>(
+      tooltip: zh('显示比例'),
+      initialValue: _zoomRatio,
+      onSelected: _setZoomRatio,
+      itemBuilder: (context) => [
+        PopupMenuItem(value: 0, child: Text(zh('适应宽度'))),
+        for (final ratio in const [1.0, 1.25, 1.5, 2.0])
+          PopupMenuItem(
+            value: ratio,
+            child: Text('${(ratio * 100).round()}%'),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Text(
+          label,
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+      ),
+    );
+  }
+
   Widget _bottomBar() {
     return Material(
       color: Colors.black,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 4,
-                children: [
-                  _modeButton('single', '单页', Icons.view_carousel_rounded),
-                  _modeButton('dual', '双页', Icons.view_column_rounded),
-                  _modeButton('scroll', '条漫', Icons.view_day_rounded),
-                ],
-              ),
-              Row(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 640;
+              return Row(
                 children: [
                   IconButton(
                     tooltip: zh('上一话'),
@@ -557,6 +664,24 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
                     color: Colors.white,
                     icon: const Icon(Icons.chevron_left_rounded),
                   ),
+                  _modeButton(
+                    'single',
+                    '单页',
+                    Icons.view_carousel_rounded,
+                    compact: compact,
+                  ),
+                  _modeButton(
+                    'dual',
+                    '双页',
+                    Icons.view_column_rounded,
+                    compact: compact,
+                  ),
+                  _modeButton(
+                    'scroll',
+                    '条漫',
+                    Icons.view_day_rounded,
+                    compact: compact,
+                  ),
                   Expanded(
                     child: Text(
                       '${_currentPage + 1} / ${_pages.length}',
@@ -567,35 +692,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
                       ),
                     ),
                   ),
-                  PopupMenuButton<int>(
-                    tooltip: zh('自动播放间隔'),
-                    initialValue: _autoInterval,
-                    onSelected: _setAutoInterval,
-                    itemBuilder: (context) => [
-                      for (final seconds in const [3, 5, 8, 12])
-                        PopupMenuItem(
-                          value: seconds,
-                          child: Text(zh('$seconds 秒')),
-                        ),
-                    ],
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        '${_autoInterval}s',
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: zh(_autoPlay ? '暂停自动播放' : '自动播放'),
-                    onPressed: _toggleAutoPlay,
-                    color: _autoPlay ? Colors.amber : Colors.white,
-                    icon: Icon(
-                      _autoPlay
-                          ? Icons.pause_circle_rounded
-                          : Icons.play_circle_rounded,
-                    ),
-                  ),
+                  _zoomRatioMenu(),
                   IconButton(
                     tooltip: zh('下一页'),
                     onPressed: _currentPage + 1 < _pages.length
@@ -613,8 +710,8 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
                     icon: const Icon(Icons.skip_next_rounded),
                   ),
                 ],
-              ),
-            ],
+              );
+            },
           ),
         ),
       ),
@@ -624,7 +721,9 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: Colors.black,
+      endDrawer: _chapterDrawer(),
       appBar: _fullscreen
           ? null
           : AppBar(
@@ -711,12 +810,22 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
 /// keeps handling single-finger drags; once zoomed in, [onZoomChanged]
 /// reports true so the parent can lock its own scrolling and let this
 /// widget pan instead.
+///
+/// Display size follows [zoomRatio]: 0 = fit viewport width; otherwise the
+/// image renders at a fixed width (ratio × min(viewport width, 800)) so
+/// enlarging the window past 800 logical px does not grow the image.
+///
+/// Plain mouse wheel never zooms: it is forwarded to [onWheel] (page turn /
+/// list scroll) or, while zoomed, pans vertically. Ctrl+wheel still zooms
+/// through the [InteractiveViewer].
 class _ZoomablePage extends StatefulWidget {
   const _ZoomablePage({
     super.key,
     required this.child,
     required this.onZoomChanged,
     this.scrollable = false,
+    this.zoomRatio = 0,
+    this.onWheel,
   });
 
   final Widget child;
@@ -725,6 +834,12 @@ class _ZoomablePage extends StatefulWidget {
   /// Paged mode wraps the image in a vertical scroll view so pages taller
   /// than the viewport can still be scrolled at 1x.
   final bool scrollable;
+
+  /// 0 = 適應寬度；否則固定顯示比例（1.0 / 1.25 / 1.5 / 2.0）。
+  final double zoomRatio;
+
+  /// 普通滾輪（冇撳 Ctrl、未縮放）嘅處理：分頁模式翻頁、條漫模式捲動。
+  final ValueChanged<Offset>? onWheel;
 
   @override
   State<_ZoomablePage> createState() => _ZoomablePageState();
@@ -827,34 +942,91 @@ class _ZoomablePageState extends State<_ZoomablePage>
     );
   }
 
+  /// 攔截普通滾輪，唔畀 InteractiveViewer 用嚟縮放。呢個 Listener 係
+  /// 最內層，PointerSignalResolver 會先揀佢；撳住 Ctrl 就唔登記，
+  /// 交返 InteractiveViewer 做 Ctrl+滾輪縮放。
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (HardwareKeyboard.instance.isControlPressed) return;
+    PointerSignalResolver.instance.register(event, (_) {
+      if (!mounted) return;
+      if (_zoomed) {
+        final box = _viewerKey.currentContext?.findRenderObject() as RenderBox?;
+        if (box == null || !box.hasSize) return;
+        final matrix = _controller.value;
+        final scale = _scale;
+        final offset = Offset(
+          matrix.storage[12],
+          matrix.storage[13] - event.scrollDelta.dy,
+        );
+        final clamped = _clampOffset(offset, scale, box.size);
+        _controller.value = Matrix4.identity()
+          ..translateByDouble(clamped.dx, clamped.dy, 0, 1)
+          ..scaleByDouble(scale, scale, scale, 1);
+      } else {
+        widget.onWheel?.call(event.scrollDelta);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final content = widget.scrollable
-        ? Center(
-            child: SingleChildScrollView(
-              physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
-              child: widget.child,
-            ),
-          )
-        : widget.child;
-    return GestureDetector(
-      onDoubleTapDown: (details) => _doubleTapPosition = details.localPosition,
-      onDoubleTap: _toggleZoom,
-      child: InteractiveViewer(
-        key: _viewerKey,
-        transformationController: _controller,
-        minScale: _minScale,
-        maxScale: _maxScale,
-        panEnabled: _zoomed,
-        scaleEnabled: true,
-        onInteractionStart: (_) {
-          _animController.stop();
-          _syncZoomState();
-        },
-        onInteractionUpdate: (_) => _syncZoomState(),
-        onInteractionEnd: (_) => _syncZoomState(),
-        child: content,
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final ratio = widget.zoomRatio;
+        final displayWidth = ratio <= 0
+            ? available
+            : (available < 800 ? available : 800.0) * ratio;
+        final overflow = displayWidth > available + 0.5;
+        Widget inner = Listener(
+          onPointerSignal: _onPointerSignal,
+          child: SizedBox(width: displayWidth, child: widget.child),
+        );
+        if (overflow) {
+          inner = SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: inner,
+          );
+        } else {
+          inner = SizedBox(
+            width: available,
+            child: Center(child: inner),
+          );
+        }
+        final content = widget.scrollable
+            ? Center(
+                child: SingleChildScrollView(
+                  physics: _zoomed
+                      ? const NeverScrollableScrollPhysics()
+                      : null,
+                  child: inner,
+                ),
+              )
+            : inner;
+        return GestureDetector(
+          onDoubleTapDown: (details) =>
+              _doubleTapPosition = details.localPosition,
+          onDoubleTap: _toggleZoom,
+          child: InteractiveViewer(
+            key: _viewerKey,
+            transformationController: _controller,
+            minScale: _minScale,
+            maxScale: _maxScale,
+            panEnabled: _zoomed,
+            scaleEnabled: true,
+            onInteractionStart: (_) {
+              _animController.stop();
+              _syncZoomState();
+            },
+            onInteractionUpdate: (_) => _syncZoomState(),
+            onInteractionEnd: (_) => _syncZoomState(),
+            child: content,
+          ),
+        );
+      },
     );
   }
 }

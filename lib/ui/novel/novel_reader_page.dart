@@ -728,6 +728,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         backgroundColor: theme.background,
         foregroundColor: theme.foreground,
         surfaceTintColor: Colors.transparent,
+        // 有 drawer 時 AppBar 自動掣會變漢堡掣頂走返回掣，明確指定返
+        // 返回掣；目錄照樣經右邊「目录」掣開 drawer。
+        leading: BackButton(color: theme.foreground),
         title: Text(
           widget.drama.title,
           maxLines: 1,

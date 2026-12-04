@@ -10,6 +10,7 @@ import '../theme/motion.dart';
 import 'drama_tile.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
+import 'skeleton.dart';
 
 (int, double, double) _gridLayout(
   BuildContext context,
@@ -299,7 +300,8 @@ class FeedFooter extends StatelessWidget {
   }
 }
 
-class DramaGridSkeleton extends StatefulWidget {
+/// 海報網格骨架屏：跟真實網格同佈局嘅佔位卡，加流動高光。
+class DramaGridSkeleton extends StatelessWidget {
   const DramaGridSkeleton({
     super.key,
     required this.padding,
@@ -309,55 +311,21 @@ class DramaGridSkeleton extends StatefulWidget {
   final String coverAspect;
 
   @override
-  State<DramaGridSkeleton> createState() => _DramaGridSkeletonState();
-}
-
-class _DramaGridSkeletonState extends State<DramaGridSkeleton>
-    with SingleTickerProviderStateMixin {
-  late final _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
-  late final _opacity = Tween(
-    begin: .45,
-    end: 1.0,
-  ).animate(CurvedAnimation(parent: _pulse, curve: Motion.standard));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (Motion.reduced(context)) {
-      _pulse
-        ..stop()
-        ..value = 1;
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) => Semantics(
     label: '正在加载',
     child: ExcludeSemantics(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final padding = widget.padding;
           final width = constraints.maxWidth - padding.horizontal;
           final (columns, _, runSpacing) = _gridLayout(
             context,
             width,
-            landscape: widget.coverAspect == 'landscape',
+            landscape: coverAspect == 'landscape',
           );
           final extent = DramaTile.extentFor(
             context,
-            dramaTileWidth(context, width, coverAspect: widget.coverAspect),
-            coverAspect: widget.coverAspect,
+            dramaTileWidth(context, width, coverAspect: coverAspect),
+            coverAspect: coverAspect,
           );
           final rows = constraints.hasBoundedHeight
               ? ((constraints.maxHeight - padding.vertical) /
@@ -365,9 +333,7 @@ class _DramaGridSkeletonState extends State<DramaGridSkeleton>
                     .ceil()
                     .clamp(1, 12)
               : 4;
-          final fill = Theme.of(context).colorScheme.surfaceContainerHighest;
-          return FadeTransition(
-            opacity: _opacity,
+          return Shimmer(
             child: GridView.builder(
               primary: false,
               physics: const NeverScrollableScrollPhysics(),
@@ -375,11 +341,11 @@ class _DramaGridSkeletonState extends State<DramaGridSkeleton>
               gridDelegate: dramaGridDelegate(
                 context,
                 width,
-                coverAspect: widget.coverAspect,
+                coverAspect: coverAspect,
               ),
               itemCount: rows * columns,
               itemBuilder: (context, _) =>
-                  _SkeletonTile(fill: fill, coverAspect: widget.coverAspect),
+                  _SkeletonTile(coverAspect: coverAspect),
             ),
           );
         },
@@ -389,8 +355,7 @@ class _DramaGridSkeletonState extends State<DramaGridSkeleton>
 }
 
 class _SkeletonTile extends StatelessWidget {
-  const _SkeletonTile({required this.fill, this.coverAspect = 'portrait'});
-  final Color fill;
+  const _SkeletonTile({this.coverAspect = 'portrait'});
   final String coverAspect;
 
   @override
@@ -399,40 +364,19 @@ class _SkeletonTile extends StatelessWidget {
     final title = scaler.scale(DramaTile.titleStyle(context).fontSize!) * 1.3;
     final subtitle =
         scaler.scale(DramaTile.subtitleStyle(context).fontSize!) * 1.3;
-    Widget bar(double height, double width) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: SizedBox(
-        height: height,
-        child: FractionallySizedBox(
-          alignment: Alignment.centerLeft,
-          widthFactor: width,
-          heightFactor: .7,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-        ),
-      ),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AspectRatio(
           aspectRatio: coverCardAspectRatio(coverAspect),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+          // 跟 DramaTile 封面圓角一致。
+          child: const SkeletonBox(radius: 16),
         ),
         const SizedBox(height: 9),
-        bar(title, .9),
-        bar(title, .6),
+        SkeletonLine(height: title, widthFactor: .9),
+        SkeletonLine(height: title, widthFactor: .6),
         const SizedBox(height: 4),
-        bar(subtitle, .4),
+        SkeletonLine(height: subtitle, widthFactor: .4),
       ],
     );
   }

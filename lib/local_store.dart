@@ -775,6 +775,54 @@ class LocalStore extends ChangeNotifier {
   Future<void> setSortSourcesByLatency(bool value) =>
       _setting('sortSourcesByLatency', value);
 
+  /// 本機登入/驗證完成時間（裝置/IP 綁定，唔同步，見
+  /// syncExcludedGlobalKeys）：{source: {verified, loginSaved}}，
+  /// 值係 epoch 毫秒。登入與驗證中心用嚟顯示「已驗證 · 時間」同
+  /// 模組查唔到登入狀態時嘅「已保存登入狀態」。
+  Map<String, Map<String, int>> get _authStatusAt => switch (_settings['authStatusAt']) {
+    final Map raw => {
+      for (final entry in raw.entries)
+        if (entry.key is String && entry.value is Map)
+          entry.key as String: {
+            for (final inner in (entry.value as Map).entries)
+              if (inner.key is String && inner.value is num)
+                inner.key as String: (inner.value as num).round(),
+          },
+    },
+    _ => const {},
+  };
+
+  DateTime? _authTime(String source, String kind) {
+    final ms = _authStatusAt[source]?[kind];
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  DateTime? verifiedAt(String source) => _authTime(source, 'verified');
+  DateTime? loginSavedAt(String source) => _authTime(source, 'loginSaved');
+
+  Future<void> _markAuthStatus(String source, String kind) {
+    final all = {
+      for (final entry in _authStatusAt.entries) entry.key: {...entry.value},
+    };
+    (all[source] ??= {})[kind] = DateTime.now().millisecondsSinceEpoch;
+    return _setting('authStatusAt', all);
+  }
+
+  Future<void> markVerified(String source) =>
+      _markAuthStatus(source, 'verified');
+  Future<void> markLoginSaved(String source) =>
+      _markAuthStatus(source, 'loginSaved');
+
+  /// 清除 Cookie / 登出時清走該站源嘅本機登入/驗證時間。
+  Future<void> clearAuthStatus(String source) {
+    if (!_authStatusAt.containsKey(source)) return Future.value();
+    final all = {
+      for (final entry in _authStatusAt.entries)
+        if (entry.key != source) entry.key: {...entry.value},
+    };
+    return _setting('authStatusAt', all);
+  }
+
   Future<void> setSourceOrder(List<String> order) {
     if (order.any((id) => !validSourceId(id))) {
       return Future.error(StateError('站源无效'));
@@ -1069,10 +1117,16 @@ class LocalStore extends ChangeNotifier {
     return value == 'single' || value == 'dual' ? value as String : 'scroll';
   }
 
-  /// 漫畫自動翻頁間隔（秒）。
+  /// 漫畫自動翻頁間隔（秒）。（自動播放功能已移除，保留讀取兼容舊設定。）
   int get comicAutoInterval {
     final value = _settings['comicAutoInterval'];
     return value is int && value >= 2 && value <= 30 ? value : 5;
+  }
+
+  /// 漫畫顯示比例：0 = 適應寬度，否則為固定比例（1.0 / 1.25 / 1.5 / 2.0）。
+  double get comicZoomRatio {
+    final value = _settings['comicZoomRatio'];
+    return value is num && value >= 0 && value <= 4 ? value.toDouble() : 0;
   }
   bool get blurCoversButton => _flag('blurCoversButton', false);
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
@@ -1513,6 +1567,8 @@ class LocalStore extends ChangeNotifier {
       _setting('comicReadMode', value);
   Future<void> setComicAutoInterval(int value) =>
       _setting('comicAutoInterval', value);
+  Future<void> setComicZoomRatio(double value) =>
+      _setting('comicZoomRatio', value);
   Future<void> setBlurCoversButton(bool value) =>
       _setting('blurCoversButton', value);
   Future<void> setBlurCoversLaunch(String value) =>

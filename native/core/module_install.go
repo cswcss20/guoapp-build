@@ -53,6 +53,7 @@ type nativeModuleInfo struct {
 	LivePublic    bool                 `json:"livePublic,omitempty"`
 	BaseURL       string               `json:"baseUrl,omitempty"`
 	Installed     bool                 `json:"installed"`
+	Bundled       bool                 `json:"bundled,omitempty"`
 	Encrypted     bool                 `json:"encrypted,omitempty"`
 	Previous      string               `json:"previous,omitempty"`
 	Token         string               `json:"token,omitempty"`
@@ -84,11 +85,12 @@ func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {
 		encrypted := isEncryptedModuleFile(manifestBytes)
 		module, err := readModule(dir)
 		if err != nil {
-			items = append(items, nativeModuleInfo{ID: entry.Name(), Name: entry.Name(), Encrypted: encrypted, Error: err.Error()})
+			items = append(items, nativeModuleInfo{ID: entry.Name(), Name: entry.Name(), Bundled: isBundledModule(entry.Name()), Encrypted: encrypted, Error: err.Error()})
 			continue
 		}
 		info := moduleInfo(module.manifest)
 		info.Installed = true
+		info.Bundled = isBundledModule(entry.Name())
 		info.Encrypted = encrypted
 		if !registeredProviderSource(module.manifest.ID) {
 			info.Error = "模块未能加载，详见诊断日志"
@@ -137,6 +139,7 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	token := make([]byte, 16)
 	_, _ = rand.Read(token)
 	info := moduleInfo(module.manifest)
+	info.Bundled = isBundledModule(module.manifest.ID)
 	if manifestBytes, _, err := modulePackageFiles(raw); err == nil {
 		info.Encrypted = isEncryptedModuleFile(manifestBytes)
 	}
@@ -196,6 +199,11 @@ func (engine *nativeEngine) installModule(token string) (map[string]any, error) 
 func (engine *nativeEngine) uninstallModule(name string) (map[string]any, error) {
 	if name == "" || !filepath.IsLocal(name) || filepath.Base(name) != name || strings.HasPrefix(name, ".") {
 		return nil, errors.New("模块标识无效")
+	}
+	// 内置模块随安装包派送，唔可以卸载（同步刪除計劃都唔會生效），
+	// 用戶只可以喺模組頁停用。
+	if isBundledModule(name) {
+		return nil, errors.New("内置模块不能卸载，可以在模块页停用")
 	}
 	d := engine.downloader
 	loadedModules.Lock()

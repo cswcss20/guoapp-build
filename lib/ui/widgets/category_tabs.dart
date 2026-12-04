@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../theme/motion.dart';
 import 'bar_button.dart';
@@ -31,8 +34,17 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
   final _keys = <T, GlobalKey>{};
   final _row = GlobalKey();
   bool _overflows = false;
+  bool _canLeft = false;
+  bool _canRight = false;
   Rect? _indicator;
   bool _sliding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_updateArrows);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateArrows());
+  }
 
   @override
   void didUpdateWidget(covariant CategoryTabs<T> oldWidget) {
@@ -40,12 +52,43 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
     if (oldWidget.selected != widget.selected) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
     }
+    // 分類可能換咗（換源）：新版面落位後再查箭頭狀態。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateArrows());
   }
 
   @override
   void dispose() {
+    _scroll.removeListener(_updateArrows);
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _updateArrows() {
+    if (!mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    final canLeft = position.pixels > 1.0;
+    final canRight = position.pixels < position.maxScrollExtent - 1.0;
+    if (canLeft == _canLeft && canRight == _canRight) return;
+    setState(() {
+      _canLeft = canLeft;
+      _canRight = canRight;
+    });
+  }
+
+  void _scrollBy(double direction) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final target =
+        (position.pixels + direction * position.viewportDimension * 0.8)
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble();
+    unawaited(
+      _scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      ),
+    );
   }
 
   void _reveal() {
@@ -80,7 +123,11 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
 
   bool _metricsChanged(ScrollMetricsNotification notification) {
     final overflows = notification.metrics.maxScrollExtent > 0;
-    if (overflows != _overflows) setState(() => _overflows = overflows);
+    if (overflows != _overflows) {
+      setState(() => _overflows = overflows);
+      // 箭頭出現／消失會改變可視闊度：新版面落位後更新箭頭狀態。
+      WidgetsBinding.instance.addPostFrameCallback((_) => _updateArrows());
+    }
     return false;
   }
 
@@ -120,6 +167,17 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
       child: Row(
         children: [
           if (television) ?showAll,
+          // 兩邊 < > 箭頭（同篩選列一致）：溢出先出現，撳一下捲八成
+          // 可視闊度；到盡頭變灰。電視端靠遙控焦點，唔加。
+          if (!television)
+            Visibility(
+              visible: _overflows,
+              child: BarButton(
+                icon: Icons.chevron_left,
+                tooltip: zh('向左捲動'),
+                onPressed: _canLeft ? () => _scrollBy(-1) : null,
+              ),
+            ),
           Expanded(
             child: Stack(
               children: [
@@ -248,6 +306,15 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
               ],
             ),
           ),
+          if (!television)
+            Visibility(
+              visible: _overflows,
+              child: BarButton(
+                icon: Icons.chevron_right,
+                tooltip: zh('向右捲動'),
+                onPressed: _canRight ? () => _scrollBy(1) : null,
+              ),
+            ),
           if (!television) ?showAll,
         ],
       ),

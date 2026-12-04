@@ -15,8 +15,9 @@ import '../app_scope.dart';
 import '../explore/explore_page.dart';
 import '../explore/source_actions.dart';
 import '../follow/follow_page.dart';
+import '../../live/live_page.dart';
 import '../mine/mine_page.dart';
-import '../recommend/recommend_page.dart';
+import '../shortvideo/short_video_tab_page.dart';
 import '../update_prompt.dart';
 import '../modules/module_install.dart';
 import '../widgets/bar_button.dart';
@@ -24,10 +25,16 @@ import '../theme/motion.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/source_bar.dart';
+import 'floating_tab_bar.dart';
 
 enum AppTab {
   explore('发现', Icons.explore_outlined, Icons.explore),
-  recommend('推荐', Icons.play_circle_outline_rounded, Icons.play_circle_rounded),
+  shortVideo(
+    '短视频',
+    Icons.slow_motion_video_outlined,
+    Icons.slow_motion_video_rounded,
+  ),
+  live('直播', Icons.live_tv_outlined, Icons.live_tv_rounded),
   follow('追剧', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
   mine('我的', Icons.person_outline_rounded, Icons.person_rounded);
 
@@ -47,7 +54,7 @@ Future<T?> openPage<T>(BuildContext context, WidgetBuilder builder) =>
     ).push(MaterialPageRoute<T>(builder: builder));
 
 /// 标签页一旦挂进 [IndexedStack] 就会一直留在树里，页面自己看不出「我又被
-/// 切回来了」。需要「重新可见时自愈」的页面（比如推荐页换源后停在报错）依赖
+/// 切回来了」。需要「重新可见时自愈」的页面（比如短视频 feed 切走要停声）依赖
 /// 这个 InheritedWidget 拿到当前标签。
 class ShellVisibleTab extends InheritedWidget {
   const ShellVisibleTab({super.key, required this.tab, required super.child});
@@ -320,7 +327,8 @@ class AppShellState extends State<AppShell> {
 
   Widget _root(AppTab tab) => switch (tab) {
     AppTab.explore => ExplorePage(key: _explore, store: widget.store),
-    AppTab.recommend => RecommendPage(store: widget.store),
+    AppTab.shortVideo => ShortVideoTabPage(store: widget.store),
+    AppTab.live => LiveTabPage(store: widget.store),
     AppTab.follow => FollowPage(
       store: widget.store,
       entryFocus: _followEntry,
@@ -402,19 +410,13 @@ class AppShellState extends State<AppShell> {
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(28),
-                          child: NavigationBar(
-                            height: 64,
-                            elevation: 0,
-                            backgroundColor: Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerLowest,
+                          child: FloatingTabBar(
                             selectedIndex: tabs.indexOf(_tab),
-                            onDestinationSelected: (index) =>
-                                _tap(tabs[index]),
-                            destinations: [
+                            onSelected: (index) => _tap(tabs[index]),
+                            items: [
                               for (final tab in tabs)
-                                NavigationDestination(
-                                  key: ValueKey('nav-${tab.name}'),
+                                FloatingTabItem(
+                                  tabKey: ValueKey('nav-${tab.name}'),
                                   icon: _badged(tab, Icon(tab.icon)),
                                   selectedIcon: _badged(
                                     tab,
@@ -453,7 +455,9 @@ class AppShellState extends State<AppShell> {
                         final entry = switch (_tab) {
                           AppTab.follow => _followEntry,
                           AppTab.mine => _mineEntry,
-                          AppTab.explore || AppTab.recommend => null,
+                          AppTab.explore ||
+                          AppTab.shortVideo ||
+                          AppTab.live => null,
                         };
                         if (event is KeyUpEvent ||
                             event.logicalKey != LogicalKeyboardKey.arrowDown ||

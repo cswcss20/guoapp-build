@@ -87,12 +87,16 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _repository ??= AppScope.of(context).repository;
-    // 探索頁掛喺 shell 嘅 IndexedStack 入面，切走標籤頁面唔會
-    // dispose，要自己停聲；由搜尋 push 入嚟嘅 feed 唔係第一層
-    // 路由，唔受標籤可見性影響。
+    // 探索頁同短視頻標籤頁都掛喺 shell 嘅 IndexedStack 入面，
+    // 切走標籤頁面唔會 dispose，要自己停聲；由搜尋 push 入嚟嘅
+    // feed 唔係第一層路由，唔受標籤可見性影響。
     final tab = ShellVisibleTab.maybeOf(context);
     final pushed = ModalRoute.of(context)?.isFirst == false;
-    final hidden = !pushed && tab != null && tab != AppTab.explore;
+    final hidden =
+        !pushed &&
+        tab != null &&
+        tab != AppTab.explore &&
+        tab != AppTab.shortVideo;
     if (hidden != _tabHidden) {
       _tabHidden = hidden;
       if (hidden) {

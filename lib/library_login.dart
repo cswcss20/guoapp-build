@@ -9,6 +9,7 @@ import 'core_bridge.dart';
 /// [invalidate] 清走該站源的 cache，下次查詢重新攞。
 class LibraryLogin {
   static final _cache = <String, Future<bool>>{};
+  static final _nullableCache = <String, Future<bool?>>{};
 
   static Future<bool> loggedIn(AppRepository repository, String source) =>
       _cache.putIfAbsent(source, () async {
@@ -20,5 +21,25 @@ class LibraryLogin {
         }
       });
 
-  static void invalidate(String source) => _cache.remove(source);
+  /// 同 [loggedIn] 一樣查狀態，但分得清「模組明確回未登入」同
+  /// 「查唔到」：查詢出錯、或者回覆冇 loggedIn 欄位（模組未實作
+  /// 狀態查詢）回 null，唔當未登入。登入與驗證中心用嚟誠實顯示
+  /// 「登入狀態未知」/「已保存登入狀態」，唔好誤報未登入。
+  static Future<bool?> loggedInOrNull(
+    AppRepository repository,
+    String source,
+  ) => _nullableCache.putIfAbsent(source, () async {
+    try {
+      final result = await repository.sourceAccount(source, '', const {});
+      final value = result['loggedIn'];
+      return value is bool ? value : null;
+    } catch (_) {
+      return null;
+    }
+  });
+
+  static void invalidate(String source) {
+    _cache.remove(source);
+    _nullableCache.remove(source);
+  }
 }

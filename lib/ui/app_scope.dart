@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../local_store.dart';
 import '../sync_engine.dart';
 
 import '../core_bridge.dart';
@@ -20,6 +21,7 @@ class AppScope extends InheritedWidget {
   const AppScope({
     super.key,
     required this.repository,
+    this.store,
     this.syncEngine,
     this.formFactor,
     this.systemColorAvailable = false,
@@ -27,6 +29,7 @@ class AppScope extends InheritedWidget {
     required super.child,
   });
   final AppRepository repository;
+  final LocalStore? store;
   final SyncEngine? syncEngine;
   final FormFactor? formFactor;
   final bool systemColorAvailable;
@@ -49,6 +52,7 @@ class AppScope extends InheritedWidget {
   @override
   bool updateShouldNotify(AppScope oldWidget) =>
       repository != oldWidget.repository ||
+      store != oldWidget.store ||
       formFactor != oldWidget.formFactor ||
       systemColorAvailable != oldWidget.systemColorAvailable ||
       version != oldWidget.version;

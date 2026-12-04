@@ -23,6 +23,7 @@ import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
+import '../widgets/scroll_arrows.dart';
 import '../widgets/search_field.dart';
 import '../widgets/status_view.dart';
 
@@ -679,7 +680,9 @@ class _FollowPageState extends State<FollowPage> {
 
   Widget _tabSwitch(_View view, {required double inset}) => Padding(
     padding: EdgeInsets.fromLTRB(inset, 2, inset, 8),
-    child: SingleChildScrollView(
+    child: HorizontalScrollArrows(
+      builder: (context, controller) => SingleChildScrollView(
+      controller: controller,
       scrollDirection: Axis.horizontal,
       child: Row(
         spacing: 8,
@@ -725,6 +728,7 @@ class _FollowPageState extends State<FollowPage> {
               ),
             ),
         ],
+      ),
       ),
     ),
   );
@@ -797,10 +801,13 @@ class _FollowPageState extends State<FollowPage> {
       _filterChip('updates', '有更新'),
     ];
     if (scroll) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
-        child: Row(spacing: 8, children: chips),
+      return HorizontalScrollArrows(
+        builder: (context, controller) => SingleChildScrollView(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+          child: Row(spacing: 8, children: chips),
+        ),
       );
     }
     return Padding(
@@ -816,10 +823,13 @@ class _FollowPageState extends State<FollowPage> {
       for (final site in view.sources) _sourceChip(site.id, site.name, view),
     ];
     if (scroll) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
-        child: Row(spacing: 8, children: chips),
+      return HorizontalScrollArrows(
+        builder: (context, controller) => SingleChildScrollView(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+          child: Row(spacing: 8, children: chips),
+        ),
       );
     }
     return Padding(

@@ -45,9 +45,13 @@ func TestBundledModulesInstallRespectRemovalAndVersions(t *testing.T) {
 	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()}, cacheDirectory: t.TempDir()}
 	d := engine.downloader
 	t.Cleanup(func() {
-		if _, err := engine.uninstallModule("jsexample"); err != nil {
+		// 内置模块唔可以經 uninstallModule 卸載，清場直接刪目錄。
+		if err := os.RemoveAll(filepath.Join(d.moduleRoot(), "jsexample")); err != nil {
 			t.Fatal(err)
 		}
+		loadedModules.Lock()
+		d.reloadModuleLocked("jsexample")
+		loadedModules.Unlock()
 	})
 	installedVersion := func() string {
 		module, err := readModule(filepath.Join(d.moduleRoot(), "jsexample"))
@@ -62,7 +66,21 @@ func TestBundledModulesInstallRespectRemovalAndVersions(t *testing.T) {
 		t.Fatalf("first launch installed %q", installedVersion())
 	}
 
-	if _, err := engine.uninstallModule("jsexample"); err != nil {
+	// 内置模块唔可以卸載：uninstallModule 要拒絕，模組留低。
+	if _, err := engine.uninstallModule("jsexample"); err == nil {
+		t.Fatal("bundled module uninstall was not refused")
+	}
+	d.loadModules()
+	if installedVersion() != "1.2.0" || !nativeSourceAvailable("jsexample") {
+		t.Fatal("bundled module missing after refused uninstall")
+	}
+
+	// 舊移除標記（.bundled-removed.json）仍然生效：標記咗就唔會
+	// 喺啟動時自動裝返。
+	if err := d.markBundledRemoved("jsexample", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(d.moduleRoot(), "jsexample")); err != nil {
 		t.Fatal(err)
 	}
 	d.loadModules()

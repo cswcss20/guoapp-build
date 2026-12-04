@@ -69,13 +69,19 @@ class _CaptchaAccountButtonState extends State<CaptchaAccountButton> {
 
   Future<void> _login() async {
     final account = await showCaptchaLogin(context, widget.source);
-    if (account != null && mounted) setState(() => _account = account);
+    if (account != null && mounted) {
+      setState(() => _account = account);
+      if (account.loggedIn) {
+        AppScope.of(context).store?.markLoginSaved(widget.source);
+      }
+    }
   }
 
   Future<void> _logout() async {
     setState(() => _busy = true);
     try {
       final account = await _repository.captchaLogout(widget.source);
+      AppScope.of(context).store?.clearAuthStatus(widget.source);
       if (mounted) setState(() => _account = account);
     } catch (failure) {
       if (mounted) {

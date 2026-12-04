@@ -800,7 +800,20 @@ func (engine *nativeEngine) nativeDetail(ctx context.Context, drama LibraryDrama
 	if err := engine.saveDetailMetadata(drama); err != nil {
 		warning = err.Error()
 	}
-	return map[string]any{"drama": drama, "chapters": chapters, "warning": warning}, nil
+	cast := make([]CastMember, 0, len(raw.Cast))
+	for _, member := range raw.Cast {
+		member.Name = strings.TrimSpace(member.Name)
+		member.Avatar = strings.TrimSpace(member.Avatar)
+		member.Role = strings.TrimSpace(member.Role)
+		if member.Name == "" {
+			continue
+		}
+		cast = append(cast, member)
+		if len(cast) >= 30 {
+			break
+		}
+	}
+	return map[string]any{"drama": drama, "chapters": chapters, "warning": warning, "cast": cast}, nil
 }
 
 func (engine *nativeEngine) nativeResolve(ctx context.Context, input nativeInput) (nativePlan, error) {

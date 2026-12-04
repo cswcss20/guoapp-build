@@ -61,7 +61,18 @@ type Drama struct {
 	// 共 N 季），撳入詳情頁照常由模組自己合併多季。未申報時為空。
 	SeriesID    string `json:"seriesId,omitempty"`
 	SeriesTitle string `json:"seriesTitle,omitempty"`
+	// Cast 由模組在 detail() 回傳的 drama 上申報（可選）：主演陣容，
+	// 前端詳情頁在選集上方顯示。目錄/搜尋項目不帶此欄。
+	Cast         []CastMember       `json:"cast,omitempty"`
 	SortMetadata *sortMetadataState `json:"sortMetadata,omitempty"`
+}
+
+// CastMember 是 detail() 可選回傳的一位演員：name 必填，avatar
+// （頭像 URL）與 role（飾演角色）可選；前端冇頭像時以首字佔位。
+type CastMember struct {
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
+	Role   string `json:"role,omitempty"`
 }
 
 func (d Drama) DisplayTitle() string {

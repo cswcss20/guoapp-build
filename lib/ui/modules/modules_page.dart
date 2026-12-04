@@ -30,7 +30,9 @@ import '../widgets/bar_button.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
+import '../widgets/scroll_arrows.dart';
 import '../widgets/search_field.dart';
+import '../widgets/skeleton.dart';
 
 class ModulesPage extends StatefulWidget {
   const ModulesPage({super.key, required this.store});
@@ -91,9 +93,16 @@ int _moduleGroup({
 const _groupTitles = ['正常影视', '限制级', '漫画', '图片', '小说'];
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, required this.count});
+  const _SectionHeader({
+    required this.title,
+    required this.count,
+    this.onSelectAll,
+  });
   final String title;
   final int count;
+
+  /// 批量模式時右邊的「全选本组」掣；null 唔顯示。
+  final VoidCallback? onSelectAll;
 
   @override
   Widget build(BuildContext context) {
@@ -116,11 +125,21 @@ class _SectionHeader extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
+          if (onSelectAll case final onSelectAll?) ...[
+            const Spacer(),
+            TextButton(
+              onPressed: onSelectAll,
+              child: Text(zh('全选本组')),
+            ),
+          ],
         ],
       ),
     );
   }
 }
+
+/// 已安裝 tab 篩選：全部／已啟用／已停用／需登入／18+。
+enum _ModuleFilter { all, enabled, disabled, needsLogin, adult }
 
 const _tabLabels = ['已安装', '在线仓库', '内置', '手动'];
 
@@ -177,6 +196,11 @@ class _ModulesPageState extends State<ModulesPage>
   var _detailFocused = false;
   final _searchController = TextEditingController();
   var _query = '';
+
+  /// 已安裝 tab 篩選同批量管理狀態。
+  var _filter = _ModuleFilter.all;
+  var _batchMode = false;
+  final _selected = <String>{};
 
   LocalStore get _store => widget.store;
 
@@ -239,7 +263,15 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   void _tabChanged() {
-    if (!_tabs.indexIsChanging) setState(() {});
+    if (!_tabs.indexIsChanging) {
+      setState(() {
+        // 離開已安裝 tab 就退出批量模式，唔好帶住選取狀態去第二頁。
+        if (_tabs.index != 0 && _batchMode) {
+          _batchMode = false;
+          _selected.clear();
+        }
+      });
+    }
   }
 
   Future<void> _refresh() async {
@@ -416,6 +448,8 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   Future<void> _uninstall(SourceModule module) async {
+    // 內置模組隨安裝包派送，唔可以卸載，只可以停用（核心亦會拒絕）。
+    if (module.bundled) return;
     if (await _confirmUninstall(module)) await _remove(module);
   }
 
@@ -448,6 +482,7 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   Future<void> _remove(SourceModule module) => _run(() async {
+    if (module.bundled) return; // 內置模組唔可以卸載，只可以停用。
     if (_repository.supportsDownloads && SourceSite.isAvailable(module.id)) {
       await _repository.controlDownloads('pauseSource', id: module.id);
     }
@@ -540,6 +575,240 @@ class _ModulesPageState extends State<ModulesPage>
   );
 
   bool get _searchableTab => _tabs.index == 0 || _tabs.index == 1;
+
+  /// 「需登入」判定同登入與驗證專頁一致：manifest 有 auth 申報
+  /// （含 authUrl fallback）而且有 account 能力。
+  bool _needsLogin(SourceModule module) =>
+      module.effectiveAuth != null &&
+      module.capabilities.contains('account');
+
+  bool _matchesFilter(_ModuleFilter filter, SourceModule module) =>
+      switch (filter) {
+        _ModuleFilter.all => true,
+        _ModuleFilter.enabled => _store.sourceEnabled(module.id),
+        _ModuleFilter.disabled => !_store.sourceEnabled(module.id),
+        _ModuleFilter.needsLogin => _needsLogin(module),
+        _ModuleFilter.adult => module.adult,
+      };
+
+  List<SourceModule> _selectedModules(List<SourceModule> modules) => [
+    for (final module in modules)
+      if (_selected.contains(module.id)) module,
+  ];
+
+  void _toggleSelected(String id) => setState(() {
+    if (!_selected.remove(id)) _selected.add(id);
+  });
+
+  /// 全選／取消全選一組模組（本組或當前可見清單共用）。
+  void _toggleSelectAll(List<SourceModule> group) => setState(() {
+    final ids = group.map((module) => module.id);
+    if (group.isNotEmpty && ids.every(_selected.contains)) {
+      _selected.removeAll(ids);
+    } else {
+      _selected.addAll(ids);
+    }
+  });
+
+  /// 批量啟用／停用：逐個行返單個開關嘅邏輯（停用時暫停該源下載）。
+  Future<void> _batchSetEnabled(
+    List<SourceModule> modules,
+    bool value,
+  ) async {
+    final targets = _selectedModules(modules)
+        .where(
+          (module) =>
+              _toggleFor(module) != null &&
+              _store.sourceEnabled(module.id) != value,
+        )
+        .toList();
+    if (targets.isEmpty) {
+      _show(zh(value ? '所选模块已全部启用' : '所选模块已全部停用'));
+      return;
+    }
+    await _run(() async {
+      for (final module in targets) {
+        await _store.setSourceEnabled(module.id, value);
+        if (!value && _repository.supportsDownloads) {
+          await _repository.controlDownloads('pauseSource', id: module.id);
+        }
+      }
+      _show(zh(value ? '已启用 ${targets.length} 个模块' : '已停用 ${targets.length} 个模块'));
+    });
+  }
+
+  /// 批量卸載：先確認（列明數目），再逐個行返單個卸載嘅邏輯
+  /// （暫停下載→uninstallModule，同步 tombstone 照舊）；內置模組
+  /// 自動跳過，唔會卸載。
+  Future<void> _batchUninstall(List<SourceModule> modules) async {
+    // 內置模組唔可以卸載：批量卸載自動跳過，只可以停用。
+    final selected = _selectedModules(modules);
+    final targets = [
+      for (final module in selected)
+        if (!module.bundled) module,
+    ];
+    final skipped = selected.length - targets.length;
+    if (targets.isEmpty) {
+      if (skipped > 0) _show(zh('所选均为内置模块，只能停用不能卸载'));
+      return;
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(zh('卸载 ${targets.length} 个模块？')),
+        content: Text(
+          zh(
+            '这些站源的追剧、观看记录和已下载视频会保留，但在重新安装前不再显示，正在下载的集会暂停。'
+            '${skipped > 0 ? '另有 $skipped 个内置模块只能停用，今次会跳过。' : ''}',
+          ),
+        ),
+        actions: [
+          FocusRing(
+            radius: 20,
+            child: TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(zh('取消')),
+            ),
+          ),
+          FocusRing(
+            radius: 20,
+            child: FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(zh('卸载')),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true) return;
+    await _run(() async {
+      for (final module in targets) {
+        if (_repository.supportsDownloads &&
+            SourceSite.isAvailable(module.id)) {
+          await _repository.controlDownloads('pauseSource', id: module.id);
+        }
+        await _repository.uninstallModule(module.id);
+      }
+      _selected.removeAll(targets.map((module) => module.id));
+      _show(zh('已卸载 ${targets.length} 个模块'));
+    });
+  }
+
+  /// 已安裝 tab 頂部篩選列：chips（跟搜尋框一齊過濾）＋批量管理入口。
+  Widget _filterBar(List<SourceModule> modules) {
+    int count(_ModuleFilter filter) => modules
+        .where(
+          (module) =>
+              _matches(module.name, module.id) &&
+              _matchesFilter(filter, module),
+        )
+        .length;
+    Widget chip(_ModuleFilter filter, String label) => ChoiceChip(
+      label: Text(zh('$label ${count(filter)}')),
+      selected: _filter == filter,
+      onSelected: (_) => setState(() => _filter = filter),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: HorizontalScrollArrows(
+            builder: (context, controller) => SingleChildScrollView(
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 8,
+                children: [
+                  chip(_ModuleFilter.all, '全部'),
+                  chip(_ModuleFilter.enabled, '已启用'),
+                  chip(_ModuleFilter.disabled, '已停用'),
+                  chip(_ModuleFilter.needsLogin, '需登录'),
+                  chip(_ModuleFilter.adult, '18+'),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        if (_batchMode)
+          FilledButton.tonalIcon(
+            onPressed: () => setState(() {
+              _batchMode = false;
+              _selected.clear();
+            }),
+            icon: const Icon(Icons.check_rounded),
+            label: Text(zh('完成批量')),
+          )
+        else
+          OutlinedButton.icon(
+            onPressed: modules.isEmpty
+                ? null
+                : () => setState(() => _batchMode = true),
+            icon: const Icon(Icons.checklist_rounded),
+            label: Text(zh('批量管理')),
+          ),
+      ],
+    );
+  }
+
+  /// 批量模式底部浮動操作列：已選數、全選當前、批量啟用／停用／卸載。
+  Widget _batchBar(List<SourceModule> modules, List<SourceModule> visible) {
+    final theme = Theme.of(context);
+    final enabled = !_busy && _selected.isNotEmpty;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Material(
+          elevation: 3,
+          borderRadius: BorderRadius.circular(24),
+          color: theme.colorScheme.surfaceContainerHigh,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  zh('已选 ${_selected.length} 个'),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                TextButton(
+                  onPressed: visible.isEmpty
+                      ? null
+                      : () => _toggleSelectAll(visible),
+                  child: Text(zh('全选当前')),
+                ),
+                FilledButton.tonal(
+                  onPressed: enabled
+                      ? () => _batchSetEnabled(modules, true)
+                      : null,
+                  child: Text(zh('批量启用')),
+                ),
+                FilledButton.tonal(
+                  onPressed: enabled
+                      ? () => _batchSetEnabled(modules, false)
+                      : null,
+                  child: Text(zh('批量停用')),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: theme.colorScheme.errorContainer,
+                    foregroundColor: theme.colorScheme.onErrorContainer,
+                  ),
+                  onPressed: enabled ? () => _batchUninstall(modules) : null,
+                  child: Text(zh('批量卸载')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _reorder(List<SourceModule> modules, int from, int to) async {
     final ids = [for (final module in modules) module.id];
@@ -658,23 +927,35 @@ class _ModulesPageState extends State<ModulesPage>
           : () => _details(module),
       onUpdate: enabled ? () => _installIndexed(latest[module.id]!) : null,
       onUninstall: enabled ? () => _uninstall(module) : null,
+      batchMode: _batchMode,
+      selected: _selected.contains(module.id),
+      onSelectToggle: () => _toggleSelected(module.id),
     );
-    final header = [if (_error case final error?) _Note(error)];
+    final header = [
+      if (_error case final error?) _Note(error),
+      if (modules != null) _filterBar(modules),
+    ];
     // 搜尋中唔俾拖動排序：過濾後嘅子集寫回 sourceOrder 會亂序。
     final visible = modules == null
         ? null
         : [
             for (final module in modules)
-              if (_matches(module.name, module.id)) module,
+              if (_matches(module.name, module.id) &&
+                  _matchesFilter(_filter, module))
+                module,
           ];
+    // 篩選中／批量模式唔俾拖動排序（同搜尋中一樣，子集寫回會亂序；
+    // 批量模式撳行係選取，唔係拖動）。
     if (visible != null &&
         _query.trim().isEmpty &&
+        _filter == _ModuleFilter.all &&
+        !_batchMode &&
         visible.length > 1 &&
         !_store.locked &&
         !AppScope.of(context).television) {
       return _reorderable(visible, header, card);
     }
-    return _list([
+    final list = _list([
       ...header,
       if (visible == null && _error == null)
         const _Loading()
@@ -702,6 +983,19 @@ class _ModulesPageState extends State<ModulesPage>
                         group,
                   )
                   .length,
+              onSelectAll: _batchMode
+                  ? () => _toggleSelectAll([
+                      for (final module in visible)
+                        if (_moduleGroup(
+                              adult: module.adult,
+                              comic: module.comic,
+                              image: module.image,
+                              novel: module.novel,
+                            ) ==
+                            group)
+                          module,
+                    ])
+                  : null,
             ),
             for (final module in visible)
               if (_moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel) ==
@@ -709,20 +1003,32 @@ class _ModulesPageState extends State<ModulesPage>
                 card(module),
           ],
     ]);
+    if (!_batchMode || modules == null) return list;
+    return Column(
+      children: [
+        Expanded(child: list),
+        _batchBar(modules, visible ?? const []),
+      ],
+    );
   }
 
   Widget _catalogTab({required bool bundled}) {
     final enabled = _canInstall;
     final installed = {for (final module in _modules ?? const []) module.id};
+    final installedVersions = {
+      for (final module in _modules ?? const []) module.id: module.version,
+    };
     final missing = _missingSources(_store, _repository);
     final warning = bundled ? '' : _index?.warning ?? '';
     final listed = [
       for (final entry in _index?.entries ?? const <ModuleIndexEntry>[])
         if (entry.bundled == bundled) entry,
     ];
+    // 內置 tab 連已安裝嘅內置模組都列出（標示已安裝），等用戶
+    // 知道邊啲係內置；線上倉庫照舊只列未安裝。
     final unordered = [
       for (final entry in listed)
-        if (!installed.contains(entry.id)) entry,
+        if (bundled || !installed.contains(entry.id)) entry,
     ];
     // 組內排序：有待恢復記錄的排前，其餘跟索引原次序（Dart sort
     // 唔穩定，加原索引做 tiebreak）。
@@ -792,7 +1098,12 @@ class _ModulesPageState extends State<ModulesPage>
                 _IndexCard(
                   entry: entry,
                   records: missing[entry.id],
-                  onInstall: enabled ? () => _installIndexed(entry) : null,
+                  installedVersion: bundled
+                      ? installedVersions[entry.id]
+                      : null,
+                  onInstall: enabled && !installed.contains(entry.id)
+                      ? () => _installIndexed(entry)
+                      : null,
                 ),
           ],
     ]);
@@ -1092,6 +1403,7 @@ class _ModuleCard extends StatelessWidget {
     required this.id,
     required this.body,
     this.locked = false,
+    this.bundled = false,
     this.trailing,
     this.leading = const [],
     this.actions = const [],
@@ -1100,6 +1412,7 @@ class _ModuleCard extends StatelessWidget {
   final String name;
   final bool adult;
   final bool locked;
+  final bool bundled;
   final String version;
   final String id;
   final List<Widget> body;
@@ -1130,7 +1443,12 @@ class _ModuleCard extends StatelessWidget {
       children: [
         DefaultTextStyle.merge(
           style: theme.textTheme.titleMedium?.copyWith(fontSize: 18),
-          child: _ModuleTitle(zh(name), adult: adult, locked: locked),
+          child: _ModuleTitle(
+            zh(name),
+            adult: adult,
+            locked: locked,
+            bundled: bundled,
+          ),
         ),
         const SizedBox(height: 2),
         Text(zh('版本：${version.isEmpty ? '未标注' : version}'), style: meta),
@@ -1276,6 +1594,7 @@ class _BrowserVerifyButton extends StatelessWidget {
           final repository = AppScope.of(context).repository;
           try {
             final ok = await repository.verifySource(source);
+            if (ok) AppScope.of(context).store?.markVerified(source);
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text(zh(ok ? '浏览器验证完成' : '验证未完成'))),
@@ -1308,6 +1627,9 @@ class _InstalledCard extends StatelessWidget {
     required this.onUpdate,
     required this.onUninstall,
     this.onLibrarySync,
+    this.batchMode = false,
+    this.selected = false,
+    this.onSelectToggle,
   });
   final SourceModule module;
   final (bool, int)? health;
@@ -1320,6 +1642,11 @@ class _InstalledCard extends StatelessWidget {
   final VoidCallback? onUninstall;
   final VoidCallback? onLibrarySync;
 
+  /// 批量模式：開關掣換做 checkbox，撳行切換選取，唔出單個操作掣。
+  final bool batchMode;
+  final bool selected;
+  final VoidCallback? onSelectToggle;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -1327,6 +1654,7 @@ class _InstalledCard extends StatelessWidget {
     final card = _ModuleCard(
       name: module.name,
       adult: module.adult,
+      bundled: module.bundled,
       version: module.version,
       id: module.id,
       body: [
@@ -1349,30 +1677,35 @@ class _InstalledCard extends StatelessWidget {
             ),
         ],
       ],
-      trailing: television
+      trailing: batchMode
+          ? Checkbox(
+              value: selected,
+              onChanged: (_) => onSelectToggle?.call(),
+            )
+          : television
           ? null
           : FocusRing(
               radius: 20,
               child: Switch(value: enabled, onChanged: onToggle),
             ),
-      onTap: onDetails,
+      onTap: batchMode ? onSelectToggle : onDetails,
       leading: [
-        if (!television)
+        if (!batchMode && !television)
           ?_loginEntry(
             module,
             style: _cardButton(colors),
             onSaved: onLibrarySync,
           ),
-        if (!television && module.browserFetch && WebViewBridge.supported)
+        if (!batchMode && !television && module.browserFetch && WebViewBridge.supported)
           _BrowserVerifyButton(source: module.id, style: _cardButton(colors)),
-        if (!television && module.settings.isNotEmpty)
+        if (!batchMode && !television && module.settings.isNotEmpty)
           ModuleSettingsButton(
             source: module.id,
             store: store,
             style: _cardButton(colors),
           ),
       ],
-      actions: television
+      actions: batchMode || television
           ? const []
           : [
               FocusRing(
@@ -1441,16 +1774,18 @@ class _InstalledCard extends StatelessWidget {
                     label: Text(zh('更新')),
                   ),
                 ),
-                FocusRing(
-                  radius: 20,
-                  child: IconButton.filledTonal(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: zh('卸载'),
-                    onPressed: onUninstall,
-                    icon: const Icon(Icons.delete_outline_rounded),
+                // 內置模組唔出卸載掣，只可以停用（開關掣）。
+                if (!module.bundled)
+                  FocusRing(
+                    radius: 20,
+                    child: IconButton.filledTonal(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: zh('卸载'),
+                      onPressed: onUninstall,
+                      icon: const Icon(Icons.delete_outline_rounded),
+                    ),
                   ),
-                ),
-              ] else
+              ] else if (!module.bundled)
                 FocusRing(
                   radius: 20,
                   child: FilledButton.tonalIcon(
@@ -1471,23 +1806,35 @@ class _IndexCard extends StatelessWidget {
     required this.entry,
     required this.records,
     required this.onInstall,
+    this.installedVersion,
   });
   final ModuleIndexEntry entry;
   final String? records;
   final VoidCallback? onInstall;
 
+  /// 內置 tab 專用：呢個內置模組已安裝時嘅實際版本（可能經商店
+  /// 更新過，高過內置版本）；null 表示未安裝。
+  final String? installedVersion;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final locked = entry.locked;
+    final installed = installedVersion;
     return _ModuleCard(
       name: entry.name,
       adult: entry.adult,
+      bundled: entry.bundled,
       locked: locked,
-      version: entry.version,
+      version: installed ?? entry.version,
       id: entry.id,
       body: [
         if (entry.description.isNotEmpty) Text(zh(entry.description)),
+        if (installed != null)
+          Text(
+            zh('已安装（内置模块，可在已安装页停用）'),
+            style: TextStyle(color: colors.primary),
+          ),
         if (locked)
           Text(
             zh('需要贊助碼解鎖先下載得'),
@@ -1496,37 +1843,68 @@ class _IndexCard extends StatelessWidget {
         if (records != null)
           Text(zh('待恢复：$records'), style: TextStyle(color: colors.primary)),
       ],
-      onTap: locked ? onInstall : null,
-      trailing: FocusRing(
-        radius: 20,
-        child: FilledButton.tonalIcon(
-          style: _cardButton(colors, primary: true),
-          onPressed: onInstall,
-          icon: Icon(
-            locked ? Icons.lock_rounded : Icons.download_rounded,
-          ),
-          label: Text(zh(locked ? '解鎖' : '安装')),
-        ),
-      ),
+      onTap: locked && installed == null ? onInstall : null,
+      trailing: installed != null
+          ? FocusRing(
+              radius: 20,
+              child: FilledButton.tonalIcon(
+                style: _cardButton(colors),
+                onPressed: null,
+                icon: const Icon(Icons.check_rounded),
+                label: Text(zh('已安装')),
+              ),
+            )
+          : FocusRing(
+              radius: 20,
+              child: FilledButton.tonalIcon(
+                style: _cardButton(colors, primary: true),
+                onPressed: onInstall,
+                icon: Icon(
+                  locked ? Icons.lock_rounded : Icons.download_rounded,
+                ),
+                label: Text(zh(locked ? '解鎖' : '安装')),
+              ),
+            ),
     );
   }
 }
 
 class _ModuleTitle extends StatelessWidget {
-  const _ModuleTitle(this.text, {required this.adult, this.locked = false});
+  const _ModuleTitle(
+    this.text, {
+    required this.adult,
+    this.locked = false,
+    this.bundled = false,
+  });
   final String text;
   final bool adult;
   final bool locked;
+  final bool bundled;
 
   @override
   Widget build(BuildContext context) {
-    if (!adult && !locked) return Text(text);
+    if (!adult && !locked && !bundled) return Text(text);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Row(
       spacing: 8,
       children: [
         Flexible(child: Text(text)),
+        if (bundled)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.secondaryContainer,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              zh('内置'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSecondaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         if (adult)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -1891,15 +2269,17 @@ class _ModuleMenu extends StatelessWidget {
               label: Text(zh('更新')),
             ),
           ),
-        FocusRing(
-          radius: 20,
-          child: FilledButton.tonalIcon(
-            autofocus: toggle == null,
-            onPressed: onUninstall,
-            icon: const Icon(Icons.delete_outline_rounded),
-            label: Text(zh('卸载')),
+        // 內置模組唔出卸載掣，只可以停用。
+        if (!module.bundled)
+          FocusRing(
+            radius: 20,
+            child: FilledButton.tonalIcon(
+              autofocus: toggle == null,
+              onPressed: onUninstall,
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: Text(zh('卸载')),
+            ),
           ),
-        ),
         FocusRing(
           radius: 20,
           child: FilledButton.tonalIcon(
@@ -1966,10 +2346,7 @@ class _Loading extends StatelessWidget {
   const _Loading();
 
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.all(24),
-    child: Center(child: CircularProgressIndicator()),
-  );
+  Widget build(BuildContext context) => const SkeletonList();
 }
 
 class _Note extends StatelessWidget {

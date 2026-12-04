@@ -19,6 +19,7 @@ import 'app_scope.dart';
 import 'cover_blur.dart';
 import 'device_registration.dart';
 import 'shell/app_shell.dart';
+import 'shell/window_title_bar.dart';
 import 'terms_page.dart';
 import 'theme/app_theme.dart';
 import 'theme/motion.dart';
@@ -355,6 +356,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
             child: AppScope(
               syncEngine: widget.syncEngine,
               repository: widget.repository,
+              store: store,
               formFactor: formFactor,
               systemColorAvailable: _systemColor != null,
               version: widget.version,
@@ -383,7 +385,14 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                           ),
                           // 隐藏浏览器挂在导航器外层：验证页盖住整屏，
                           // 落地后自己收起，不影响页面栈。
-                          child: WebVerifyHost(child: child!),
+                          // Windows 自訂標題列掛喺導航器之上，全屏/PiP 時自動收起。
+                          child: Column(
+                            children: [
+                              if (WindowTitleBar.supported)
+                                WindowTitleBar(store: store),
+                              Expanded(child: WebVerifyHost(child: child!)),
+                            ],
+                          ),
                         ),
                       ),
                     );

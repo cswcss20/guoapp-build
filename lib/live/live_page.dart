@@ -7,6 +7,7 @@ import '../local_store.dart';
 import '../ui/app_scope.dart';
 import '../ui/widgets/focus_ring.dart';
 import '../ui/widgets/horizontal_scroll_bar.dart';
+import '../ui/widgets/scroll_arrows.dart';
 import '../ui/widgets/status_view.dart';
 import '../zh_script.dart';
 import 'live_models.dart';
@@ -288,10 +289,12 @@ class _LivePageState extends State<LivePage> {
 
   Widget _sourceBar(List<LiveSource> sources) => SizedBox(
     height: 56,
-    child: HorizontalScrollBar(
+    child: HorizontalScrollArrows(
       controller: _sourceScroll,
+      builder: (context, controller) => HorizontalScrollBar(
+      controller: controller,
       child: ListView.separated(
-        controller: _sourceScroll,
+        controller: controller,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         itemCount: sources.length,
@@ -305,15 +308,18 @@ class _LivePageState extends State<LivePage> {
           );
         },
       ),
+      ),
     ),
   );
 
   Widget _platformBar() => SizedBox(
     height: 52,
-    child: HorizontalScrollBar(
+    child: HorizontalScrollArrows(
       controller: _platformScroll,
+      builder: (context, controller) => HorizontalScrollBar(
+      controller: controller,
       child: ListView.separated(
-        controller: _platformScroll,
+        controller: controller,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         itemCount: _platforms.length + 1,
@@ -334,6 +340,7 @@ class _LivePageState extends State<LivePage> {
             onTap: () => _selectPlatform(platform.id),
           );
         },
+      ),
       ),
     ),
   );
@@ -643,23 +650,31 @@ LiveStore? _liveStore;
 LiveStore liveStoreFor(LocalStore owner) =>
     _liveStore ??= LiveStore(owner.preferences)..load();
 
-/// 打开直播页（首页与我的页的入口都走这里）。
-Future<void> openLive(
-  BuildContext context, {
-  required LocalStore store,
-  bool greenMode = false,
-}) {
-  // 模組直播源經 AppRepository 攞平台/房間/串流，開啟時注入
-  // 共享的直播倉庫（內置源唔受影響）。
-  final repository = sharedLiveRepository()
-    ..appRepository = AppScope.of(context).repository;
-  return Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => LivePage(
-        repository: repository,
-        store: liveStoreFor(store),
-        greenMode: greenMode,
-      ),
-    ),
-  );
+/// 直播主標籤頁：殼層 tab 直接掛呢個，唔再經「我的」推入。
+///
+/// 18+ 開關（showAdultContent）變化時以 greenMode 重新掛 [LivePage]
+/// （key 帶 greenMode，源清單即時跟返 livePublic 規則重篩）。
+class LiveTabPage extends StatelessWidget {
+  const LiveTabPage({super.key, required this.store});
+  final LocalStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final repository = sharedLiveRepository()
+      ..appRepository = AppScope.of(context).repository;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final greenMode = !store.showAdultContent;
+        return LivePage(
+          key: ValueKey('live-tab|$greenMode'),
+          repository: repository,
+          store: liveStoreFor(store),
+          greenMode: greenMode,
+        );
+      },
+    );
+  }
 }
+
+

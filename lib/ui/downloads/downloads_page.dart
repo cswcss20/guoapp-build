@@ -15,6 +15,7 @@ import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
+import '../widgets/scroll_arrows.dart';
 import '../widgets/status_view.dart';
 import 'download_actions.dart';
 import 'downloaded_drama_page.dart';
@@ -657,10 +658,13 @@ class _DownloadsPageState extends State<DownloadsPage>
       for (final site in view.sources) chip(site.id, site.name),
     ];
     if (scroll) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.fromLTRB(inset, 8, inset, 4),
-        child: Row(spacing: 8, children: chips),
+      return HorizontalScrollArrows(
+        builder: (context, controller) => SingleChildScrollView(
+          controller: controller,
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.fromLTRB(inset, 8, inset, 4),
+          child: Row(spacing: 8, children: chips),
+        ),
       );
     }
     return Padding(
