@@ -1330,11 +1330,11 @@ class _InstalledCard extends StatelessWidget {
       version: module.version,
       id: module.id,
       body: [
-        if (health case final (ok, ms)?)
+        if (health != null)
           Text(
-            zh(ok ? '健康 · ${ms}ms' : '无响应 · ${ms}ms'),
+            zh(health!.$1 ? '健康 · ${health!.$2}ms' : '无响应 · ${health!.$2}ms'),
             style: TextStyle(
-              color: ok ? colors.primary : colors.error,
+              color: health!.$1 ? colors.primary : colors.error,
               fontWeight: FontWeight.w600,
             ),
           ),
