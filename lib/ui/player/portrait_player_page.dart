@@ -1359,11 +1359,16 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
         .firstOrNull;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-      child: Material(
-        color: glassCellColor(context),
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+      child: DecoratedBox(
+        decoration: glassCellDecoration(
+          context,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
           onTap: () {
             Navigator.pop(context);
             widget.onSeasons();
@@ -1399,6 +1404,7 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),
@@ -1446,11 +1452,17 @@ class SeasonSheet extends StatelessWidget {
               itemBuilder: (context, index) {
                 final season = seasons[index];
                 final current = season.drama.id == playing;
-                return Material(
-                  color: glassCellColor(context, selected: current),
-                  borderRadius: BorderRadius.circular(14),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
+                return DecoratedBox(
+                  decoration: glassCellDecoration(
+                    context,
+                    selected: current,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    borderRadius: BorderRadius.circular(14),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
                     onTap: current
                         ? null
                         : () {
@@ -1470,6 +1482,7 @@ class SeasonSheet extends StatelessWidget {
                               : colors.onSurface,
                         ),
                       ),
+                    ),
                     ),
                   ),
                 );

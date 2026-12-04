@@ -229,10 +229,17 @@ class _SeasonStripState extends State<SeasonStrip> {
     final online = season.onlineLabel;
     return FocusRing(
       radius: 12,
-      child: Material(
-        color: glassCellColor(context, selected: selected),
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
+      child: DecoratedBox(
+        decoration: glassCellDecoration(
+          context,
+          selected: selected,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: selected ? null : () => onSelected(season),
           child: Container(
@@ -299,6 +306,7 @@ class _SeasonStripState extends State<SeasonStrip> {
                   ),
               ],
             ),
+          ),
           ),
         ),
       ),

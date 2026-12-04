@@ -377,9 +377,10 @@ class _EpisodeCell extends StatelessWidget {
       child: AnimatedContainer(
         duration: Motion.of(context, Motion.short),
         curve: Motion.standard,
-        decoration: ShapeDecoration(
-          color: glassCellColor(context, selected: current),
-          shape: RoundedRectangleBorder(borderRadius: radius),
+        decoration: glassCellDecoration(
+          context,
+          selected: current,
+          borderRadius: radius,
         ),
         foregroundDecoration: ShapeDecoration(
           shape: RoundedRectangleBorder(
