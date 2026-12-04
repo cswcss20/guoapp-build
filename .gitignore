@@ -46,8 +46,6 @@ desktop.ini
 
 /guoapp-sources/
 
-/native/core/bundled/*
-!/native/core/bundled/.gitkeep
 /bundled-modules/
 # Widget Preview related
 .widget_preview/
