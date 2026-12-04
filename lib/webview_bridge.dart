@@ -176,7 +176,7 @@ abstract final class WebViewBridge {
           userAgent: webViewUserAgent,
           mediaPlaybackRequiresUserGesture: true,
         ),
-        initialUserScripts: UnmodifiableListView(hiddenMuteScripts),
+        initialUserScripts: UnmodifiableListView(VerifyPageGuard.hiddenMuteScripts),
         onLoadStop: (controller, url) {
           if (!loaded.isCompleted) loaded.complete();
         },
@@ -278,7 +278,7 @@ abstract final class WebViewBridge {
           userAgent: webViewUserAgent,
           mediaPlaybackRequiresUserGesture: true,
         ),
-        initialUserScripts: UnmodifiableListView(hiddenMuteScripts),
+        initialUserScripts: UnmodifiableListView(VerifyPageGuard.hiddenMuteScripts),
         onLoadStop: (controller, url) {
           if (!loaded.isCompleted) loaded.complete();
         },
