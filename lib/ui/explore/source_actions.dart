@@ -8,12 +8,6 @@ import '../modules/modules_page.dart';
 import '../shell/app_shell.dart';
 import '../widgets/choice_panel.dart';
 
-/// Groups sources for the picker: 正常影视 first, then 限制级, then 漫画,
-/// then 图片, then 小说. A novel source always lands in 小说 even if it is
-/// also image/comic/adult (adult still drives gating); an image source
-/// lands in 图片 even if it is also comic/adult; a comic source lands in
-/// 漫画 even if it is also adult. The order inside each group follows
-/// [sources].
 List<ChoiceGroup<String>> sourceGroups(
   List<SourceSite> sources, {
   bool showAdult = true,
@@ -24,7 +18,6 @@ List<ChoiceGroup<String>> sourceGroups(
   final image = <ChoiceOption<String>>[];
   final novel = <ChoiceOption<String>>[];
   for (final source in sources) {
-    // 綠色模式（顯示成人內容關閉）：adult 源一律唔入選源清單
     if (!showAdult && source.adult) continue;
     final option = ChoiceOption(source.id, source.name);
     if (source.novel) {
@@ -58,6 +51,20 @@ Future<void> pickSource(BuildContext anchor, LocalStore store) async {
     ),
     selected: store.source,
     grid: ChoiceGrid.sources,
+    searchable: true,
+    pinnedValues: store.pinnedSources.toSet(),
+    onTogglePin: store.togglePinnedSource,
+    onReorder: (orderedIds) async {
+      final seen = orderedIds.toSet();
+      final merged = [
+        ...orderedIds,
+        for (final site in SourceSite.allValues)
+          if (!seen.contains(site.id)) site.id,
+      ];
+      try {
+        await store.setSourceOrder(merged);
+      } catch (_) {}
+    },
     action: (
       label: '管理站源',
       icon: Icons.tune_rounded,

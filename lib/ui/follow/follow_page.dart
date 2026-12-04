@@ -342,6 +342,14 @@ class _FollowPageState extends State<FollowPage> {
   @override
   Widget build(BuildContext context) {
     final form = AppScope.formFactorOf(context);
+    final phone = form == FormFactor.phone;
+    final body = _section == 0
+        ? _followBody(context)
+        : HistoryPage(
+            store: widget.store,
+            root: true,
+            embedded: true,
+          );
     return PopScope(
       canPop: _selection == null,
       onPopInvokedWithResult: (didPop, _) {
@@ -350,21 +358,91 @@ class _FollowPageState extends State<FollowPage> {
       child: Scaffold(
         body: SafeArea(
           bottom: false,
+          child: phone
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _phoneSectionSwitch(),
+                    Expanded(child: body),
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _rail(
+                      wide: form == FormFactor.pad || form == FormFactor.window,
+                    ),
+                    Expanded(child: body),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _phoneSectionSwitch() {
+    final colors = Theme.of(context).colorScheme;
+    Widget item(int index, IconData icon, String label) {
+      final selected = _section == index;
+      return Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _switch(index),
+          child: AnimatedContainer(
+            duration: Motion.short,
+            curve: Curves.easeOut,
+            height: 34,
+            decoration: selected
+                ? glassCellDecoration(
+                    context,
+                    selected: true,
+                    borderRadius: BorderRadius.circular(999),
+                  )
+                : BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: Colors.transparent,
+                  ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 6,
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
+                  color: selected
+                      ? colors.onPrimaryContainer
+                      : colors.onSurfaceVariant,
+                ),
+                Text(
+                  zh(label),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? colors.onPrimaryContainer
+                        : colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+      child: DecoratedBox(
+        decoration: glassCellDecoration(
+          context,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _rail(
-                wide: form == FormFactor.pad || form == FormFactor.window,
-              ),
-              Expanded(
-                child: _section == 0
-                    ? _followBody(context)
-                    : HistoryPage(
-                        store: widget.store,
-                        root: true,
-                        embedded: true,
-                      ),
-              ),
+              item(0, Icons.bookmark_border_rounded, '追剧'),
+              item(1, Icons.history_rounded, '历史记录'),
             ],
           ),
         ),
@@ -383,11 +461,19 @@ class _FollowPageState extends State<FollowPage> {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: FocusRing(
         radius: 12,
-        child: Material(
-          color: selected
-              ? colors.primaryContainer.withValues(alpha: .55)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+        child: DecoratedBox(
+          decoration: selected
+              ? glassCellDecoration(
+                  context,
+                  selected: true,
+                  borderRadius: BorderRadius.circular(12),
+                )
+              : BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.transparent,
+                ),
+          child: Material(
+            type: MaterialType.transparency,
           child: InkWell(
             key: ValueKey('library-$label'),
             borderRadius: BorderRadius.circular(12),
@@ -432,6 +518,7 @@ class _FollowPageState extends State<FollowPage> {
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),
@@ -776,11 +863,12 @@ class _FollowPageState extends State<FollowPage> {
     ),
   );
 
-  Widget _filterChip(String id, String label) => FocusRing(
+  Widget _filterChip(String id, String label, {String? badge}) => FocusRing(
     radius: 999,
     child: GlassChip(
       key: ValueKey('follow-filter-$id'),
       label: zh(label),
+      badge: badge,
       selected: _filter == id,
       onTap: () => setState(() => _filter = id),
     ),
@@ -793,7 +881,16 @@ class _FollowPageState extends State<FollowPage> {
       _filterChip('want', '想看'),
       _filterChip('watching', '在看'),
       _filterChip('done', '已看'),
-      _filterChip('updates', '有更新'),
+      _filterChip(
+        'updates',
+        '有更新',
+        badge: () {
+          final n = widget.store.follows
+              .where((d) => widget.store.following(d.id)?.hasUpdates ?? false)
+              .length;
+          return n > 0 ? '$n' : null;
+        }(),
+      ),
     ];
     if (scroll) {
       return HorizontalScrollArrows(
@@ -840,6 +937,7 @@ class _FollowPageState extends State<FollowPage> {
     final selection = view.selection;
     return Scaffold(
       body: SafeArea(
+        top: false,
         bottom: false,
         child: _content(
           context,
@@ -851,7 +949,7 @@ class _FollowPageState extends State<FollowPage> {
                   ? PageHeader(
                       key: const ValueKey(false),
                       title: _tab == _FollowTab.dramas
-                          ? '我的追剧 · ${view.shown.length}'
+                          ? '追剧 · ${view.shown.length}'
                           : _tab == _FollowTab.library
                           ? _libraryTitle(view)
                           : '追剧',

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../zh_script.dart';
+import '../app_scope.dart';
 
 /// 橫向捲動列兩邊的 < > 箭頭：列內容溢出時才出現，撳一下捲約八成可視
 /// 闊度（同 FilterBar 的篩選列一致）。到咗嗰邊盡頭就變灰（disabled）
@@ -139,6 +140,9 @@ class _HorizontalScrollArrowsState extends State<HorizontalScrollArrows> {
 
   @override
   Widget build(BuildContext context) {
+    if (AppScope.formFactorOf(context) == FormFactor.phone) {
+      return widget.builder(context, _controller);
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [

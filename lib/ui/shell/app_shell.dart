@@ -587,9 +587,11 @@ class AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _badged(AppTab tab, Widget icon) => tab == AppTab.mine
-      ? _DownloadBadge(downloads: _downloads!, child: icon)
-      : icon;
+  Widget _badged(AppTab tab, Widget icon) => switch (tab) {
+    AppTab.mine => _DownloadBadge(downloads: _downloads!, child: icon),
+    AppTab.follow => _FollowUpdateBadge(store: widget.store, child: icon),
+    _ => icon,
+  };
 
   Widget _televisionHeader() {
     final tabs = Row(
@@ -928,6 +930,33 @@ class _SideItem extends StatelessWidget {
       ),
     );
   }
+}
+
+class _FollowUpdateBadge extends StatelessWidget {
+  const _FollowUpdateBadge({required this.store, required this.child});
+  final LocalStore store;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    builder: (context, child) {
+      final count = store.follows
+          .where((drama) => store.following(drama.id)?.hasUpdates ?? false)
+          .length;
+      return Badge(
+        isLabelVisible: count > 0,
+        label: ToggleIconSwitcher(
+          child: Text(
+            count > 99 ? '99+' : '$count',
+            key: ValueKey(count > 99 ? 100 : count),
+          ),
+        ),
+        child: child,
+      );
+    },
+    child: child,
+  );
 }
 
 class _DownloadBadge extends StatelessWidget {

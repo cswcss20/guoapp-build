@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../app_build.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
+import '../player/window_fullscreen.dart';
 import '../widgets/glass.dart';
 
 class WindowTitleBar extends StatefulWidget {
@@ -29,6 +30,7 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
     super.initState();
     windowManager.addListener(this);
     PictureInPicture.instance.addListener(_onPipChanged);
+    windowFullScreen.addListener(_onFullScreenChanged);
     unawaited(_syncState());
   }
 
@@ -36,11 +38,16 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
   void dispose() {
     windowManager.removeListener(this);
     PictureInPicture.instance.removeListener(_onPipChanged);
+    windowFullScreen.removeListener(_onFullScreenChanged);
     super.dispose();
   }
 
   void _onPipChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onFullScreenChanged() {
+    if (mounted) setState(() => _fullScreen = windowFullScreen.value);
   }
 
   Future<void> _syncState() async {
@@ -93,15 +100,19 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    if (_fullScreen || PictureInPicture.instance.window) {
+    if (_fullScreen ||
+        windowFullScreen.value ||
+        PictureInPicture.instance.window) {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final store = widget.store;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: glassGradientOf(context),
+    return ColoredBox(
+      color: theme.scaffoldBackgroundColor,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: glassGradientOf(context),
         border: Border(
           bottom: BorderSide(color: glassBorderColor(context), width: 0.8),
         ),
@@ -181,6 +192,7 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
             ],
           ),
         ),
+      ),
       ),
     );
   }

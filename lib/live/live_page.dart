@@ -385,10 +385,22 @@ class _LivePageState extends State<LivePage> {
                 : () => unawaited(_loadChannels(platform, append: true)),
           );
         }
-        final channel = _channels[index];
+        final ordered = _platform == _favouritesId
+            ? _channels
+            : [
+                for (final c in _channels)
+                  if (widget.store.isFavourite(c.key)) c,
+                for (final c in _channels)
+                  if (!widget.store.isFavourite(c.key)) c,
+              ];
+        final channel = ordered[index];
+        final origIndex = _channels.indexOf(channel);
         return _ChannelTile(
           channel: channel,
-          onTap: () => unawaited(_open(index)),
+          favourite: widget.store.isFavourite(channel.key),
+          onToggleFavourite: () =>
+              unawaited(widget.store.toggleFavourite(channel)),
+          onTap: () => unawaited(_open(origIndex >= 0 ? origIndex : index)),
         );
       },
     );
@@ -469,9 +481,16 @@ class _Chip extends StatelessWidget {
 }
 
 class _ChannelTile extends StatelessWidget {
-  const _ChannelTile({required this.channel, required this.onTap});
+  const _ChannelTile({
+    required this.channel,
+    required this.onTap,
+    this.favourite = false,
+    this.onToggleFavourite,
+  });
   final LiveChannel channel;
   final VoidCallback onTap;
+  final bool favourite;
+  final VoidCallback? onToggleFavourite;
 
   @override
   Widget build(BuildContext context) {
@@ -495,6 +514,36 @@ class _ChannelTile extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     _LiveCover(channel: channel),
+                    if (onToggleFavourite != null)
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onToggleFavourite,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.48),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.25),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Icon(
+                              favourite
+                                  ? Icons.star_rounded
+                                  : Icons.star_outline_rounded,
+                              size: 16,
+                              color: favourite
+                                  ? const Color(0xFFFFC542)
+                                  : Colors.white.withValues(alpha: 0.9),
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       right: 8,
                       bottom: 8,

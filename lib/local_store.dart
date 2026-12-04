@@ -1217,6 +1217,21 @@ class LocalStore extends ChangeNotifier {
     return glassModes.containsKey(value) ? value as String : 'standard';
   }
 
+  List<String> get pinnedSources {
+    final raw = _settings['pinnedSources'];
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is String && item.isNotEmpty) item,
+    ];
+  }
+
+  Future<void> togglePinnedSource(String id) {
+    final next = List<String>.of(pinnedSources);
+    if (!next.remove(id)) next.add(id);
+    return _setting('pinnedSources', next);
+  }
+
   int get autoCleanCacheLimitMb {
     final raw = _settings['autoCleanCacheLimitMb'];
     final value = raw is num ? raw.toInt() : 512;
@@ -2098,6 +2113,7 @@ class LocalStore extends ChangeNotifier {
       'pureBlack': pureBlack,
       'glassMode': glassMode,
       'autoCleanCacheLimitMb': autoCleanCacheLimitMb,
+      'pinnedSources': pinnedSources,
       'blurCoversButton': blurCoversButton,
       'blurCoversLaunch': blurCoversLaunch,
       'blurAllCovers': blurAllCovers,
@@ -2351,6 +2367,8 @@ class LocalStore extends ChangeNotifier {
         if (data['sourceSwitches'] case final Map switches)
           'sourceSwitches': switches,
         if (data['sourceOrder'] case final List order) 'sourceOrder': order,
+        if (data['pinnedSources'] case final List pinned)
+          'pinnedSources': pinned,
         if (data['blurCoversLaunch'] case final String mode)
           'blurCoversLaunch': mode
         else if (data['blurCoversOnLaunch'] case final bool launch)

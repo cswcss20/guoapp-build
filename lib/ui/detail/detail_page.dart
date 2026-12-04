@@ -630,7 +630,22 @@ class _DetailPageState extends State<DetailPage> {
             )
           : null,
       actions: [
-        if (glass)
+        if (glass) ...[
+          GlassCircleButton(
+            icon: Icons.swap_horiz_rounded,
+            tooltip: zh('换其他站源'),
+            onPressed: details.drama.title.trim().isEmpty
+                ? null
+                : () => openPage<void>(
+                    context,
+                    (_) => SearchPage(
+                      store: widget.store,
+                      source: SourceSite.byId(details.drama.source),
+                      query: details.drama.title,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 8),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: GlassCircleButton(
@@ -638,8 +653,22 @@ class _DetailPageState extends State<DetailPage> {
               tooltip: zh('更新剧集信息'),
               onPressed: details.loading ? null : _refresh,
             ),
-          )
-        else ...[
+          ),
+        ] else ...[
+          IconButton(
+            tooltip: zh('换其他站源'),
+            onPressed: details.drama.title.trim().isEmpty
+                ? null
+                : () => openPage<void>(
+                    context,
+                    (_) => SearchPage(
+                      store: widget.store,
+                      source: SourceSite.byId(details.drama.source),
+                      query: details.drama.title,
+                    ),
+                  ),
+            icon: const Icon(Icons.swap_horiz_rounded),
+          ),
           IconButton(
             tooltip: zh('更新剧集信息'),
             onPressed: details.loading ? null : _refresh,

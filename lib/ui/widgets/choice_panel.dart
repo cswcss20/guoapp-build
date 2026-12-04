@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import 'focus_ring.dart';
 import 'glass.dart';
@@ -12,8 +15,6 @@ class ChoiceOption<T> {
   final String label;
 }
 
-/// A titled section of options for [showChoicePanel]. Groups with no
-/// options are skipped by the panel.
 class ChoiceGroup<T> {
   const ChoiceGroup(this.header, this.options);
   final String header;
@@ -60,6 +61,10 @@ Future<T?> showChoicePanel<T>({
   required T? selected,
   required ChoiceGrid grid,
   ChoiceAction? action,
+  Future<void> Function(List<T> ordered)? onReorder,
+  bool searchable = false,
+  Set<T>? pinnedValues,
+  Future<void> Function(T value)? onTogglePin,
 }) {
   final form = AppScope.formFactorOf(context);
   Widget panel(BuildContext context) => _ChoicePanel<T>(
@@ -74,6 +79,10 @@ Future<T?> showChoicePanel<T>({
       FormFactor.television => grid.television,
     },
     action: action,
+    onReorder: form == FormFactor.television ? null : onReorder,
+    searchable: searchable && form != FormFactor.television,
+    pinnedValues: pinnedValues,
+    onTogglePin: form == FormFactor.television ? null : onTogglePin,
   );
   switch (form) {
     case FormFactor.phone:
@@ -145,7 +154,9 @@ Future<T?> showAnchoredPanel<T>({
   );
 }
 
-class _ChoicePanel<T> extends StatelessWidget {
+typedef _DragPayload<T> = ({int group, int index, T value});
+
+class _ChoicePanel<T> extends StatefulWidget {
   const _ChoicePanel({
     required this.form,
     required this.title,
@@ -154,6 +165,10 @@ class _ChoicePanel<T> extends StatelessWidget {
     required this.selected,
     required this.columns,
     required this.action,
+    this.onReorder,
+    this.searchable = false,
+    this.pinnedValues,
+    this.onTogglePin,
   });
   final FormFactor form;
   final String title;
@@ -162,20 +177,137 @@ class _ChoicePanel<T> extends StatelessWidget {
   final T? selected;
   final int columns;
   final ChoiceAction? action;
+  final Future<void> Function(List<T> ordered)? onReorder;
+  final bool searchable;
+  final Set<T>? pinnedValues;
+  final Future<void> Function(T value)? onTogglePin;
+
+  @override
+  State<_ChoicePanel<T>> createState() => _ChoicePanelState<T>();
+}
+
+class _ChoicePanelState<T> extends State<_ChoicePanel<T>> {
+  final _search = TextEditingController();
+  late List<ChoiceOption<T>> _options;
+  late List<({String header, List<ChoiceOption<T>> options})> _sections;
+  late Set<T> _pinned;
+  bool _pinMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromWidget();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChoicePanel<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.options != widget.options ||
+        oldWidget.groups != widget.groups ||
+        oldWidget.pinnedValues != widget.pinnedValues) {
+      _syncFromWidget();
+    }
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _syncFromWidget() {
+    _options = List<ChoiceOption<T>>.of(widget.options);
+    _sections = [
+      for (final group in widget.groups ?? <ChoiceGroup<T>>[])
+        if (group.options.isNotEmpty)
+          (
+            header: group.header,
+            options: List<ChoiceOption<T>>.of(group.options),
+          ),
+    ];
+    _pinned = Set<T>.of(widget.pinnedValues ?? const {});
+  }
+
+  void _togglePin(T value) {
+    final onTogglePin = widget.onTogglePin;
+    if (onTogglePin == null) return;
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      if (!_pinned.remove(value)) _pinned.add(value);
+    });
+    unawaited(onTogglePin(value));
+  }
+
+  void _moveItem(int groupIndex, int from, int to) {
+    if (from == to) return;
+    setState(() {
+      final list = groupIndex < 0 ? _options : _sections[groupIndex].options;
+      final item = list.removeAt(from);
+      list.insert(to, item);
+    });
+    final onReorder = widget.onReorder;
+    if (onReorder == null) return;
+    final ordered = _sections.isEmpty
+        ? [for (final option in _options) option.value]
+        : [
+            for (final section in _sections)
+              for (final option in section.options) option.value,
+          ];
+    unawaited(onReorder(ordered));
+  }
+
+  bool _matchesQuery(ChoiceOption<T> option, String query) {
+    if (query.isEmpty) return true;
+    return option.label.toLowerCase().contains(query);
+  }
+
+  List<ChoiceOption<T>> _pinnedOptions(String query) {
+    if (_pinned.isEmpty) return const [];
+    final all = _sections.isEmpty
+        ? _options
+        : [
+            for (final section in _sections) ...section.options,
+          ];
+    final seen = <T>{};
+    return [
+      for (final option in all)
+        if (_pinned.contains(option.value) &&
+            seen.add(option.value) &&
+            _matchesQuery(option, query))
+          option,
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final colors = Theme.of(context).colorScheme;
+    final form = widget.form;
     final television = form == FormFactor.television;
     final spacing = television ? 12.0 : 8.0;
-    final sections = [
-      for (final group in groups ?? <ChoiceGroup<T>>[])
-        if (group.options.isNotEmpty) group,
+    final query = _search.text.trim().toLowerCase();
+    final total = _sections.isEmpty
+        ? _options.length
+        : _sections.fold(0, (sum, group) => sum + group.options.length);
+    final reorderable = widget.onReorder != null && query.isEmpty && !_pinMode;
+    final pinnable = widget.onTogglePin != null;
+    final pinnedList = _pinnedOptions(query);
+    final filteredOptions = [
+      for (final option in _options)
+        if (_matchesQuery(option, query)) option,
     ];
-    final total = sections.isEmpty
-        ? options.length
-        : sections.fold(0, (sum, group) => sum + group.options.length);
+    final filteredSections = [
+      for (final (index, section) in _sections.indexed)
+        if (section.options.any((option) => _matchesQuery(option, query)))
+          (
+            index: index,
+            header: section.header,
+            options: [
+              for (final option in section.options)
+                if (_matchesQuery(option, query)) option,
+            ],
+          ),
+    ];
     final header = Row(
       children: [
         Expanded(
@@ -183,7 +315,7 @@ class _ChoicePanel<T> extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                title,
+                widget.title,
                 style: (television ? text.headlineSmall : text.titleLarge)
                     ?.copyWith(
                       fontWeight: FontWeight.w700,
@@ -193,13 +325,29 @@ class _ChoicePanel<T> extends StatelessWidget {
                     ),
               ),
               Text(
-                '$total 个',
+                _pinMode
+                    ? zh('点击站源即可置顶或取消置顶')
+                    : widget.onReorder != null
+                    ? zh('$total 个 · 长按拖动排序')
+                    : '$total 个',
                 style: (television ? text.bodyMedium : text.bodySmall)
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),
             ],
           ),
         ),
+        if (pinnable)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: GlassChip(
+              label: zh(_pinMode ? '完成' : '置顶'),
+              selected: _pinMode,
+              height: 30,
+              fontSize: 12.5,
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+              onTap: () => setState(() => _pinMode = !_pinMode),
+            ),
+          ),
         if (form == FormFactor.phone)
           IconButton(
             tooltip: '关闭',
@@ -220,46 +368,156 @@ class _ChoicePanel<T> extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           header,
-          SizedBox(height: television ? 20 : 12),
+          if (widget.searchable) ...[
+            const SizedBox(height: 10),
+            Padding(
+              padding: EdgeInsets.only(
+                right: form == FormFactor.phone ? 12 : 0,
+              ),
+              child: SizedBox(
+                height: 36,
+                child: TextField(
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: InputDecoration(
+                    hintText: zh('搜索站源…'),
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    suffixIcon: _search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() {});
+                            },
+                          ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(color: glassBorderColor(context)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(color: glassBorderColor(context)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          SizedBox(height: television ? 20 : 10),
           Flexible(
             child: Padding(
               padding: EdgeInsets.only(
                 right: form == FormFactor.phone ? 12 : 0,
               ),
-              child: sections.isEmpty
-                  ? _grid(context, options, spacing)
+              child: _sections.isEmpty && pinnedList.isEmpty
+                  ? _grid(
+                      context,
+                      filteredOptions,
+                      spacing,
+                      groupIndex: -1,
+                      reorderable: reorderable,
+                    )
                   : SingleChildScrollView(
                       padding: EdgeInsets.all(television ? 12 : 6),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final (index, group) in sections.indexed) ...[
-                            if (index > 0) SizedBox(height: spacing * 2),
-                            Text(
-                              group.header,
-                              style:
-                                  (television
-                                          ? text.titleMedium
-                                          : text.titleSmall)
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: colors.onSurfaceVariant,
-                                      ),
+                          if (pinnedList.isNotEmpty) ...[
+                            Row(
+                              spacing: 4,
+                              children: [
+                                Icon(
+                                  Icons.star_rounded,
+                                  size: 15,
+                                  color: colors.primary,
+                                ),
+                                Text(
+                                  zh('常用置顶'),
+                                  style:
+                                      (television
+                                              ? text.titleMedium
+                                              : text.titleSmall)
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: colors.primary,
+                                          ),
+                                ),
+                              ],
                             ),
                             SizedBox(height: spacing),
                             _grid(
                               context,
-                              group.options,
+                              pinnedList,
                               spacing,
+                              groupIndex: -2,
                               nested: true,
+                              reorderable: false,
                             ),
+                            if (filteredSections.isNotEmpty ||
+                                filteredOptions.isNotEmpty)
+                              SizedBox(height: spacing * 2),
                           ],
+                          if (_sections.isEmpty)
+                            _grid(
+                              context,
+                              filteredOptions,
+                              spacing,
+                              groupIndex: -1,
+                              nested: true,
+                              reorderable: reorderable,
+                            )
+                          else
+                            for (final (i, group) in filteredSections.indexed) ...[
+                              if (i > 0) SizedBox(height: spacing * 2),
+                              Text(
+                                group.header,
+                                style:
+                                    (television
+                                            ? text.titleMedium
+                                            : text.titleSmall)
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                              ),
+                              SizedBox(height: spacing),
+                              _grid(
+                                context,
+                                group.options,
+                                spacing,
+                                groupIndex: group.index,
+                                nested: true,
+                                reorderable: reorderable,
+                              ),
+                            ],
+                          if (pinnedList.isEmpty &&
+                              filteredSections.isEmpty &&
+                              filteredOptions.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 28),
+                              child: Center(
+                                child: Text(
+                                  zh('没有匹配的站源'),
+                                  style: text.bodyMedium?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
             ),
           ),
-          if (action case final action?)
+          if (widget.action case final action?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: FocusRing(
@@ -283,8 +541,11 @@ class _ChoicePanel<T> extends StatelessWidget {
     BuildContext context,
     List<ChoiceOption<T>> items,
     double spacing, {
+    required int groupIndex,
     bool nested = false,
+    bool reorderable = false,
   }) {
+    final form = widget.form;
     final television = form == FormFactor.television;
     return GridView.builder(
       shrinkWrap: true,
@@ -292,7 +553,7 @@ class _ChoicePanel<T> extends StatelessWidget {
       padding: nested ? EdgeInsets.zero : EdgeInsets.all(television ? 12 : 6),
       itemCount: items.length,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
+        crossAxisCount: widget.columns,
         mainAxisSpacing: spacing,
         crossAxisSpacing: spacing,
         mainAxisExtent: switch (form) {
@@ -301,11 +562,96 @@ class _ChoicePanel<T> extends StatelessWidget {
           FormFactor.television => 48,
         },
       ),
-      itemBuilder: (context, index) => _ChoiceCell<T>(
-        option: items[index],
-        selected: items[index].value == selected,
-        form: form,
-      ),
+      itemBuilder: (context, index) {
+        final option = items[index];
+        final isPinned = _pinned.contains(option.value);
+        final cell = _ChoiceCell<T>(
+          option: option,
+          selected: option.value == widget.selected,
+          form: form,
+          pinned: isPinned,
+          showPinIndicator: _pinMode || isPinned,
+          onTap: _pinMode
+              ? () => _togglePin(option.value)
+              : () => Navigator.pop(context, option.value),
+          onSecondaryTap: widget.onTogglePin == null
+              ? null
+              : () => _togglePin(option.value),
+        );
+        if (!reorderable) return cell;
+        final radius = switch (form) {
+          FormFactor.phone => 12.0,
+          FormFactor.pad || FormFactor.window => 10.0,
+          FormFactor.television => 14.0,
+        };
+        return LayoutBuilder(
+          builder: (context, constraints) => DragTarget<_DragPayload<T>>(
+            onWillAcceptWithDetails: (details) =>
+                details.data.group == groupIndex &&
+                details.data.index != index,
+            onAcceptWithDetails: (details) {
+              unawaited(HapticFeedback.selectionClick());
+              _moveItem(groupIndex, details.data.index, index);
+            },
+            builder: (context, candidate, _) {
+              final hovering = candidate.isNotEmpty;
+              return LongPressDraggable<_DragPayload<T>>(
+                delay: const Duration(milliseconds: 220),
+                data: (group: groupIndex, index: index, value: option.value),
+                onDragStarted: () => unawaited(HapticFeedback.mediumImpact()),
+                feedback: Material(
+                  type: MaterialType.transparency,
+                  child: SizedBox(
+                    width: constraints.maxWidth,
+                    height: constraints.maxHeight,
+                    child: Transform.scale(
+                      scale: 1.05,
+                      child: DecoratedBox(
+                        decoration: glassCellDecoration(
+                          context,
+                          selected: true,
+                          borderRadius: BorderRadius.circular(radius),
+                        ),
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Text(
+                              option.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onPrimaryContainer,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                childWhenDragging: Opacity(opacity: 0.35, child: cell),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  decoration: hovering
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(radius),
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.primary,
+                            width: 1.8,
+                          ),
+                        )
+                      : null,
+                  child: cell,
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -315,10 +661,18 @@ class _ChoiceCell<T> extends StatelessWidget {
     required this.option,
     required this.selected,
     required this.form,
+    required this.onTap,
+    this.pinned = false,
+    this.showPinIndicator = false,
+    this.onSecondaryTap,
   });
   final ChoiceOption<T> option;
   final bool selected;
   final FormFactor form;
+  final VoidCallback onTap;
+  final bool pinned;
+  final bool showPinIndicator;
+  final VoidCallback? onSecondaryTap;
 
   @override
   Widget build(BuildContext context) {
@@ -341,30 +695,50 @@ class _ChoiceCell<T> extends StatelessWidget {
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
-          autofocus: selected,
-          focusColor: Colors.transparent,
-          onTap: () => Navigator.pop(context, option.value),
-          child: Semantics(
-            selected: selected,
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  option.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: form == FormFactor.television ? 15 : 14,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected
-                        ? colors.onPrimaryContainer
-                        : colors.onSurface,
+              autofocus: selected,
+              focusColor: Colors.transparent,
+              onTap: onTap,
+              onSecondaryTap: onSecondaryTap,
+              child: Semantics(
+                selected: selected,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 3,
+                      children: [
+                        if (showPinIndicator)
+                          Icon(
+                            pinned
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            size: 13,
+                            color: pinned
+                                ? colors.primary
+                                : colors.onSurfaceVariant.withValues(alpha: 0.6),
+                          ),
+                        Flexible(
+                          child: Text(
+                            option.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: form == FormFactor.television ? 15 : 14,
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w500,
+                              color: selected
+                                  ? colors.onPrimaryContainer
+                                  : colors.onSurface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
           ),
         ),
       ),

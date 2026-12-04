@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
 import '../theme/ui_tokens.dart';
-import 'focus_ring.dart';
 import 'page_header.dart';
 
 class AdaptivePageScaffold extends StatelessWidget {
