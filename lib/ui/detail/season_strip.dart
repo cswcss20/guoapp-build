@@ -116,7 +116,6 @@ class _SeasonStripState extends State<SeasonStrip> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final background = colors.surfaceContainerHighest.withValues(alpha: .55);
     final currentLabel = widget.seasons
         .where((season) => season.drama.id == widget.current)
         .firstOrNull
@@ -195,10 +194,8 @@ class _SeasonStripState extends State<SeasonStrip> {
       ],
     );
     if (widget.collapsed) {
-      return Material(
-        color: background,
+      return GlassCard(
         borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: _openMenu,
           child: Padding(
@@ -208,13 +205,12 @@ class _SeasonStripState extends State<SeasonStrip> {
         ),
       );
     }
-    return Container(
-      padding: const EdgeInsets.fromLTRB(4, 10, 4, 12),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(16),
+    return GlassCard(
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 10, 4, 12),
+        child: content,
       ),
-      child: content,
     );
   }
 

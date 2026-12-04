@@ -572,8 +572,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
       if (updater.busy)
         Padding(
           padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
-          child: Material(
-            color: colors.secondaryContainer,
+          child: GlassCard(
             borderRadius: BorderRadius.circular(12),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),

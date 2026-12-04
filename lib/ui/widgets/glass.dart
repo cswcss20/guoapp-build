@@ -112,11 +112,15 @@ class GlassChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.badge,
     this.fontSize = 13,
     this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
   });
 
   final String label;
+
+  /// 標籤右邊嘅次要數字（如直播分類房間數）；null 時唔顯示。
+  final String? badge;
   final bool selected;
   final VoidCallback onTap;
   final double fontSize;
@@ -192,15 +196,35 @@ class GlassChip extends StatelessWidget {
                 ),
                 Padding(
                   padding: padding,
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: fontSize,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected
-                          ? colors.onPrimaryContainer
-                          : colors.onSurfaceVariant,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: selected
+                              ? colors.onPrimaryContainer
+                              : colors.onSurfaceVariant,
+                        ),
+                      ),
+                      if (badge case final badge?)
+                        Text(
+                          badge,
+                          style: TextStyle(
+                            fontSize: fontSize - 2,
+                            color:
+                                (selected
+                                        ? colors.onPrimaryContainer
+                                        : colors.onSurfaceVariant)
+                                    .withValues(alpha: .7),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],

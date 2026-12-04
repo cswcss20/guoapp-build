@@ -7,6 +7,7 @@ import '../local_store.dart';
 import '../ui/app_scope.dart';
 import '../ui/shell/app_shell.dart';
 import '../ui/widgets/focus_ring.dart';
+import '../ui/widgets/glass.dart';
 import '../ui/widgets/horizontal_scroll_bar.dart';
 import '../ui/widgets/scroll_arrows.dart';
 import '../ui/widgets/status_view.dart';
@@ -405,10 +406,8 @@ class _MoreTile extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return FocusRing(
       radius: 16,
-      child: Material(
-        color: colors.surfaceContainerHigh,
+      child: GlassCard(
         borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: loading ? null : onTap,
           child: Center(
@@ -456,45 +455,17 @@ class _Chip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return FocusRing(
-      radius: 999,
-      child: Material(
-        color: selected ? colors.primary : colors.surfaceContainerHigh,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: selected ? colors.onPrimary : colors.onSurface,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-                if (badge case final badge?)
-                  Text(
-                    badge,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: (selected ? colors.onPrimary : colors.onSurface)
-                          .withValues(alpha: .7),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FocusRing(
+    radius: 999,
+    child: GlassChip(
+      label: label,
+      badge: badge,
+      selected: selected,
+      onTap: onTap,
+      fontSize: 14,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+    ),
+  );
 }
 
 class _ChannelTile extends StatelessWidget {
@@ -511,10 +482,8 @@ class _ChannelTile extends StatelessWidget {
         : channel.subtitle;
     return FocusRing(
       radius: 16,
-      child: Material(
-        color: colors.surfaceContainerHigh,
+      child: GlassCard(
         borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Column(
@@ -614,7 +583,7 @@ class _LiveCoverState extends State<_LiveCover> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final placeholder = ColoredBox(
-      color: colors.surfaceContainerHighest,
+      color: glassCellColor(context),
       child: Center(
         child: Icon(
           Icons.live_tv_outlined,

@@ -1678,7 +1678,10 @@ class _DetailPageState extends State<DetailPage> {
                           )
                         : null,
                     selected: isCurrent,
-                    selectedTileColor: colors.primaryContainer,
+                    selectedTileColor: glassCellColor(
+                      context,
+                      selected: true,
+                    ),
                     onTap: () {
                       _scaffoldKey.currentState?.closeEndDrawer();
                       unawaited(_play(index));

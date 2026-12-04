@@ -17,6 +17,7 @@ import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets/contained_slider.dart';
 import '../widgets/follow_button.dart';
+import '../widgets/glass.dart';
 import 'danmaku_overlay.dart';
 import 'episode_grid.dart';
 import 'fade_presence.dart';
@@ -1359,7 +1360,7 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
       child: Material(
-        color: colors.surfaceContainerHighest.withValues(alpha: .55),
+        color: glassCellColor(context),
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1446,9 +1447,7 @@ class SeasonSheet extends StatelessWidget {
                 final season = seasons[index];
                 final current = season.drama.id == playing;
                 return Material(
-                  color: current
-                      ? colors.primaryContainer
-                      : colors.surfaceContainerHighest.withValues(alpha: .55),
+                  color: glassCellColor(context, selected: current),
                   borderRadius: BorderRadius.circular(14),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
