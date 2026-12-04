@@ -11,6 +11,7 @@ import '../../local_store.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../downloads/downloads_page.dart';
+import '../modules/auth_hub_page.dart';
 import '../modules/modules_page.dart';
 import '../shell/app_shell.dart';
 import '../settings/settings_page.dart';
@@ -87,6 +88,12 @@ class MinePage extends StatelessWidget {
         icon: Icons.extension_outlined,
         title: '模块',
         onTap: () => _openModules(context),
+      ),
+      _Entry(
+        icon: Icons.key_outlined,
+        title: '登入與驗證',
+        onTap: () =>
+            openPage<void>(context, (_) => AuthHubPage(store: store)),
       ),
       _Entry(
         icon: Icons.settings_outlined,

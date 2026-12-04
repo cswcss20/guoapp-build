@@ -275,18 +275,35 @@ class _Tab extends StatelessWidget {
     return Semantics(
       selected: selected,
       child: FocusRing(
-        radius: 8,
+        radius: 999,
         offset: -3,
         child: InkWell(
           onTap: onTap,
           focusColor: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: padding),
-            child: Center(
+          borderRadius: BorderRadius.circular(999),
+          child: AnimatedContainer(
+            duration: Motion.of(context, Motion.medium),
+            curve: Motion.standard,
+            decoration: ShapeDecoration(
+              shape: StadiumBorder(
+                side: BorderSide(
+                  color: selected
+                      ? colors.primaryContainer
+                      : colors.outlineVariant,
+                ),
+              ),
+              color: selected
+                  ? colors.primaryContainer
+                  : colors.surfaceContainerLowest,
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: padding),
+              child: Center(
               child: TweenAnimationBuilder<Color?>(
                 tween: ColorTween(
-                  end: selected ? colors.onSurface : colors.onSurfaceVariant,
+                  end: selected
+                      ? colors.onPrimaryContainer
+                      : colors.onSurfaceVariant,
                 ),
                 duration: Motion.of(context, Motion.medium),
                 curve: Motion.standard,
@@ -298,6 +315,7 @@ class _Tab extends StatelessWidget {
                     color: color,
                   ),
                 ),
+              ),
               ),
             ),
           ),

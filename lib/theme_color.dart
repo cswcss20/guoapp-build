@@ -1,4 +1,5 @@
 enum ThemeColor {
+  olive('橄欖綠', 0xFF5F7A1E),
   white('白色', 0xFFFFFFFF),
   orange('暖橙', 0xFFFF664F),
   rose('玫红', 0xFFC25485),

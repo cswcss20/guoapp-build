@@ -8,7 +8,7 @@ import 'cover_image.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
-const _coverRadius = 12.0;
+const _coverRadius = 16.0;
 
 /// 卡片封面比例：直圖 2:3（預設）／橫圖 16:9。mode 來自
 /// LocalStore 的 coverCardAspect 設定（'portrait' / 'landscape'）。

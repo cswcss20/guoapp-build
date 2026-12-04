@@ -20,6 +20,8 @@ import '../settings/captcha_account_view.dart';
 import '../settings/settings_rows.dart';
 import 'module_install.dart';
 import '../../zh_script.dart';
+import '../shell/app_shell.dart' show openPage;
+import 'auth_hub_page.dart';
 import 'browser_auth_view.dart';
 import 'module_form_login_view.dart';
 import 'module_settings_view.dart';
@@ -986,7 +988,18 @@ class _ModulesPageState extends State<ModulesPage>
         : Scaffold(
             appBar: AppBar(
               title: Text(zh('模块')),
-              actions: [?_refreshButton(), const SizedBox(width: 8)],
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.key_outlined),
+                  tooltip: zh('登入與驗證'),
+                  onPressed: () => openPage<void>(
+                    context,
+                    (_) => AuthHubPage(store: _store),
+                  ),
+                ),
+                ?_refreshButton(),
+                const SizedBox(width: 8),
+              ],
               bottom: PreferredSize(
                 preferredSize: const Size.fromHeight(48),
                 child: _tabBar(),

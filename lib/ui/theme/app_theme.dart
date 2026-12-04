@@ -43,8 +43,33 @@ abstract final class AppTheme {
     if (white && brightness == Brightness.light) {
       seeded = seeded.copyWith(surface: Colors.white);
     }
-    final scheme = pureBlack && brightness == Brightness.dark
+    final cream = brightness == Brightness.light
         ? seeded.copyWith(
+            surface: const Color(0xFFF6F3EC),
+            surfaceDim: const Color(0xFFEFEBDF),
+            surfaceContainerLowest: const Color(0xFFFFFDF8),
+            surfaceContainerLow: const Color(0xFFFBF8F1),
+            surfaceContainer: const Color(0xFFEFE9DB),
+            surfaceContainerHigh: const Color(0xFFE9E2D0),
+            surfaceContainerHighest: const Color(0xFFE3DCC8),
+            onSurface: const Color(0xFF2B2B26),
+            onSurfaceVariant: const Color(0xFF8A8574),
+            outlineVariant: const Color(0xFFE3DDCC),
+          )
+        : seeded.copyWith(
+            surface: const Color(0xFF171712),
+            surfaceDim: const Color(0xFF121210),
+            surfaceContainerLowest: const Color(0xFF10100D),
+            surfaceContainerLow: const Color(0xFF1D1D18),
+            surfaceContainer: const Color(0xFF22221C),
+            surfaceContainerHigh: const Color(0xFF2A2A22),
+            surfaceContainerHighest: const Color(0xFF33332A),
+            onSurface: const Color(0xFFECE8DA),
+            onSurfaceVariant: const Color(0xFFA39D8B),
+            outlineVariant: const Color(0xFF3A392E),
+          );
+    final scheme = pureBlack && brightness == Brightness.dark
+        ? cream.copyWith(
             surface: Colors.black,
             surfaceDim: Colors.black,
             surfaceContainerLowest: Colors.black,
@@ -53,11 +78,44 @@ abstract final class AppTheme {
             surfaceContainerHigh: const Color(0xFF1A1A1A),
             surfaceContainerHighest: const Color(0xFF242424),
           )
-        : seeded;
+        : cream;
     final theme = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      fontFamily: 'NotoSansTC',
+      fontFamilyFallback: const [
+        'Noto Sans TC',
+        'PingFang TC',
+        'Microsoft JhengHei',
+        'sans-serif',
+      ],
       scaffoldBackgroundColor: scheme.surface,
+      cardTheme: CardThemeData(
+        color: scheme.surfaceContainerLowest,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        shape: StadiumBorder(side: BorderSide(color: scheme.outlineVariant)),
+        backgroundColor: scheme.surfaceContainerLowest,
+        selectedColor: scheme.primaryContainer,
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: const StadiumBorder(),
+          textStyle: const TextStyle(
+            fontFamily: 'NotoSansTC',
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+      ),
       pageTransitionsTheme: pageTransitions(television: television),
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,

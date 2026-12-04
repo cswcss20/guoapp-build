@@ -297,7 +297,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         ? _systemColor
         : null;
     final seed =
-        systemColor ?? Color((store?.themeColor ?? ThemeColor.orange).seed);
+        systemColor ?? Color((store?.themeColor ?? ThemeColor.olive).seed);
     final chineseScript = store?.chineseScript ?? 'traditional';
     ChineseScript.mode = chineseScript;
     final pureBlack = store?.pureBlack ?? false;

@@ -396,19 +396,36 @@ class AppShellState extends State<AppShell> {
                 ? null
                 : HideOnScroll(
                     alignment: Alignment.topCenter,
-                    child: NavigationBar(
-                      height: 72,
-                      selectedIndex: tabs.indexOf(_tab),
-                      onDestinationSelected: (index) => _tap(tabs[index]),
-                      destinations: [
-                        for (final tab in tabs)
-                          NavigationDestination(
-                            key: ValueKey('nav-${tab.name}'),
-                            icon: _badged(tab, Icon(tab.icon)),
-                            selectedIcon: _badged(tab, Icon(tab.selectedIcon)),
-                            label: zh(tab.label),
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(28),
+                          child: NavigationBar(
+                            height: 64,
+                            elevation: 0,
+                            backgroundColor: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerLowest,
+                            selectedIndex: tabs.indexOf(_tab),
+                            onDestinationSelected: (index) =>
+                                _tap(tabs[index]),
+                            destinations: [
+                              for (final tab in tabs)
+                                NavigationDestination(
+                                  key: ValueKey('nav-${tab.name}'),
+                                  icon: _badged(tab, Icon(tab.icon)),
+                                  selectedIcon: _badged(
+                                    tab,
+                                    Icon(tab.selectedIcon),
+                                  ),
+                                  label: zh(tab.label),
+                                ),
+                            ],
                           ),
-                      ],
+                        ),
+                      ),
                     ),
                   ),
           ),
@@ -610,7 +627,7 @@ class _SideBarState extends State<_SideBar> {
     final onToggle = widget.onToggle;
     final metrics = _sideMetrics(desktop: desktop, expanded: expanded);
     return Material(
-      color: Theme.of(context).colorScheme.surfaceContainer,
+      color: Theme.of(context).colorScheme.surfaceContainerLowest,
       child: SafeArea(
         right: false,
         child: AnimatedContainer(
@@ -689,7 +706,7 @@ class _SideItem extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final color = selected
-        ? colors.onSecondaryContainer
+        ? colors.onPrimaryContainer
         : colors.onSurfaceVariant;
     final icon = badged(
       tab,
@@ -709,7 +726,7 @@ class _SideItem extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: ShapeDecoration(
         shape: const StadiumBorder(),
-        color: selected ? colors.secondaryContainer : Colors.transparent,
+        color: selected ? colors.primaryContainer : Colors.transparent,
       ),
       child: Material(
         type: MaterialType.transparency,
