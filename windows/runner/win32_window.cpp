@@ -134,8 +134,14 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
+  // 自訂標題列（Dart WindowTitleBar）接管：建立時即移除 WS_CAPTION，
+  // 唔好靠 window_manager 嘅 TitleBarStyle.hidden（保留 WS_CAPTION +
+  // WM_NCCALCSIZE 遮 caption）——後者喺 DWM 重新繪製 frame 時
+  // （例如視窗啟用／主題切換後）會將 caption 區塗成灰帶蓋住頂部。
+  // 移除 WS_CAPTION 後 DWM 只畫邊框同陰影，client area 由
+  // FlutterWindow::MessageHandler 嘅 WM_NCCALCSIZE 全權決定。
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW & ~WS_CAPTION,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);

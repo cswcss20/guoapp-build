@@ -848,8 +848,12 @@ class LocalStore extends ChangeNotifier {
     _ => '',
   };
 
-  Future<void> setTmdbApiKey(String key) =>
-      _setting('tmdbApiKey', key.trim());
+  Future<void> setTmdbApiKey(String key) async {
+    await _setting('tmdbApiKey', key.trim());
+    // 入咗新 key 之後，之前查唔到嘅名要重新查（唔清負快取
+    // 會永久出佔位圖）。
+    await _clearNegativeCastAvatars();
+  }
 
   /// 演員頭像外部補完用嘅 ThePornDB token（用戶自備，裝置
   /// 本地、唔同步）。空 = 唔用 ThePornDB。
@@ -858,11 +862,17 @@ class LocalStore extends ChangeNotifier {
     _ => '',
   };
 
-  Future<void> setTheporndbToken(String token) =>
-      _setting('theporndbToken', token.trim());
+  Future<void> setTheporndbToken(String token) async {
+    await _setting('theporndbToken', token.trim());
+    await _clearNegativeCastAvatars();
+  }
 
-  /// 演員頭像查詢快取（演員名 → 頭像 URL；空字串 = 查過冇，
-  /// 負快取）。裝置本地、唔同步，上限 500 條，超出淘汰最舊。
+  /// 演員頭像查詢快取（演員名 → 頭像 URL）。負結果存
+  /// `@<epochMs>`，7 日後過期自動重查——之前存空字串永久
+  /// 有效，網絡失敗一次／未入 key 時查過就永遠出佔位圖。
+  /// 裝置本地、唔同步，上限 500 條，超出淘汰最舊。
+  static const _castAvatarNegativeTtl = Duration(days: 7);
+
   Map<String, String> get _castAvatarCache =>
       switch (_settings['castAvatarCache']) {
         final Map raw => {
@@ -873,16 +883,41 @@ class LocalStore extends ChangeNotifier {
         _ => const {},
       };
 
-  /// 未查過回 null；查過冇回空字串；有回 URL。
-  String? castAvatarCached(String name) => _castAvatarCache[name.trim()];
+  static bool _isNegativeCastAvatar(String value) =>
+      value.isEmpty || value.startsWith('@');
+
+  /// 未查過（或負快取已過期）回 null；查過冇回空字串；有回 URL。
+  String? castAvatarCached(String name) {
+    final value = _castAvatarCache[name.trim()];
+    if (value == null) return null;
+    if (!value.startsWith('@')) {
+      // 舊版空字串負快取：當已過期，畀佢重查一次。
+      return value.isEmpty ? null : value;
+    }
+    final at = int.tryParse(value.substring(1));
+    if (at == null) return null;
+    final age = DateTime.now().millisecondsSinceEpoch - at;
+    return age < _castAvatarNegativeTtl.inMilliseconds ? '' : null;
+  }
 
   Future<void> cacheCastAvatar(String name, String url) {
     final key = name.trim();
     if (key.isEmpty) return Future<void>.value();
-    final all = {..._castAvatarCache, key: url};
+    final value = url.isEmpty
+        ? '@${DateTime.now().millisecondsSinceEpoch}'
+        : url;
+    final all = {..._castAvatarCache, key: value};
     while (all.length > 500) {
       all.remove(all.keys.first);
     }
+    return _setting('castAvatarCache', all);
+  }
+
+  /// 清走所有負快取（改 TMDB key／ThePornDB token 時用）。
+  Future<void> _clearNegativeCastAvatars() {
+    final all = {..._castAvatarCache}
+      ..removeWhere((_, value) => _isNegativeCastAvatar(value));
+    if (all.length == _castAvatarCache.length) return Future<void>.value();
     return _setting('castAvatarCache', all);
   }
 

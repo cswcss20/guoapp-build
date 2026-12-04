@@ -19,7 +19,7 @@ const moduleCipherMagic = "HENC1"
 const moduleCipherNonceBytes = 12
 const moduleCipherKeyBytes = 32
 
-var errModuleKeyMissing = errors.New("此模組需要登入帳號先可使用")
+var errModuleKeyMissing = errors.New("此模組需要登入帳號後才可使用")
 var errModuleDecryptFailed = errors.New("模組解密失敗（可能屬於其他帳號或密鑰已更新），請重新下載")
 
 var moduleKey atomic.Pointer[[]byte]

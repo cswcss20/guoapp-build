@@ -1484,10 +1484,45 @@ class PlaybackSession extends ChangeNotifier {
     if (!_boosting) await _setRate(value);
   }
 
-  List<AudioTrack> get audioTracks => _player.state.tracks.audio;
-  List<SubtitleTrack> get subtitleTracks => _player.state.tracks.subtitle;
-  AudioTrack get audioTrack => _player.state.track.audio;
-  SubtitleTrack get subtitleTrack => _player.state.track.subtitle;
+  // media_kit 的 tracks 清單永遠在最前帶 auto/no 兩個偽軌道
+  // （auto = 自動選第一條、no = 停用），不是媒體本身的軌道，
+  // 顯示前必須剔除，否則單音軌也會變成三條（auto/no/真軌道）。
+  static bool _realTrack(String id) => id != 'auto' && id != 'no';
+
+  List<AudioTrack> get audioTracks {
+    final seen = <String>{};
+    return [
+      for (final track in _player.state.tracks.audio)
+        if (_realTrack(track.id) && seen.add(track.id)) track,
+    ];
+  }
+
+  List<SubtitleTrack> get subtitleTracks {
+    final seen = <String>{};
+    return [
+      for (final track in _player.state.tracks.subtitle)
+        if (_realTrack(track.id) && seen.add(track.id)) track,
+    ];
+  }
+
+  // 目前選中的是 auto 時，實際播放的是第一條（或標記 default 的）真軌道，
+  // 界面高亮要對應到那一條，而不是 auto 偽軌道。
+  AudioTrack get audioTrack {
+    final current = _player.state.track.audio;
+    if (current.id != 'auto') return current;
+    final real = audioTracks;
+    if (real.isEmpty) return current;
+    return real.firstWhere((track) => track.isDefault == true, orElse: () => real.first);
+  }
+
+  SubtitleTrack get subtitleTrack {
+    final current = _player.state.track.subtitle;
+    if (current.id != 'auto') return current;
+    final real = subtitleTracks;
+    if (real.isEmpty) return current;
+    return real.firstWhere((track) => track.isDefault == true, orElse: () => real.first);
+  }
+
   int get audioDelayMs => _preferences.audioDelayMs;
 
   Future<void> setAudioTrack(AudioTrack track) async {

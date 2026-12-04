@@ -70,8 +70,20 @@ const _androidDecoders = {
 const _links = [
   [('GitHub · 重建版', String.fromEnvironment('PROJECT_URL'))],
   [
-    ('Telegram · 交流群组', String.fromEnvironment('TELEGRAM_GROUP_URL')),
-    ('Telegram · 更新频道', String.fromEnvironment('TELEGRAM_CHANNEL_URL')),
+    (
+      'Telegram · 公告频道',
+      String.fromEnvironment(
+        'TELEGRAM_CHANNEL_URL',
+        defaultValue: 'https://t.me/hopeapppost',
+      ),
+    ),
+    (
+      'Telegram · 交流群组',
+      String.fromEnvironment(
+        'TELEGRAM_GROUP_URL',
+        defaultValue: 'https://t.me/hopeallchat',
+      ),
+    ),
   ],
 ];
 
@@ -644,7 +656,7 @@ class SettingsSection extends StatelessWidget {
   List<Widget> _metadata(BuildContext context) => [
     const _Note(
       '站源未提供演员头像时，应用会按演员名向外部资料源查询头像'
-      '（TMDB → DMM → ThePornDB → Wikipedia），结果缓存在本机。'
+      '（gfriends → TMDB → DMM → ThePornDB → Wikipedia），结果缓存在本机。'
       '只会发送演员名；以下密钥仅保存在本机，不参与账号同步。',
     ),
     SettingsCard(

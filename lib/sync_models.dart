@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 /// 帳號同步的純邏輯層（唔依賴 Flutter / 檔案系統，方便單元測試）。
 ///
 /// Server 契約（hopeapp-sync-server/server.py）：collections 固定
@@ -19,9 +21,16 @@ const syncCollections = {
 
 const defaultSyncServerUrl = 'https://sync.happyav.eu.org';
 
-/// 舊版預設伺服器地址（IP 直連）。載入 syncState 時若發現存咗呢個
-/// 地址，自動遷移到域名版（見 [SyncState.fromJson]）。
-const legacySyncServerUrl = 'http://152.69.197.88:8788';
+/// 舊版預設伺服器地址（IP 直連）的 SHA-256（hex）。載入 syncState 時
+/// 將存咗的地址 hash 後比對，命中就自動遷移到域名版（見
+/// [SyncState.fromJson]）。只存 hash，客戶端唔留明文 IP。
+const legacySyncServerUrlSha256 =
+    'ab2d09b4f7dfb44f783a084abdb2f5c93f912f17438b989d40eb2a2f25d231dd';
+
+/// [url] 係咪舊版 IP 直連地址（hash 比對，唔使明文）。
+bool isLegacySyncServerUrl(String url) =>
+    url.isNotEmpty &&
+    sha256.convert(utf8.encode(url)).toString() == legacySyncServerUrlSha256;
 
 /// 全域設定入面唔同步的 key（裝置/版本級狀態）。
 const syncExcludedGlobalKeys = {
@@ -384,10 +393,12 @@ class SyncState {
     token: json['token'] as String? ?? '',
     username: json['username'] as String? ?? '',
     // 舊 IP 地址自動遷移到域名版（+160）；空值同樣用預設。
-    serverUrl: switch (json['serverUrl'] as String? ?? '') {
-      '' || legacySyncServerUrl => defaultSyncServerUrl,
-      final url => url,
-    },
+    serverUrl: () {
+      final stored = json['serverUrl'] as String? ?? '';
+      return (stored.isEmpty || isLegacySyncServerUrl(stored))
+          ? defaultSyncServerUrl
+          : stored;
+    }(),
     lastPullTs: (json['lastPullTs'] as num?)?.toInt() ?? 0,
     lastSyncAt: (json['lastSyncAt'] as num?)?.toInt() ?? 0,
     deviceId: json['deviceId'] as String? ?? '',

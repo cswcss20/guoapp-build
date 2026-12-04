@@ -1405,7 +1405,7 @@ class _FollowPageState extends State<FollowPage> {
           key: ValueKey(('library-empty', snapshot.data)),
           title: snapshot.data == true ? '帳號還沒有收藏' : '還沒有同步的收藏',
           message: snapshot.data == true
-              ? '在詳情頁撳「收藏」加入帳號收藏，或在站源網站收藏後點上方「同步收藏」。'
+              ? '在詳情頁按「收藏」加入帳號收藏，或在站源網站收藏後按上方「同步收藏」。'
               : '如未登入，請先到「我的 › 模組 › $name」登入，再点上方「同步收藏」。',
           icon: Icons.bookmark_border_rounded,
         ),

@@ -47,9 +47,9 @@ Future<void> showLoginPromptDialog(
   final go = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
-      title: Text(zh('登入後先可下載')),
+      title: Text(zh('登入後才可下載')),
       content: Text(
-        zh('線上倉庫的站源要登入同步帳號先下載得。去「設定 → 帳號同步」登入或建立帳號，返嚟再撳下載。'),
+        zh('線上倉庫的站源需登入同步帳號後才可下載。請到「設定 → 帳號同步」登入或建立帳號，再回來按「下載」。'),
       ),
       actions: [
         FocusRing(
@@ -124,7 +124,7 @@ class _RedeemDialogState extends State<_RedeemDialog> {
         mainAxisSize: MainAxisSize.min,
         spacing: 8,
         children: [
-          Text(zh('限制級站源要贊助碼解鎖。兌換成功後，呢個同步帳號喺所有裝置都下載得。')),
+          Text(zh('限制級站源需以贊助碼解鎖。兌換成功後，此同步帳號在所有裝置上都可下載。')),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(

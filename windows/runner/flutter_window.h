@@ -38,6 +38,7 @@ class FlutterWindow : public Win32Window {
   bool SetWindowFrame(const flutter::EncodableMap& args);
   bool SetBossKey(const flutter::EncodableMap* args);
   void ToggleHidden();
+  void SetWindowBackground(const flutter::EncodableMap& args);
 
   // The project to run.
   flutter::DartProject project_;
@@ -55,6 +56,11 @@ class FlutterWindow : public Win32Window {
   LONG style_before_mini_ = 0;
   WINDOWPLACEMENT placement_before_mini_{};
   mini_edge_snap::Controller edge_snap_;
+  // 頂層視窗背景色（跟 Dart 主題 scaffoldBackgroundColor 同步）：
+  // WM_ERASEBKGND 填未被 Flutter child 覆蓋嘅 client area、
+  // DWMWA_BORDER_COLOR／CAPTION_COLOR 畫邊框，兩者都用呢個色，
+  // 避免任何露出嘅像素變成系統灰色。預設深色主題底色 #171712。
+  COLORREF window_background_ = RGB(0x17, 0x17, 0x12);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

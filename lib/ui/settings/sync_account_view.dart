@@ -226,7 +226,7 @@ class _LoginFormState extends State<_LoginForm> {
               maxLength: 8,
               decoration: InputDecoration(
                 labelText: zh('重設碼'),
-                helperText: zh('已贊助用戶可喺 Telegram bot 用 /reset 自助攞碼'),
+                helperText: zh('已贊助用戶可在 Telegram bot 使用 /reset 自助取得重設碼'),
                 border: const OutlineInputBorder(),
               ),
             ),
@@ -307,7 +307,7 @@ class _LoggedIn extends StatelessWidget {
             if (!state.adultUnlocked)
               SettingsTile(
                 title: '輸入贊助碼',
-                subtitle: '兌換後呢個帳號喺所有裝置都解鎖限制級站源',
+                subtitle: '兌換後此帳號在所有裝置上都可解鎖限制級站源',
                 trailing: const Icon(Icons.card_giftcard_rounded),
                 onTap: () => _redeem(context),
               ),
@@ -317,8 +317,8 @@ class _LoggedIn extends StatelessWidget {
               icon: Icons.telegram,
               title: 'Telegram 贊助/找回密碼',
               subtitle: state.adultUnlocked
-                  ? '忘記密碼可喺 bot 用 /reset 自助重設'
-                  : '喺 Telegram 贊助後即時攞贊助碼',
+                  ? '忘記密碼可在 bot 使用 /reset 自助重設'
+                  : '在 Telegram 贊助後即時取得贊助碼',
               onTap: () => openSponsorBot(context),
             ),
           ],

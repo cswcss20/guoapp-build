@@ -408,6 +408,10 @@ func nativeDispatch(input nativeInput) (any, error) {
 		duration = 10 * time.Minute
 	} else if input.Action == "comicPage" {
 		duration = 310 * time.Second
+	} else if input.Action == "prepareModule" || input.Action == "installModule" || input.Action == "uninstallModule" || input.Action == "setModuleKey" || input.Action == "modules" || input.Action == "moduleIndex" || input.Action == "bundledIndex" {
+		// 模組管理：下載＋goja 編譯＋全量重載，慢裝置（模擬器
+		// ARM 轉譯）需時較長；Dart 側對應 180 秒。
+		duration = 170 * time.Second
 	} else if input.Action == "danmaku" {
 		duration = 10 * time.Second
 	} else if input.Action == "preload" {

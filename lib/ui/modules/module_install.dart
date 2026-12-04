@@ -412,7 +412,7 @@ class _BatchUpdateDialogState extends State<BatchUpdateDialog> {
                   if (widget.skippedLocked > 0)
                     Text(
                       zh(
-                        '另有 ${widget.skippedLocked} 个需要贊助碼解鎖，已跳過；撳個別站源的「更新」兌換。',
+                        '另有 ${widget.skippedLocked} 個需要贊助碼解鎖，已跳過；請按個別站源的「更新」兌換。',
                       ),
                       style: TextStyle(color: colors.error),
                     ),

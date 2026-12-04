@@ -92,7 +92,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
     if (queue.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(zh('全部模組已喺 24 小時內驗證過'))),
+          SnackBar(content: Text(zh('全部模組已在 24 小時內驗證過'))),
         );
       }
       return;
@@ -215,7 +215,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
-                    zh('暫時冇已安裝模組申報登入或驗證功能。'),
+                    zh('目前沒有已安裝模組宣告登入或驗證功能。'),
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -444,7 +444,7 @@ class _VerifyCard extends StatelessWidget {
                     zh(
                       verifiedAt != null
                           ? '已驗證 · ${_relativeTime(verifiedAt)}'
-                          : '瀏覽器驗證（攞頁前過站方檢查）',
+                          : '瀏覽器驗證（載入頁面前通過站方檢查）',
                     ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: verifiedAt != null

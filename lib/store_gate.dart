@@ -59,6 +59,10 @@ const _entryName = 'main.js';
 const _manifestLimit = 64 << 10;
 const _entryLimit = 4 << 20;
 const _requestTimeout = Duration(seconds: 15);
+// 檔案下載（/store/file，main.js 最大 4 MB）專用較長預算：
+// 伺服器要先向 GitHub 攞檔再轉發，慢裝置/慢網絡下 15 秒唔夠。
+// 用於連線、回應頭同 body 閒置（逐 chunk 重置）三處。
+const _fileTimeout = Duration(seconds: 60);
 final _moduleIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,31}$');
 final _repoPattern = RegExp(r'^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$');
 final _tagPattern = RegExp(r'^v\d+\.\d+\.\d+$');
@@ -136,7 +140,7 @@ class StoreGate {
     if (!loggedIn) {
       throw StoreGateException(
         StoreGateFailure.notLoggedIn,
-        zh('登入後先可使用贊助碼'),
+        zh('登入後才可使用贊助碼'),
       );
     }
     final result = await _postJson('/redeem', {'code': clean});
@@ -185,7 +189,17 @@ class StoreGate {
         }
       }
     }
-    return _publicIndex();
+    // 未登入：公開倉庫 fallback 自倉庫轉私有（2026-12-03）起已全數
+    // 404，唔再逐條試（每條 10 秒 timeout，最多等 80 秒）；直接俾
+    // 內置清單＋登入提示，唔好將一串 HTTP 404 拋俾用戶。
+    var bundled = const <ModuleIndexEntry>[];
+    try {
+      bundled = await repository.bundledIndex();
+    } catch (_) {}
+    return ModuleStore(
+      bundled,
+      warning: zh('登入同步帳號後才可瀏覽線上倉庫'),
+    );
   }
 
   Future<ModuleStore> _publicIndex() async {
@@ -244,7 +258,7 @@ class StoreGate {
     if (!loggedIn) {
       throw StoreGateException(
         StoreGateFailure.notLoggedIn,
-        zh('登入後先可下載'),
+        zh('登入後才可下載'),
       );
     }
     if (needsRedeem(entry)) {
@@ -423,7 +437,12 @@ class StoreGate {
     int limit, {
     bool fileDownload = false,
   }) async {
-    final (status, bytes, headers) = await _request('GET', uri, limit: limit);
+    final (status, bytes, headers) = await _request(
+      'GET',
+      uri,
+      limit: limit,
+      timeout: fileDownload ? _fileTimeout : _requestTimeout,
+    );
     if (status >= 200 && status < 300) return (bytes, headers);
     throw _statusFailure(status, bytes, fileDownload: fileDownload);
   }
@@ -488,13 +507,14 @@ class StoreGate {
     Uri uri, {
     Map<String, Object?>? body,
     int limit = 1 << 20,
+    Duration timeout = _requestTimeout,
   }) async {
     final client = HttpClient();
     try {
       final request = await (method == 'GET'
               ? client.getUrl(uri)
               : client.postUrl(uri))
-          .timeout(_requestTimeout);
+          .timeout(timeout);
       request.headers.set(
         HttpHeaders.authorizationHeader,
         'Bearer ${store.syncState.token}',
@@ -505,14 +525,16 @@ class StoreGate {
         request.contentLength = bytes.length;
         request.add(bytes);
       }
-      final response = await request.close().timeout(_requestTimeout);
+      final response = await request.close().timeout(timeout);
       final headers = <String, String>{};
       response.headers.forEach((name, values) {
         headers[name.toLowerCase()] = values.join(',');
       });
       final builder = BytesBuilder(copy: false);
       var total = 0;
-      await for (final chunk in response) {
+      // body 閒置超時：逐 chunk 重置，慢但有進度唔會誤殺，
+      // 完全停頓先當 unreachable（TimeoutException 由下面接）。
+      await for (final chunk in response.timeout(timeout)) {
         total += chunk.length;
         if (total > limit) {
           throw StoreGateException(

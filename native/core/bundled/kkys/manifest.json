@@ -2,7 +2,6 @@
   "adult": false,
   "api": 1,
   "baseUrl": "https://www.kkys20.com",
-  "browserFetch": true,
   "capabilities": [
     "search",
     "cover",
@@ -22,6 +21,5 @@
   "id": "kkys",
   "name": "KKYS",
   "runtime": "js",
-  "verifyUrl": "https://www.kkys20.com/",
-  "version": "1.0.243"
+  "version": "1.0.282"
 }

@@ -47,15 +47,22 @@ app = AppBuild()
 
 def prepare_bundled_modules(extra=()):
     BUNDLED_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    items = [item for item in [*os.environ.get('BUNDLED_MODULES', '').split(','), *extra] if item.strip()]
+    if not items:
+        # 未指定 BUNDLED_MODULES/--bundle：保留 repo 內 native/core/bundled
+        # 現有模組（CI workflow 冇傳參數時就靠呢份）。以前呢度會無條件
+        # 清空目錄再乜都唔複製，令 +166/+167 個安裝包 embed 咗零個
+        # 內置模組，新裝 app 乜都冇。
+        kept = sorted(child.name for child in BUNDLED_DIRECTORY.iterdir() if child.is_dir())
+        print(f'内置模块（沿用 repo bundled 目錄）：{"、".join(kept) if kept else "（無）"}', flush=True)
+        return
     for child in BUNDLED_DIRECTORY.iterdir():
         if child.name != '.gitkeep':
             if child.is_dir():
                 shutil.rmtree(child)
             else:
                 child.unlink()
-    for item in [*os.environ.get('BUNDLED_MODULES', '').split(','), *extra]:
-        if not item.strip():
-            continue
+    for item in items:
         source = Path(item.strip())
         if not source.is_absolute():
             source = ROOT / source

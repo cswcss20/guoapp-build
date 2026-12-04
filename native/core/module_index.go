@@ -15,9 +15,11 @@ import (
 )
 
 const (
-	moduleIndexFormat  = 1
-	moduleIndexBytes   = 1 << 20
-	moduleFetchTimeout = 10 * time.Second
+	moduleIndexFormat = 1
+	moduleIndexBytes  = 1 << 20
+	// 單個鏡像請求上限：慢網絡/慢裝置下 4 MB main.js 需時較長，
+	// 俾 30 秒；逐鏡像重試總時長由 dispatch ctx（170 秒）封頂。
+	moduleFetchTimeout = 30 * time.Second
 )
 
 var (

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
 import 'local_store.dart';
 
 /// 演員頭像外部補完：模組 detail() 冇畀 avatar 時，app 按演員名
@@ -9,10 +11,16 @@ import 'local_store.dart';
 /// LocalStore 本機快取（castAvatarCache，唔同步）。
 ///
 /// 查詢次序：
-/// 1. TMDB person search（要設定入面有 TMDB API Key 先行）
-/// 2. DMM/FANZA 女優搜尋頁（免 key，只對日文/漢字名嘗試）
-/// 3. ThePornDB performers（要設定入面有 token 先行）
-/// 4. Wikipedia（zh → en，免 key）
+/// 1. gfriends 女優頭像倉庫（免 key；Filetree.json 索引本機快取）
+/// 2. TMDB person search（要設定入面有 TMDB API Key 先行）
+/// 3. DMM/FANZA 女優搜尋頁（免 key，只對日文/漢字名嘗試）
+/// 4. ThePornDB performers（要設定入面有 token 先行）
+/// 5. Wikipedia（zh → ja → ko → en，免 key）
+///
+/// 每步都試名變體：原名、去空格、去括號後綴，同繁體→日文
+/// 新字體轉換（櫻→桜、澤→沢、國→国…）——TMDB／日文維基
+/// 用日文寫法存名，繁體原名直查會查唔到（例：今田美櫻
+/// 要用今田美桜先搵到）。
 ///
 /// 只會將演員名送去以上服務。查詢經單一佇列逐個行，避免
 /// 一頁 30 位演員同時爆出 30 個請求；同名查詢合併。
@@ -42,9 +50,9 @@ class CastAvatarResolver {
   }
 
   Future<String?> _resolve(String name) async {
-    String? url;
+    String? url = await _gfriends(name);
     final tmdbKey = store.tmdbApiKey;
-    if (tmdbKey.isNotEmpty) url = await _tmdb(name, tmdbKey);
+    if (url == null && tmdbKey.isNotEmpty) url = await _tmdb(name, tmdbKey);
     url ??= await _dmm(name);
     final tpdbToken = store.theporndbToken;
     if (url == null && tpdbToken.isNotEmpty) {
@@ -80,40 +88,212 @@ class CastAvatarResolver {
     }
   }
 
-  // ---- TMDB ----
+  // ---- gfriends ----
 
-  Future<String?> _tmdb(String name, String key) async {
-    final uri = Uri.https('api.themoviedb.org', '/3/search/person', {
-      'api_key': key,
-      'query': name,
-      'language': 'zh-CN',
-      'include_adult': 'false',
+  static const _gfriendsCdn =
+      'https://cdn.jsdelivr.net/gh/xinxin8816/gfriends@master/';
+  static const _gfriendsRaw =
+      'https://raw.githubusercontent.com/gfriends/gfriends/master/';
+  static const _gfriendsMaxAge = Duration(days: 7);
+
+  /// gfriends 索引（演員名 → 頭像 URL），lazy 載入後常駐記憶體。
+  Map<String, String>? _gfriendsIndex;
+  Future<Map<String, String>?>? _gfriendsLoading;
+
+  /// gfriends 女優頭像倉庫（github.com/gfriends/gfriends，免 key）：
+  /// Filetree.json 將 Content/<廠牌>/<名>.jpg 對應到實際檔案
+  /// （含多語別名 key，按質量升序，後者較佳）。索引 ~6.5MB，
+  /// 下載後存本機檔案快取，7 日內唔重拉；過期先用舊索引答，
+  /// 背景再更新，唔阻頭像顯示。
+  Future<String?> _gfriends(String name) async {
+    final index = await _loadGfriendsIndex();
+    if (index == null || index.isEmpty) return null;
+    for (final variant in _nameVariants(name)) {
+      final url = index[variant];
+      if (url != null) return url;
+    }
+    return null;
+  }
+
+  Iterable<String> _nameVariants(String name) sync* {
+    final seen = <String>{};
+    for (final variant in [
+      name,
+      name.replaceAll(RegExp(r'\s+'), ''),
+      name.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim(),
+      _toJapaneseKanji(name),
+    ]) {
+      if (variant.isNotEmpty && seen.add(variant)) yield variant;
+    }
+  }
+
+  /// 繁體→日文新字體常用字對照（只收人名常見嘅差異字）。
+  static const _tcToJp = {
+    '櫻': '桜', '澤': '沢', '國': '国', '龍': '竜', '廣': '広', '關': '関',
+    '齋': '斎', '濱': '浜', '邊': '辺', '澀': '渋', '瀨': '瀬', '嶋': '島',
+    '嵜': '崎', '鐵': '鉄', '鹽': '塩', '藝': '芸', '藥': '薬', '讓': '譲',
+    '豐': '豊', '顏': '顔', '顯': '顕', '龜': '亀', '圓': '円', '萬': '万',
+    '與': '与', '寫': '写', '畫': '画', '會': '会', '對': '対', '應': '応',
+    '壓': '圧', '圍': '囲', '團': '団', '圖': '図', '聲': '声', '聽': '聴',
+    '舊': '旧', '來': '来', '樂': '楽', '歲': '歳', '歷': '歴', '歸': '帰',
+    '殘': '残', '氣': '気', '淨': '浄', '滿': '満', '灣': '湾', '燈': '灯',
+    '燒': '焼', '營': '営', '爭': '争', '產': '産', '當': '当', '發': '発',
+    '禮': '礼', '禪': '禅', '稻': '稲', '絲': '糸', '經': '経', '總': '総',
+    '繪': '絵', '續': '続', '纖': '繊', '聯': '連', '腦': '脳', '莊': '荘',
+    '處': '処', '號': '号', '裝': '装', '觀': '観', '觸': '触', '譯': '訳',
+    '證': '証', '讀': '読', '變': '変', '輕': '軽', '輛': '両', '醫': '医',
+    '釋': '釈', '錄': '録', '鑄': '鋳', '鑒': '鑑', '隨': '随', '險': '険',
+    '隱': '隠', '雜': '雑', '雞': '鶏', '靜': '静', '髮': '髪', '鬥': '闘',
+    '麥': '麦', '黃': '黄', '黑': '黒', '點': '点', '黨': '党', '齊': '斉',
+    '齒': '歯', '齡': '齢', '頰': '頬', '驗': '験', '驅': '駆', '賣': '売',
+    '賴': '頼', '贊': '賛', '竊': '窃', '獸': '獣', '盜': '盗', '犧': '犠',
+    '舘': '館', '髙': '高', '淸': '清', '凉': '涼',
+  };
+
+  static String _toJapaneseKanji(String name) {
+    final buffer = StringBuffer();
+    for (final rune in name.runes) {
+      final char = String.fromCharCode(rune);
+      buffer.write(_tcToJp[char] ?? char);
+    }
+    return buffer.toString();
+  }
+
+  Future<Map<String, String>?> _loadGfriendsIndex() {
+    final ready = _gfriendsIndex;
+    if (ready != null) return Future<Map<String, String>?>.value(ready);
+    return _gfriendsLoading ??= _readGfriendsIndex().whenComplete(() {
+      _gfriendsLoading = null;
     });
-    final body = await _get(uri);
+  }
+
+  Future<Map<String, String>?> _readGfriendsIndex() async {
+    File? cacheFile;
+    try {
+      final dir = await getApplicationSupportDirectory();
+      cacheFile = File('${dir.path}/gfriends_filetree.json');
+    } catch (_) {}
+    String? body;
+    var stale = true;
+    if (cacheFile != null) {
+      try {
+        final stat = await cacheFile.stat();
+        if (stat.type == FileSystemEntityType.file && stat.size > 0) {
+          body = await cacheFile.readAsString();
+          stale =
+              DateTime.now().difference(stat.modified) > _gfriendsMaxAge;
+        }
+      } catch (_) {}
+    }
+    if (body == null) {
+      body = await _fetchGfriendsTree();
+      if (body != null && cacheFile != null) {
+        try {
+          await cacheFile.writeAsString(body);
+        } catch (_) {}
+      }
+    } else if (stale) {
+      // 有舊索引先答，背景更新唔阻顯示。
+      unawaited(_refreshGfriendsTree(cacheFile));
+    }
     if (body == null) return null;
+    final index = _parseGfriendsTree(body);
+    if (index != null) _gfriendsIndex = index;
+    return index;
+  }
+
+  Future<void> _refreshGfriendsTree(File? cacheFile) async {
+    final body = await _fetchGfriendsTree();
+    if (body == null) return;
+    final index = _parseGfriendsTree(body);
+    if (index == null) return;
+    _gfriendsIndex = index;
+    if (cacheFile != null) {
+      try {
+        await cacheFile.writeAsString(body);
+      } catch (_) {}
+    }
+  }
+
+  Future<String?> _fetchGfriendsTree() async {
+    for (final base in const [_gfriendsCdn, _gfriendsRaw]) {
+      final body = await _get(Uri.parse('${base}Filetree.json'));
+      if (body != null && body.contains('"Content"')) return body;
+    }
+    return null;
+  }
+
+  Map<String, String>? _parseGfriendsTree(String body) {
     try {
       final json = jsonDecode(body);
       if (json is! Map) return null;
-      final results = json['results'];
-      if (results is! List) return null;
-      Map? exact;
-      Map? firstWithPhoto;
-      for (final row in results) {
-        if (row is! Map) continue;
-        final path = row['profile_path'];
-        if (path is! String || path.isEmpty) continue;
-        firstWithPhoto ??= row;
-        if (row['name'] == name || row['original_name'] == name) {
-          exact = row;
-          break;
+      final content = json['Content'];
+      if (content is! Map) return null;
+      final index = <String, String>{};
+      // Filetree 按質量升序排列，後寫入嘅覆蓋先前 = 用較佳嗰張。
+      for (final company in content.entries) {
+        final files = company.value;
+        if (files is! Map) continue;
+        for (final file in files.entries) {
+          final key = file.key;
+          final value = file.value;
+          if (key is! String || value is! String) continue;
+          if (!key.toLowerCase().endsWith('.jpg')) continue;
+          final name = key.substring(0, key.length - 4);
+          final queryAt = value.indexOf('?');
+          final fileName = queryAt < 0 ? value : value.substring(0, queryAt);
+          final query = queryAt < 0 ? '' : value.substring(queryAt);
+          index[name] =
+              '${_gfriendsCdn}Content/'
+              '${Uri.encodeComponent('${company.key}')}/'
+              '${Uri.encodeComponent(fileName)}$query';
         }
       }
-      final pick = exact ?? firstWithPhoto;
-      final path = pick?['profile_path'];
-      if (path is String && path.isNotEmpty) {
-        return 'https://image.tmdb.org/t/p/w185$path';
-      }
-    } catch (_) {}
+      return index.isEmpty ? null : index;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---- TMDB ----
+
+  Future<String?> _tmdb(String name, String key) async {
+    final variants = _nameVariants(name).toList();
+    for (final query in variants) {
+      final uri = Uri.https('api.themoviedb.org', '/3/search/person', {
+        'api_key': key,
+        'query': query,
+        'language': 'zh-CN',
+        'include_adult': 'false',
+      });
+      final body = await _get(uri);
+      if (body == null) continue;
+      try {
+        final json = jsonDecode(body);
+        if (json is! Map) continue;
+        final results = json['results'];
+        if (results is! List) continue;
+        Map? exact;
+        Map? firstWithPhoto;
+        for (final row in results) {
+          if (row is! Map) continue;
+          final path = row['profile_path'];
+          if (path is! String || path.isEmpty) continue;
+          firstWithPhoto ??= row;
+          // 對任何一個名變體（原名／日文寫法…）完全匹配先算數。
+          if (variants.contains(row['name']) ||
+              variants.contains(row['original_name'])) {
+            exact = row;
+            break;
+          }
+        }
+        final pick = exact ?? firstWithPhoto;
+        final path = pick?['profile_path'];
+        if (path is String && path.isNotEmpty) {
+          return 'https://image.tmdb.org/t/p/w185$path';
+        }
+      } catch (_) {}
+    }
     return null;
   }
 
@@ -130,6 +310,14 @@ class CastAvatarResolver {
   /// 官方 ActressSearch API 要 affiliate 憑證，唔用。
   Future<String?> _dmm(String name) async {
     if (!_cjkName.hasMatch(name)) return null;
+    for (final variant in _nameVariants(name)) {
+      final url = await _dmmOnce(variant);
+      if (url != null) return url;
+    }
+    return null;
+  }
+
+  Future<String?> _dmmOnce(String name) async {
     final uri = Uri.parse(
       'https://actress.dmm.co.jp/-/list/=/keyword=${Uri.encodeComponent(name)}/',
     );
@@ -211,9 +399,13 @@ class CastAvatarResolver {
   // ---- Wikipedia ----
 
   Future<String?> _wikipedia(String name) async {
-    for (final lang in const ['zh', 'en']) {
-      final direct = await _wikiSummary(lang, name);
-      if (direct != null) return direct;
+    // zh 覆蓋中/日/韓演員最廣；ja 對日本演員（要用日文寫法）、
+    // ko 對韓國演員（韓文名由搜尋跳轉）、en 兜底。
+    for (final lang in const ['zh', 'ja', 'ko', 'en']) {
+      for (final variant in _nameVariants(name)) {
+        final direct = await _wikiSummary(lang, variant);
+        if (direct != null) return direct;
+      }
       final searched = await _wikiSearch(lang, name);
       if (searched != null) return searched;
     }

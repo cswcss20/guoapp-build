@@ -387,7 +387,7 @@ class _ModulesPageState extends State<ModulesPage>
     ];
     final lockedCount = entries.length - downloadable.length;
     if (downloadable.isEmpty) {
-      _show(zh('未安裝的站源都需要贊助碼解鎖，撳個別站源的「解鎖」兌換'));
+      _show(zh('未安裝的站源都需要贊助碼解鎖，請按個別站源的「解鎖」兌換'));
       return;
     }
     final accepted = await showDialog<bool>(
@@ -396,7 +396,7 @@ class _ModulesPageState extends State<ModulesPage>
         entries: downloadable,
         title: '安装 ${downloadable.length} 个站源？',
         message: lockedCount > 0
-            ? '这些站源会逐个安装并启用。另有 $lockedCount 个需要贊助碼解鎖，今次會跳過。'
+            ? '這些站源會逐個安裝並啟用。另有 $lockedCount 個需要贊助碼解鎖，本次將跳過。'
             : '这些站源会逐个安装并启用。',
       ),
     );
@@ -429,7 +429,7 @@ class _ModulesPageState extends State<ModulesPage>
     ];
     final lockedCount = updates.length - downloadable.length;
     if (downloadable.isEmpty) {
-      _show(zh('可更新的站源都需要贊助碼解鎖，撳個別站源的「更新」兌換'));
+      _show(zh('可更新的站源都需要贊助碼解鎖，請按個別站源的「更新」兌換'));
       return;
     }
     final epoch = _store.profileEpoch;
@@ -711,7 +711,7 @@ class _ModulesPageState extends State<ModulesPage>
         content: Text(
           zh(
             '这些站源的追剧、观看记录和已下载视频会保留，但在重新安装前不再显示，正在下载的集会暂停。'
-            '${skipped > 0 ? '另有 $skipped 个内置模块只能停用，今次会跳过。' : ''}',
+            '${skipped > 0 ? '另有 $skipped 個內置模組只能停用，本次將跳過。' : ''}',
           ),
         ),
         actions: [
@@ -1760,15 +1760,9 @@ class _InstalledCard extends StatelessWidget {
               child: Switch(value: enabled, onChanged: onToggle),
             ),
       onTap: batchMode ? onSelectToggle : onDetails,
+      // 登入/瀏覽器驗證已搬去「登入與驗證」hub，卡片唔再出呢兩個掣
+      // （慳位，卸載掣唔再俾擠走）；詳情頁同 hub 照用 _loginEntry。
       leading: [
-        if (!batchMode && !television)
-          ?_loginEntry(
-            module,
-            style: _cardButton(colors),
-            onSaved: onLibrarySync,
-          ),
-        if (!batchMode && !television && module.browserFetch && WebViewBridge.supported)
-          _BrowserVerifyButton(source: module.id, style: _cardButton(colors)),
         if (!batchMode && !television && module.settings.isNotEmpty)
           ModuleSettingsButton(
             source: module.id,
@@ -1908,7 +1902,7 @@ class _IndexCard extends StatelessWidget {
           ),
         if (locked)
           Text(
-            zh('需要贊助碼解鎖先下載得'),
+            zh('需要贊助碼解鎖後才可下載'),
             style: TextStyle(color: colors.error),
           ),
         if (records != null)

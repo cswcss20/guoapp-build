@@ -58,6 +58,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   int? _profileEpoch;
   var _television = false;
   var _phone = false;
+  Color? _windowBackground;
   (Color, bool, bool, bool)? _themeKey;
   CoverBlur? _coverBlur;
   late (ThemeData, ThemeData) _themes;
@@ -376,6 +377,25 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                     if (phone != _phone) {
                       _phone = phone;
                       unawaited(AppDevice.setPhoneMode(phone));
+                    }
+                    // Windows 自訂標題列：將 scaffold 底色同步畀原生層
+                    // （DWM 邊框色＋未覆蓋 client area 填充色），主題
+                    // 切換時原生邊框跟住變色，唔會露出系統灰帶。
+                    if (WindowTitleBar.supported) {
+                      final background =
+                          Theme.of(context).scaffoldBackgroundColor;
+                      if (background != _windowBackground) {
+                        _windowBackground = background;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          unawaited(
+                            AppDevice.channel
+                                .invokeMethod<void>('setWindowBackground', {
+                                  'argb': background.toARGB32(),
+                                })
+                                .catchError((Object _) {}),
+                          );
+                        });
+                      }
                     }
                     return FocusOutlineMotion(
                       child: FocusOutlineLayer(

@@ -47,7 +47,7 @@ class SyncEngine extends ChangeNotifier {
   void start() {
     // +160 遷移：舊 IP 伺服器地址換域名版（fromJson 已處理載入時
     // 遷移，呢度確保寫返檔案，之後唔再出現舊地址）。
-    if (state.serverUrl == legacySyncServerUrl) {
+    if (isLegacySyncServerUrl(state.serverUrl)) {
       unawaited(
         store.saveSyncState(state.copyWith(serverUrl: defaultSyncServerUrl)),
       );

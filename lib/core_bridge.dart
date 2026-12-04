@@ -1084,12 +1084,27 @@ class NativeRepository extends AppRepository {
         input['force'] = true;
       }
       final body = jsonEncode(input);
+      // 模組管理動作（下載/編譯/全量重載）喺慢裝置（例如模擬器
+      // ARM 轉譯行 arm64 核心）需時遠超一般請求：prepare 要
+      // goja 編譯成個 main.js，install 再編譯＋啟動 JS runtime，
+      // setModuleKey 更會重載全部已裝模組。俾 180 秒專用預算
+      // （Go 側對應 ctx 170 秒），一般請求維持 70 秒不變。
       final response = await _NativeWorkers.request(body).timeout(
         Duration(
           seconds: action == 'moveDownloads' || action == 'deleteAllData'
               ? 620
               : action == 'comicPage'
               ? 320
+              : const {
+                  'prepareModule',
+                  'installModule',
+                  'uninstallModule',
+                  'setModuleKey',
+                  'modules',
+                  'moduleIndex',
+                  'bundledIndex',
+                }.contains(action)
+              ? 180
               : action == 'danmaku'
               ? 15
               : action == 'preload'

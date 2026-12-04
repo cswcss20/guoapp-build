@@ -2,6 +2,7 @@
 
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,45 @@
 #include "mini_edge_snap.h"
 
 namespace {
+
+// Windows 11 window attributes for frame colors; redefined for older SDKs
+// (same pattern as DWMWA_USE_IMMERSIVE_DARK_MODE in win32_window.cpp).
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+
+// 可縮放邊框厚度（physical px，跟視窗 DPI 走）：WM_NCCALCSIZE 最大化時
+// 將 client area 內縮呢個厚度，避免內容被螢幕邊切走；WM_NCHITTEST
+// 用同一厚度判定邊框縮放熱區。GetSystemMetricsForDpi 經 GetProcAddress
+// 動態載入（跟 win32_window.cpp 嘅 EnableNonClientDpiScaling 同一手法），
+// 舊 SDK／舊系統 fallback 去 GetSystemMetrics。
+int FrameThickness(HWND window) {
+  using GetSystemMetricsForDpiFn = int __stdcall(int, UINT);
+  static const auto get_system_metrics_for_dpi =
+      []() -> GetSystemMetricsForDpiFn* {
+    HMODULE user32 = LoadLibraryA("User32.dll");
+    if (!user32) {
+      return nullptr;
+    }
+    auto fn = reinterpret_cast<GetSystemMetricsForDpiFn*>(
+        GetProcAddress(user32, "GetSystemMetricsForDpi"));
+    if (!fn) {
+      FreeLibrary(user32);
+    }
+    // 成功時保留 module handle，確保函數指標長期有效（一次性，唔回收）。
+    return fn;
+  }();
+  if (get_system_metrics_for_dpi) {
+    const UINT dpi = FlutterDesktopGetDpiForHWND(window);
+    return get_system_metrics_for_dpi(SM_CXSIZEFRAME, dpi) +
+           get_system_metrics_for_dpi(SM_CXPADDEDBORDER, dpi);
+  }
+  return GetSystemMetrics(SM_CXSIZEFRAME) +
+         GetSystemMetrics(SM_CXPADDEDBORDER);
+}
 
 constexpr double kMiniExtent = 480;
 constexpr double kMiniMinExtent = 200;
@@ -166,6 +206,16 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        if (call.method_name() == "setWindowBackground") {
+          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+          if (!args) {
+            result->Error("bad_args", "argb is required");
+            return;
+          }
+          SetWindowBackground(*args);
+          result->Success();
+          return;
+        }
         if (call.method_name() != "playbackPower") {
           result->NotImplemented();
           return;
@@ -198,6 +248,11 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   SetWindowSubclass(flutter_controller_->view()->GetNativeWindow(),
                     DeclineAccessibilityQueries, 0, 0);
+  // 初始邊框色跟深色主題底色（Dart 第一幀會經 setWindowBackground 校正）。
+  DwmSetWindowAttribute(GetHandle(), DWMWA_BORDER_COLOR, &window_background_,
+                        sizeof(window_background_));
+  DwmSetWindowAttribute(GetHandle(), DWMWA_CAPTION_COLOR, &window_background_,
+                        sizeof(window_background_));
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -378,6 +433,37 @@ bool FlutterWindow::SetWindowFrame(const flutter::EncodableMap& args) {
   return true;
 }
 
+void FlutterWindow::SetWindowBackground(const flutter::EncodableMap& args) {
+  const auto found = args.find(flutter::EncodableValue("argb"));
+  if (found == args.end()) {
+    return;
+  }
+  int64_t value = 0;
+  if (const auto* narrow = std::get_if<int32_t>(&found->second)) {
+    value = *narrow;
+  } else if (const auto* wide = std::get_if<int64_t>(&found->second)) {
+    value = *wide;
+  } else {
+    return;
+  }
+  const COLORREF color =
+      RGB((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF);
+  if (color == window_background_) {
+    return;
+  }
+  window_background_ = color;
+  HWND window = GetHandle();
+  DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &window_background_,
+                        sizeof(window_background_));
+  DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &window_background_,
+                        sizeof(window_background_));
+  // 強制 DWM 用新邊框色重繪 frame；同時令未覆蓋 client area 用新色重填。
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_FRAMECHANGED);
+  InvalidateRect(window, nullptr, TRUE);
+}
+
 bool FlutterWindow::SetBossKey(const flutter::EncodableMap* args) {
   HWND window = GetHandle();
   UnregisterHotKey(window, kBossKeyId);
@@ -457,6 +543,40 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     edge_snap_.OnDragFinished();
   }
 
+  // 自訂標題列：client area 由我哋全權決定，必須喺 window_manager
+  // plugin 之前處理 WM_NCCALCSIZE。plugin 嘅 TitleBarStyle.hidden
+  // 處理保留 WS_CAPTION 再用 NCCALCSIZE 遮 caption，DWM 喺視窗啟用／
+  // 主題切換後重繪 frame 時會將 caption 區塗成灰帶蓋住頂部（+167
+  // 已實證）。WS_CAPTION 已喺建立時移除，呢度直接令 client =
+  // window rect；最大化時內縮邊框厚度，避免內容超出工作區被切走。
+  if (message == WM_NCCALCSIZE) {
+    // wParam=TRUE 時 lParam 係 NCCALCSIZE_PARAMS（rgrc[0] 為建議
+    // window rect），FALSE 時係 RECT（建議 window rect，返回 client
+    // rect）。兩者都直接以 window rect 為 client rect，最大化時內縮。
+    RECT* client = wparam
+                       ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0]
+                       : reinterpret_cast<RECT*>(lparam);
+    if (!fullscreen_ && !mini_ && IsZoomed(hwnd)) {
+      const int inset = FrameThickness(hwnd);
+      client->left += inset;
+      client->top += inset;
+      client->right -= inset;
+      client->bottom -= inset;
+    }
+    return 0;
+  }
+
+  // 未被 Flutter child 覆蓋嘅 client area（例如 resize 期間）用主題
+  // 底色填滿，唔好露出系統灰色。
+  if (message == WM_ERASEBKGND) {
+    RECT rect;
+    GetClientRect(hwnd, &rect);
+    HBRUSH brush = CreateSolidBrush(window_background_);
+    FillRect(reinterpret_cast<HDC>(wparam), &rect, brush);
+    DeleteObject(brush);
+    return 1;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
@@ -468,11 +588,32 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
-    case WM_NCCALCSIZE:
-      if ((fullscreen_ || mini_) && wparam) {
-        return 0;
+    case WM_NCHITTEST: {
+      // client = window rect 之後，自己按邊框厚度判定縮放熱區
+      // （plugin 已喺之前處理 !resizable → HTNOWHERE）。
+      // 最大化／全屏／小窗交返預設處理：小窗縮放經 Dart
+      // startResizing 直接送 WM_NCLBUTTONDOWN，唔靠 hit test。
+      if (fullscreen_ || mini_ || IsZoomed(hwnd)) {
+        break;
       }
+      const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      RECT frame;
+      GetWindowRect(hwnd, &frame);
+      const int border = FrameThickness(hwnd);
+      const bool left = point.x < frame.left + border;
+      const bool right = point.x >= frame.right - border;
+      const bool top = point.y < frame.top + border;
+      const bool bottom = point.y >= frame.bottom - border;
+      if (top && left) return HTTOPLEFT;
+      if (top && right) return HTTOPRIGHT;
+      if (bottom && left) return HTBOTTOMLEFT;
+      if (bottom && right) return HTBOTTOMRIGHT;
+      if (left) return HTLEFT;
+      if (right) return HTRIGHT;
+      if (top) return HTTOP;
+      if (bottom) return HTBOTTOM;
       break;
+    }
     case WM_NCACTIVATE:
       if (mini_) {
         return DefWindowProc(hwnd, message, wparam, -1);
