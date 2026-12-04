@@ -428,11 +428,17 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 				_, _ = io.WriteString(writer, session.lanPlaylist(request, body))
 			}
 		} else {
-			writer.Header().Set("Content-Type", asset.contentType)
+			data := asset.data
+			if unpacked, ok := nativeUnpackPNGHLS(data); ok {
+				data = unpacked
+				writer.Header().Set("Content-Type", "video/MP2T")
+			} else {
+				writer.Header().Set("Content-Type", asset.contentType)
+			}
 			if asset.etag != "" {
 				writer.Header().Set("ETag", asset.etag)
 			}
-			http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(asset.data))
+			http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(data))
 		}
 		return
 	}
@@ -503,6 +509,9 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			http.Error(writer, "播放列表过大或读取失败", http.StatusBadGateway)
 			return
 		}
+		if unpacked, ok := nativeUnpackPNGHLS(body); ok {
+			body = unpacked
+		}
 		text := nativeAdCleaned(session, strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff")), finalURL.String())
 		if !strings.HasPrefix(text, "#EXTM3U") {
 			stream.nativeLog(info, "playlist_invalid", finalURL.String(), "", 0, contentType)
@@ -518,6 +527,30 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		writer.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 		session.notePlaylistSegments(rewritten)
 		_, _ = io.WriteString(writer, session.lanPlaylist(request, rewritten))
+		return
+	}
+	// PNG-wrapped HLS 分片：無 Range 嘅分片請求先緩衝成段，
+	// 偵測到 roUd chunk 就改派解包後嘅 payload。
+	if asset.kind == "segment" && request.Method == http.MethodGet &&
+		request.Header.Get("Range") == "" && response.StatusCode == http.StatusOK {
+		body, err := io.ReadAll(io.LimitReader(reader, 32<<20+1))
+		if err == nil && len(body) <= 32<<20 {
+			if unpacked, ok := nativeUnpackPNGHLS(body); ok {
+				writer.Header().Set("Content-Type", "video/MP2T")
+				http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(unpacked))
+				return
+			}
+			for _, name := range []string{"Content-Type", "ETag", "Last-Modified"} {
+				if value := response.Header.Get(name); value != "" {
+					writer.Header().Set(name, value)
+				}
+			}
+			http.ServeContent(writer, request, parts[1], time.Time{}, bytes.NewReader(body))
+			return
+		}
+		// 讀取失敗或過大：跌返下面串流路徑已唔可能（body 已消耗），
+		// 直接回錯誤俾播放器重試。
+		http.Error(writer, "读取媒体失败，请重试", http.StatusBadGateway)
 		return
 	}
 	for _, name := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"} {

@@ -149,9 +149,14 @@ func (stream *nativeStreamServer) prefetchSegment(session *nativeStreamSession, 
 	if err != nil || len(body) == 0 || len(body) > nativePrefetchSegmentBytes {
 		return
 	}
+	contentType := response.Header.Get("Content-Type")
+	if unpacked, ok := nativeUnpackPNGHLS(body); ok {
+		body = unpacked
+		contentType = "video/MP2T"
+	}
 	session.prefetchStore(assetID, nativePrefetchEntry{
 		data:        body,
-		contentType: response.Header.Get("Content-Type"),
+		contentType: contentType,
 	})
 }
 

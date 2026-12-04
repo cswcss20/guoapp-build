@@ -31,11 +31,19 @@ func (engine *nativeEngine) beginRead(ctx context.Context, input nativeInput) (c
 	if input.Sequence <= previous.sequence {
 		return nil, nil, context.Canceled
 	}
+	// Check the cap BEFORE cancelling the previous same-session request:
+	// a rejected new request must not kill the still-running old one.
+	// A same-session active request is about to be replaced, so it does
+	// not count against the cap.
+	effective := engine.readCount
+	if previous.cancel != nil {
+		effective--
+	}
+	if effective >= 32 || len(engine.reads) >= 128 && previous.sequence == 0 {
+		return nil, nil, errors.New("正在处理的请求较多，请稍后重试")
+	}
 	if previous.cancel != nil {
 		previous.cancel()
-	}
-	if engine.readCount >= 16 || len(engine.reads) >= 128 && previous.sequence == 0 {
-		return nil, nil, errors.New("正在处理的请求较多，请稍后重试")
 	}
 	work, cancel := context.WithCancel(ctx)
 	engine.reads[input.Session] = nativeReadRequest{sequence: input.Sequence, cancel: cancel, updated: time.Now()}

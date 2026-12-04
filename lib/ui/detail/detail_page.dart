@@ -559,10 +559,12 @@ class _DetailPageState extends State<DetailPage> {
       if (!details.allowed) {
         return Scaffold(
           appBar: AppBar(),
-          body: const StatusView(
+          body: StatusView(
             title: '当前用户无权访问',
             message: '请返回剧库后重新选择。',
             icon: Icons.lock_outline_rounded,
+            action: '返回',
+            onAction: () => Navigator.of(context).maybePop(),
           ),
         );
       }

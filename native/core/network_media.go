@@ -88,6 +88,9 @@ func (d *Downloader) fetchMediaPlaylist(ctx context.Context, address, referer st
 	if response.StatusCode != http.StatusOK || catalogResponseBlockReason(response, body) != "" {
 		return "", "", d.catalogResponseError(request, response, body)
 	}
+	if unpacked, ok := nativeUnpackPNGHLS(body); ok {
+		body = unpacked
+	}
 	text := strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff"))
 	if !strings.HasPrefix(text, "#EXTM3U") {
 		return "", "", &PlaylistError{Body: body}

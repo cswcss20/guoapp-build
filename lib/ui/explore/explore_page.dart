@@ -323,10 +323,16 @@ class ExplorePageState extends State<ExplorePage> {
           child: Column(
             children: [
               if (!television)
-                HideOnScroll(
-                  alignment: Alignment.bottomCenter,
-                  child: _sourceBar(explore, source, desktop: desktop),
-                ),
+                // 錯誤／空狀態時站源列必須常駐可見：HideOnScroll 喺
+                // 冇得捲嘅狀態頁收埋咗就冇辦法換源，會變死胡同。
+                if ((explore.feed?.error.isNotEmpty ?? false) ||
+                    (explore.feed?.items.isEmpty ?? false))
+                  _sourceBar(explore, source, desktop: desktop)
+                else
+                  HideOnScroll(
+                    alignment: Alignment.bottomCenter,
+                    child: _sourceBar(explore, source, desktop: desktop),
+                  ),
               if (!television || explore.feed!.items.isEmpty) tabs,
               Expanded(
                 child: source.shortVideo

@@ -174,7 +174,9 @@ abstract final class WebViewBridge {
           javaScriptEnabled: true,
           thirdPartyCookiesEnabled: true,
           userAgent: webViewUserAgent,
+          mediaPlaybackRequiresUserGesture: true,
         ),
+        initialUserScripts: UnmodifiableListView(hiddenMuteScripts),
         onLoadStop: (controller, url) {
           if (!loaded.isCompleted) loaded.complete();
         },
@@ -274,7 +276,9 @@ abstract final class WebViewBridge {
           javaScriptEnabled: true,
           thirdPartyCookiesEnabled: true,
           userAgent: webViewUserAgent,
+          mediaPlaybackRequiresUserGesture: true,
         ),
+        initialUserScripts: UnmodifiableListView(hiddenMuteScripts),
         onLoadStop: (controller, url) {
           if (!loaded.isCompleted) loaded.complete();
         },
@@ -522,6 +526,28 @@ abstract final class VerifyPageGuard {
       source: 'window.alert=function(){};'
           'window.confirm=function(){return true;};'
           'window.prompt=function(){return null;};',
+      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+    ),
+  ];
+
+  /// document-start 注入：隱藏攞頁 WebView 一律靜音。站方頁面（例如
+  /// Pornhub）嘅廣告會自動播出聲，隱藏 WebView 唔應該出聲。做法：
+  /// 覆寫 play() 直接拒絕、所有 media 元素強制 muted+pause，再加
+  /// MutationObserver 兜住之後先插入嘅元素。配合 settings 嘅
+  /// mediaPlaybackRequiresUserGesture 雙重保險，泛用於所有模組。
+  static List<UserScript> get hiddenMuteScripts => [
+    UserScript(
+      source:
+          '(function(){'
+          'try{'
+          'var proto=window.HTMLMediaElement&&HTMLMediaElement.prototype;'
+          'if(proto&&proto.play){proto.play=function(){return Promise.reject(new Error("muted"))};}'
+          'var kill=function(){document.querySelectorAll("video,audio").forEach(function(m){try{m.muted=true;m.volume=0;m.pause()}catch(e){}})};'
+          'kill();'
+          'new MutationObserver(kill).observe(document.documentElement,{childList:true,subtree:true});'
+          'setInterval(kill,1000);'
+          '}catch(e){}'
+          '})();',
       injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
     ),
   ];

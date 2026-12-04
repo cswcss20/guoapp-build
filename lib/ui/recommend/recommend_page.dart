@@ -10,6 +10,7 @@ import '../../recommend/recommend_feed.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
+import '../explore/source_actions.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
 import '../shell/app_shell.dart';
@@ -194,6 +195,8 @@ class _RecommendPageState extends State<RecommendPage> {
             title: zh('还没有选择站源'),
             message: zh('先在「发现」里挑一个站源，推荐会跟着站源走。'),
             icon: Icons.play_circle_outline_rounded,
+            action: zh('换站源'),
+            onAction: () => pickSource(context, widget.store),
           ),
           _ when feed.loading && feed.items.isEmpty => StatusView.loading(
             title: zh('正在准备推荐'),
@@ -204,6 +207,13 @@ class _RecommendPageState extends State<RecommendPage> {
             icon: Icons.play_circle_outline_rounded,
             action: zh('刷新'),
             onAction: () => _refresh(feed),
+            // 錯誤／空狀態都要有換源退路，唔好得返刷新一個掣。
+            extra: Builder(
+              builder: (anchor) => FilledButton.tonal(
+                onPressed: () => pickSource(anchor, widget.store),
+                child: Text(zh('换站源')),
+              ),
+            ),
           ),
           _ => _pagerView(feed),
         };
