@@ -264,21 +264,29 @@ func (module *jsModule) allowsHost(host string) bool {
 func (d *Downloader) loadModules() {
 	loadedModules.Lock()
 	defer loadedModules.Unlock()
-	for id := range loadedModules.ids {
-		Unregister(id)
-	}
-	clear(loadedModules.ids)
+	// 原地逐個 Replace，唔再先全部 Unregister：全量重載（例如
+	// setModuleKey 喺冷啟動觸發）期間註冊表唔會出現空窗，否則
+	// 並行嘅 catalog/categories 請求會撞「當前版本不包含此站源」
+	// 而且冇自動重試（2026-12-04 更新後首次開 KKYS 分類頁實證）。
+	// 載入失敗或目錄已刪嘅模組留到最後先 Unregister。
 	d.installBundledModulesLocked()
 	entries, err := os.ReadDir(d.moduleRoot())
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			d.recordModuleFailure("", err)
-		}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		d.recordModuleFailure("", err)
 		return
 	}
+	seen := map[string]bool{}
 	for _, entry := range entries {
 		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
-			d.registerModuleLocked(entry.Name())
+			if d.registerModuleLocked(entry.Name()) {
+				seen[entry.Name()] = true
+			}
+		}
+	}
+	for id := range loadedModules.ids {
+		if !seen[id] {
+			Unregister(id)
+			delete(loadedModules.ids, id)
 		}
 	}
 }
@@ -326,7 +334,7 @@ func (d *Downloader) replaceModuleLocked(module *jsModule) {
 	}
 }
 
-func (d *Downloader) registerModuleLocked(name string) {
+func (d *Downloader) registerModuleLocked(name string) bool {
 	module, err := readModule(filepath.Join(d.moduleRoot(), name))
 	if err == nil && module.manifest.ID != name {
 		err = fmt.Errorf("模块文件夹名应与标识 %q 一致", module.manifest.ID)
@@ -336,10 +344,13 @@ func (d *Downloader) registerModuleLocked(name string) {
 	}
 	if err != nil {
 		d.recordModuleFailure(name, err)
-		return
+		return false
 	}
-	Register(module.descriptor(), module.provider)
+	// Replace 而非 Register：loadModules 原地重載時舊註冊仲喺度，
+	// Replace 喺同一把鎖入面原子換走，冇空窗；未註冊過都照樣入。
+	Replace(module.descriptor(), module.provider)
 	loadedModules.ids[module.manifest.ID] = true
+	return true
 }
 
 func moduleConflict(manifest ModuleManifest) error {

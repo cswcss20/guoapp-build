@@ -271,6 +271,12 @@ class ExploreFeed extends ChangeNotifier {
     final catalog = _catalog;
     if (catalog == null) return;
     final fresh = SourceSite.byId(catalog.source.id);
+    // 註冊表重裝完成（例如 setModuleKey 全量重載完）：之前因核心
+    // 側註冊空窗撞「不包含此站源」而停喺錯誤狀態嘅 feed 而家重試，
+    // 唔使用戶手動撳重試。Dart 側站源一直可用、分類又載入成功時
+    // _sourcePending/becameAvailable 都唔會觸發，呢度係唯一補救位
+    // （2026-12-04 更新後首次開 KKYS 分類頁實證）。
+    if (fresh.available) _retrySourceMissingFeeds();
     final becameAvailable = fresh.available && !catalog.source.available;
     if (!_sourcePending && !becameAvailable) return;
     if (!fresh.available) return;
@@ -281,6 +287,19 @@ class ExploreFeed extends ChangeNotifier {
     _categoriesError = '';
     _notify();
     unawaited(_loadCategories(rebuilt, force: true));
+  }
+
+  /// 重試因「當前版本不包含此站源」停喺錯誤狀態嘅 feed（核心側
+  /// 註冊空窗嘅產物，註冊表重裝完成後即自愈）。真正已卸載嘅站源
+  /// 唔會行到呢度：呼叫方已確認站源而家可用。
+  void _retrySourceMissingFeeds() {
+    // toList 快照：reload 會同步 notify → _prefetch 可能 _create
+    // 新 feed 入 _feeds，唔快照會撞 ConcurrentModificationError。
+    for (final feed in _feeds.values.toList()) {
+      if (!feed.loading && feed.error.contains('不包含此站源')) {
+        unawaited(feed.reload());
+      }
+    }
   }
 
   /// When the current source yields no tabs at all (load failed,

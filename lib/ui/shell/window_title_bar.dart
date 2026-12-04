@@ -98,11 +98,12 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final store = widget.store;
-    return Container(
-      width: double.infinity,
-      height: 40,
+    return Material(
       color: theme.scaffoldBackgroundColor,
-      child: Row(
+      child: SizedBox(
+        width: double.infinity,
+        height: 40,
+        child: Row(
         children: [
           const SizedBox(width: 12),
           Container(
@@ -159,7 +160,8 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
             danger: true,
             onPressed: () => unawaited(windowManager.close()),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -181,34 +183,37 @@ class _TitleBarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: SizedBox(
-        width: 46,
-        height: 40,
-        child: TextButton(
-          onPressed: onPressed,
-          style: ButtonStyle(
-            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-            shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
-            foregroundColor: WidgetStateProperty.resolveWith(
-              (states) =>
-                  danger && states.contains(WidgetState.hovered)
-                      ? Colors.white
-                      : scheme.onSurface,
-            ),
-            backgroundColor: WidgetStateProperty.resolveWith((states) {
-              if (!states.contains(WidgetState.hovered)) {
-                return Colors.transparent;
-              }
-              return danger
-                  ? const Color(0xFFE81123)
-                  : scheme.onSurface.withValues(alpha: 0.08);
-            }),
+    final button = SizedBox(
+      width: 46,
+      height: 40,
+      child: TextButton(
+        onPressed: onPressed,
+        style: ButtonStyle(
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) =>
+                danger && states.contains(WidgetState.hovered)
+                    ? Colors.white
+                    : scheme.onSurface,
           ),
-          child: Icon(icon, size: 16),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (!states.contains(WidgetState.hovered)) {
+              return Colors.transparent;
+            }
+            return danger
+                ? const Color(0xFFE81123)
+                : scheme.onSurface.withValues(alpha: 0.08);
+          }),
         ),
+        child: Icon(icon, size: 16),
       ),
     );
+    // 防禦性檢查：即使 WindowTitleBar 被掛喺冇 Overlay 嘅測試／容器環境，
+    // 都唔會因為 Tooltip 搵唔到 Overlay 而爆 ErrorWidget 變灰帶。
+    if (Overlay.maybeOf(context) == null) {
+      return Semantics(label: tooltip, button: true, child: button);
+    }
+    return Tooltip(message: tooltip, child: button);
   }
 }

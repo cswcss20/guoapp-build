@@ -37,16 +37,20 @@ Future<void> main() async {
     enablePortableData();
     if (portableDataPath == null) await migrateWindowsData();
     await windowManager.ensureInitialized();
-    // 自訂標題列（lib/ui/shell/window_title_bar.dart）接管，原生窗框
-    // 由 runner 全權處理（無 WS_CAPTION + subclass 攔截 NCCALCSIZE），
-    // 唔再經 window_manager 嘅 TitleBarStyle.hidden：plugin 嗰邊會
-    // DwmExtendFrameIntoClientArea({0,0,0,0}) 再自己答 NCCALCSIZE，
-    // 同 runner 搶 client rect 計算，實測頂部會留灰帶。邊框縮放熱區
-    // 由 runner 嘅 WM_NCHITTEST 提供，唔靠 plugin。
+    // 自訂標題列（lib/ui/shell/window_title_bar.dart）接管，窗框行
+    // window_manager 標準做法（同 iDuanJu 一樣）：TitleBarStyle.hidden
+    // 令 plugin 做 DwmExtendFrameIntoClientArea + 自己答 WM_NCCALCSIZE
+    // （client area 覆蓋 caption 區、留 8px 縮放邊框）+ 吞 WM_NCACTIVATE
+    // 防止 DWM 重繪 caption。+168/+169 試過 runner 自己移除 WS_CAPTION
+    // + subclass 攔截，實測頂部仍留灰帶，改返呢套。
+    // backgroundColor 經 plugin 嘅 SetWindowCompositionAttribute 同步
+    // DWM accent 色，frame 未被 Flutter 覆蓋嘅位置跟主題走。
     try {
       await windowManager.waitUntilReadyToShow(
         const WindowOptions(
           minimumSize: desktopMinimumSize,
+          titleBarStyle: TitleBarStyle.hidden,
+          backgroundColor: Colors.transparent,
         ),
         () async {
           await rememberWindowFrame();

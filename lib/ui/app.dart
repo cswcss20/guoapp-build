@@ -406,12 +406,17 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                           // 隐藏浏览器挂在导航器外层：验证页盖住整屏，
                           // 落地后自己收起，不影响页面栈。
                           // Windows 自訂標題列掛喺導航器之上，全屏/PiP 時自動收起。
-                          child: Column(
-                            children: [
-                              if (WindowTitleBar.supported)
-                                WindowTitleBar(store: store),
-                              Expanded(child: WebVerifyHost(child: child!)),
-                            ],
+                          // 外層包一層 _RootOverlay，確保標題列嘅 Tooltip 等需要
+                          // Overlay 嘅 widget 有上層 Overlay，唔會喺 hover/點擊時
+                          // 因為搵唔到 Overlay 而爆 ErrorWidget（Release 版變灰帶）。
+                          child: _RootOverlay(
+                            child: Column(
+                              children: [
+                                if (WindowTitleBar.supported)
+                                  WindowTitleBar(store: store),
+                                Expanded(child: WebVerifyHost(child: child!)),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -468,4 +473,47 @@ class _BootScreen extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// 為掛喺 Navigator 之外嘅頂層 UI（例如 Windows 自訂標題列）提供
+/// 全視窗範圍嘅 [Overlay]，令 [Tooltip] 等 widget 唔會因為冇 Overlay
+/// 祖先而喺 build 時擲錯變成灰塊，同時避免被標題列 40px 高度裁切。
+class _RootOverlay extends StatefulWidget {
+  const _RootOverlay({required this.child});
+  final Widget child;
+
+  @override
+  State<_RootOverlay> createState() => _RootOverlayState();
+}
+
+class _RootOverlayState extends State<_RootOverlay> {
+  late final OverlayEntry _entry = OverlayEntry(
+    builder: (context) => _RootOverlayScope.of(context),
+  );
+
+  @override
+  void dispose() {
+    _entry.remove();
+    _entry.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _RootOverlayScope(
+    childWidget: widget.child,
+    child: Overlay(initialEntries: [_entry]),
+  );
+}
+
+class _RootOverlayScope extends InheritedWidget {
+  const _RootOverlayScope({required this.childWidget, required super.child});
+  final Widget childWidget;
+
+  static Widget of(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_RootOverlayScope>()!
+      .childWidget;
+
+  @override
+  bool updateShouldNotify(_RootOverlayScope oldWidget) =>
+      childWidget != oldWidget.childWidget;
 }
