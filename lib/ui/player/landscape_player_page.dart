@@ -807,7 +807,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      session.detail.drama.title,
+                      zhContent(session.detail.drama.title),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -818,7 +818,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                       ),
                     ),
                     Text(
-                      session.episode.label,
+                      zhContent(session.episode.label),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1544,7 +1544,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               child: Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  drama.title,
+                  zhContent(drama.title),
                   style: const TextStyle(
                     fontSize: 19,
                     fontWeight: FontWeight.w800,

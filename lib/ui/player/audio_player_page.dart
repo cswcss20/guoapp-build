@@ -476,7 +476,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
             spacing: 6,
             children: [
               Text(
-                _session.episode.label,
+                zhContent(_session.episode.label),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -487,7 +487,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
                 ),
               ),
               Text(
-                drama.title,
+                zhContent(drama.title),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

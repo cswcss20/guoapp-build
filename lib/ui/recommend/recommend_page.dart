@@ -526,7 +526,7 @@ class _CoverPlaceholder extends StatelessWidget {
             spacing: 6,
             children: [
               Text(
-                drama.title,
+                zhContent(drama.title),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(

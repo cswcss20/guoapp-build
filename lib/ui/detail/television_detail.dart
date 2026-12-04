@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../widgets/cover_image.dart';
 import 'poster_glow.dart';
 
@@ -597,7 +598,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                drama.title,
+                zhContent(drama.title),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: _text(
@@ -662,7 +663,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 600),
                   child: Text(
-                    drama.description,
+                    zhContent(drama.description),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: _text(14, 22, const Color(0xFFB9B9C4)),
@@ -674,7 +675,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 600),
                   child: Text(
-                    '主演：${_details.cast.map((member) => member.name).join('、')}',
+                    '主演：${_details.cast.map((member) => zhContent(member.name)).join('、')}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: _text(14, 20, const Color(0xFFB9B9C4)),

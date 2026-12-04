@@ -1629,7 +1629,7 @@ class _FollowPageState extends State<FollowPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              drama.title,
+              zhContent(drama.title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,

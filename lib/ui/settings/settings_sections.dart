@@ -549,6 +549,7 @@ class SettingsSection extends StatelessWidget {
                     'auto' when settings!.systemProxyStatus.isNotEmpty =>
                       settings.systemProxyStatus,
                     'auto' => '使用系统静态代理；未配置时使用环境变量或直连',
+                    'direct' => '不使用代理服务器；无法绕过系统 VPN（梯子）的全局模式，如需绕过请在 VPN 中设置分流',
                     _ => null,
                   },
             options: _proxyModes,

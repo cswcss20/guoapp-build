@@ -366,7 +366,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
           itemCount: widget.episodes.length,
           itemBuilder: (context, index) => ListTile(
             title: Text(
-              zh(widget.episodes[index].title),
+              zhContent(widget.episodes[index].title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -420,7 +420,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
                   final current = index == _chapterIndex;
                   return ListTile(
                     title: Text(
-                      zh(widget.episodes[index].title),
+                      zhContent(widget.episodes[index].title),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -768,7 +768,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
               ),
               systemOverlayStyle: SystemUiOverlayStyle.light,
               title: Text(
-                '${widget.drama.title} · ${_episode.title}',
+                '${zhContent(widget.drama.title)} · ${zhContent(_episode.title)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

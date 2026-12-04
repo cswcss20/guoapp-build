@@ -941,7 +941,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                session.detail.drama.title,
+                zhContent(session.detail.drama.title),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -952,7 +952,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                 ),
               ),
               Text(
-                session.episode.label,
+                zhContent(session.episode.label),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

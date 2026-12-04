@@ -6,6 +6,7 @@ import '../../download_overview.dart';
 import '../../local_store.dart';
 import '../../merge_queue.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
@@ -948,7 +949,7 @@ class _JobRow extends StatelessWidget {
                             children: [
                               Flexible(
                                 child: Text(
-                                  job.drama.title,
+                                  zhContent(job.drama.title),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(

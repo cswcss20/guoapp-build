@@ -21,6 +21,7 @@ import '../shell/app_shell.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/glass.dart';
 import '../widgets/detail_actions.dart';
 import '../widgets/follow_button.dart';
 import '../theme/motion.dart';
@@ -593,7 +594,11 @@ class _DetailPageState extends State<DetailPage> {
     },
   );
 
-  PreferredSizeWidget _appBar(DramaDetails details, double height) {
+  PreferredSizeWidget _appBar(
+    DramaDetails details,
+    double height, {
+    bool glass = false,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return AppBar(
       toolbarHeight: height,
@@ -602,13 +607,36 @@ class _DetailPageState extends State<DetailPage> {
             ? colors.surfaceContainer
             : Colors.transparent,
       ),
+      // 手機版：返回同刷新改液態玻璃圓掣（位於 Navigator 頁面內，
+      // Tooltip/Overlay 祖先齊全）。
+      leading: glass
+          ? Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: GlassCircleButton(
+                icon: Icons.arrow_back_rounded,
+                tooltip: zh('返回'),
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            )
+          : null,
       actions: [
-        IconButton(
-          tooltip: zh('更新剧集信息'),
-          onPressed: details.loading ? null : _refresh,
-          icon: const Icon(Icons.refresh_rounded),
-        ),
-        const SizedBox(width: 4),
+        if (glass)
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: GlassCircleButton(
+              icon: Icons.refresh_rounded,
+              tooltip: zh('更新剧集信息'),
+              onPressed: details.loading ? null : _refresh,
+            ),
+          )
+        else ...[
+          IconButton(
+            tooltip: zh('更新剧集信息'),
+            onPressed: details.loading ? null : _refresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          const SizedBox(width: 4),
+        ],
       ],
     );
   }
@@ -653,7 +681,9 @@ class _DetailPageState extends State<DetailPage> {
     final drama = details.drama;
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: _appBar(details, kToolbarHeight),
+      // 內容捲到浮動玻璃操作列底下。
+      extendBody: true,
+      appBar: _appBar(details, kToolbarHeight, glass: true),
       body: PullRefresh(
         edgeOffset: top,
         onRefresh: _refresh,
@@ -754,7 +784,8 @@ class _DetailPageState extends State<DetailPage> {
                   ),
                 ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(0, 12, 0, 24),
+                // 底部留位俾浮動玻璃操作列（extendBody 之下內容會捲入其底）。
+                padding: const EdgeInsets.fromLTRB(0, 12, 0, 100),
                 sliver: SliverToBoxAdapter(
                   child: _swipeGroups(details, m, gutter: 20),
                 ),
@@ -763,29 +794,35 @@ class _DetailPageState extends State<DetailPage> {
           ],
         ),
       ),
-      bottomNavigationBar: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-            child: Row(
-              spacing: 12,
-              children: [
-                if (_canDownload)
-                  FocusRing(
-                    radius: m.button / 2,
-                    child: IconButton.filledTonal(
-                      tooltip: zh('下载选集'),
-                      onPressed: _ready ? _download : null,
-                      style: IconButton.styleFrom(
-                        minimumSize: Size.square(m.button),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: GlassSurface(
+            borderRadius: BorderRadius.circular(32),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    if (_canDownload)
+                      FocusRing(
+                        radius: m.button / 2,
+                        child: IconButton.filledTonal(
+                          tooltip: zh('下载选集'),
+                          onPressed: _ready ? _download : null,
+                          style: IconButton.styleFrom(
+                            minimumSize: Size.square(m.button),
+                          ),
+                          icon: const Icon(Icons.download_rounded),
+                        ),
                       ),
-                      icon: const Icon(Icons.download_rounded),
-                    ),
-                  ),
-                Expanded(child: _playButton(details, m)),
-              ],
+                    Expanded(child: _playButton(details, m)),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -984,7 +1021,7 @@ class _DetailPageState extends State<DetailPage> {
                     _cover(drama, _phone),
                     const SizedBox(height: 20),
                     Text(
-                      drama.title,
+                      zhContent(drama.title),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -1081,7 +1118,7 @@ class _DetailPageState extends State<DetailPage> {
       spacing: spacing,
       children: [
         Text(
-          drama.title,
+          zhContent(drama.title),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -1250,7 +1287,7 @@ class _DetailPageState extends State<DetailPage> {
               curve: Motion.standard,
               alignment: Alignment.topCenter,
               child: Text(
-                drama.description,
+                zhContent(drama.description),
                 maxLines: _expanded ? null : 3,
                 overflow: _expanded ? null : TextOverflow.ellipsis,
                 style: style,
@@ -1528,7 +1565,7 @@ class _DetailPageState extends State<DetailPage> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        member.name,
+                        zhContent(member.name),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
@@ -1539,7 +1576,7 @@ class _DetailPageState extends State<DetailPage> {
                       ),
                       if (member.role.isNotEmpty)
                         Text(
-                          '${zh('饰')} ${member.role}',
+                          '${zh('饰')} ${zhContent(member.role)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
@@ -2032,7 +2069,7 @@ class _EpisodeCell extends StatelessWidget {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        episode.label,
+                        zhContent(episode.label),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: style,
@@ -2104,13 +2141,13 @@ class _DescriptionDialogState extends State<_DescriptionDialog> {
     skipTraversal: true,
     onKeyEvent: (_, event) => _onKey(event),
     child: AlertDialog(
-      title: Text(widget.drama.title),
+      title: Text(zhContent(widget.drama.title)),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
           controller: _scroll,
           child: Text(
-            widget.drama.description,
+            zhContent(widget.drama.description),
             style: const TextStyle(fontSize: 16, height: 1.7),
           ),
         ),

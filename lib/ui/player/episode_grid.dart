@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 
@@ -429,7 +430,7 @@ class _EpisodeCell extends StatelessWidget {
                       if (named)
                         Expanded(
                           child: Text(
-                            episode.label,
+                            zhContent(episode.label),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: style,

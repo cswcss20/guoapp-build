@@ -349,6 +349,9 @@ class _Tab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    // 手機版未選中 chip 用半透明玻璃色（底色係實色背景，唔使 BackdropFilter，
+    // 避免橫向捲動時逐 chip 模糊食效能）。
+    final phone = AppScope.formFactorOf(context) == FormFactor.phone;
     return Semantics(
       selected: selected,
       child: FocusRing(
@@ -366,11 +369,15 @@ class _Tab extends StatelessWidget {
                 side: BorderSide(
                   color: selected
                       ? colors.primaryContainer
+                      : phone
+                      ? Colors.white.withValues(alpha: 0.35)
                       : colors.outlineVariant,
                 ),
               ),
               color: selected
                   ? colors.primaryContainer
+                  : phone
+                  ? colors.surfaceContainerLowest.withValues(alpha: 0.55)
                   : colors.surfaceContainerLowest,
             ),
             child: Padding(

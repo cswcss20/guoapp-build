@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
 import 'bar_button.dart';
+import 'glass.dart';
 import 'page_header.dart';
 import 'search_field.dart';
 
@@ -46,10 +47,16 @@ class SourceBar extends StatelessWidget {
       tooltip: hint,
       onPressed: onOpenSearch,
     );
+    // 手機版搜尋掣改液態玻璃圓掣（跟 sample 一致）。
+    final glassSearch = GlassCircleButton(
+      icon: Icons.search_rounded,
+      tooltip: hint,
+      onPressed: onOpenSearch,
+    );
     return switch (form) {
       FormFactor.phone => PageHeader(
         title: source,
-        actions: [...leading, switcher, search, ...actions],
+        actions: [...leading, switcher, glassSearch, ...actions],
       ),
       FormFactor.pad || FormFactor.window => PageHeader(
         title: source,

@@ -495,7 +495,7 @@ class _SearchPageState extends State<SearchPage> {
     }
     final picked = await showChoicePanel<Drama>(
       context: context,
-      title: drama.title,
+      title: zhContent(drama.title),
       options: [
         for (final copy in [drama, ...drama.peers])
           ChoiceOption(

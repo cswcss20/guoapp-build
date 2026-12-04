@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
 import '../widgets/cover_backdrop.dart';
@@ -156,7 +157,7 @@ class ExploreHero extends StatelessWidget {
           ),
         ),
         Text(
-          drama.title,
+          zhContent(drama.title),
           maxLines: metrics.detail ? 1 : 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -167,7 +168,7 @@ class ExploreHero extends StatelessWidget {
           ),
         ),
         Text(
-          meta,
+          zhContent(meta),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: metrics.meta, height: 1.3, color: muted),

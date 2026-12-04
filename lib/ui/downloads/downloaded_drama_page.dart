@@ -10,6 +10,7 @@ import '../../core_bridge.dart';
 import '../../download_collections.dart';
 import '../../download_export.dart';
 import '../../download_merge.dart';
+import '../../zh_script.dart';
 import '../../merge_queue.dart';
 import '../../download_overview.dart';
 import '../../local_store.dart';
@@ -392,7 +393,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     return Scaffold(
       appBar: selection == null || item == null
           ? AppBar(
-              title: Text(drama.title),
+              title: Text(zhContent(drama.title)),
               actions: [
                 _textButton('详情', () => _openDetail(drama)),
                 _editButton(item, icon: false),
@@ -479,7 +480,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                           duration: Motion.short,
                           alignment: AlignmentDirectional.centerStart,
                           child: Text(
-                            editing ? '已选择 ${selection.length} 集' : drama.title,
+                            editing ? '已选择 ${selection.length} 集' : zhContent(drama.title),
                             key: ValueKey(editing),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

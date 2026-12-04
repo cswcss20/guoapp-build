@@ -214,7 +214,7 @@ class _CastPageState extends State<CastPage> {
     MediaControls.instance.update(
       this,
       MediaState(
-        title: _session.detail.drama.title,
+        title: zhContent(_session.detail.drama.title),
         subtitle: '${episode.title} · ${widget.device.name}',
         artwork: _session.repository.knownCover(_session.detail.drama) ?? '',
         active: _intent && !_leaving && (_busy || _started),

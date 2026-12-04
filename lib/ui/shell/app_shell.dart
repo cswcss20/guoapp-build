@@ -434,9 +434,9 @@ class AppShellState extends State<AppShell> {
                       top: false,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(28),
-                          child: FloatingTabBar(
+                        // 玻璃表面自己 ClipRRect＋陰影，唔好再包 ClipRRect
+                        // （會剪走陰影）。
+                        child: FloatingTabBar(
                             selectedIndex: tabs.indexOf(_tab),
                             onSelected: (index) => _tap(tabs[index]),
                             items: [
@@ -451,7 +451,6 @@ class AppShellState extends State<AppShell> {
                                   label: zh(tab.label),
                                 ),
                             ],
-                          ),
                         ),
                       ),
                     ),

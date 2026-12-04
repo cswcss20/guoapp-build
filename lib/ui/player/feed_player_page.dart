@@ -237,7 +237,7 @@ class _FeedPlayerPageState extends State<FeedPlayerPage> {
                   position: session.player.state.position,
                   duration: session.player.state.duration,
                   buffer: session.player.state.buffer,
-                  title: drama.title,
+                  title: zhContent(drama.title),
                   episodeText: zh(
                     '第 ${session.episode.number} 集 · 共 ${session.detail.episodes.length} 集',
                   ),

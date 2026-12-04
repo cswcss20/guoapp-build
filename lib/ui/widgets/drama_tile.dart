@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../theme/motion.dart';
 import 'cover_image.dart';
@@ -195,9 +196,9 @@ class DramaTile extends StatelessWidget {
     autofocus: autofocus,
     caption: [
       const SizedBox(height: 9),
-      _line(context, drama.title, titleStyle(context), 2),
+      _line(context, zhContent(drama.title), titleStyle(context), 2),
       const SizedBox(height: 4),
-      _line(context, subtitle ?? drama.category, subtitleStyle(context), 1),
+      _line(context, zhContent(subtitle ?? drama.category), subtitleStyle(context), 1),
     ],
   );
 }
@@ -391,7 +392,7 @@ class ProgressPoster extends StatelessWidget {
           const SizedBox(height: 8),
           _line(
             context,
-            drama.title,
+            zhContent(drama.title),
             TextStyle(
               fontSize: television ? 15 : 14,
               fontWeight: FontWeight.w600,
@@ -402,7 +403,7 @@ class ProgressPoster extends StatelessWidget {
           const SizedBox(height: 2),
           _line(
             context,
-            caption,
+            zhContent(caption),
             TextStyle(
               fontSize: television ? 13 : 12,
               height: 1.3,

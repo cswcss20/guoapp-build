@@ -79,13 +79,15 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
     } catch (_) {}
   }
 
-  void _cycleTheme() {
+  void _toggleTheme() {
     final store = widget.store;
     if (store == null) return;
     final next = switch (store.themeMode) {
       'light' => 'dark',
-      'dark' => 'system',
-      _ => 'light',
+      'dark' => 'light',
+      _ => Theme.of(context).brightness == Brightness.dark
+          ? 'light'
+          : 'dark',
     };
     unawaited(store.setThemeMode(next));
   }
@@ -137,10 +139,12 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
               icon: switch (store.themeMode) {
                 'light' => Icons.light_mode_outlined,
                 'dark' => Icons.dark_mode_outlined,
-                _ => Icons.brightness_auto_outlined,
+                _ => theme.brightness == Brightness.dark
+                    ? Icons.dark_mode_outlined
+                    : Icons.light_mode_outlined,
               },
               tooltip: '主題',
-              onPressed: _cycleTheme,
+              onPressed: _toggleTheme,
             ),
           _TitleBarButton(
             icon: Icons.remove,

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/glass.dart';
+
 /// 手機浮動底部導覽列。
 ///
 /// 取代 Material3 [NavigationBar]：後者的指示器是 64×32 的寬藥丸、標籤在藥丸
@@ -26,23 +28,26 @@ class FloatingTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerLowest,
-      elevation: 0,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          children: [
-            for (var i = 0; i < items.length; i++)
-              Expanded(
-                child: _FloatingTab(
-                  item: items[i],
-                  selected: i == selectedIndex,
-                  onTap: () => onSelected(i),
+    // 液態玻璃：半透明模糊藥丸。InkWell 需要 Material 祖先，故玻璃層
+    // 入面再包一層透明 Material。
+    return GlassSurface(
+      borderRadius: BorderRadius.circular(28),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Expanded(
+                  child: _FloatingTab(
+                    item: items[i],
+                    selected: i == selectedIndex,
+                    onTap: () => onSelected(i),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -106,8 +111,13 @@ class _FloatingTab extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: selected
-                      ? scheme.secondaryContainer
+                      ? scheme.primary.withValues(alpha: 0.16)
                       : Colors.transparent,
+                  border: selected
+                      ? Border.all(
+                          color: scheme.primary.withValues(alpha: 0.25),
+                        )
+                      : null,
                   borderRadius: BorderRadius.circular(_pillHeight / 2),
                 ),
                 child: IconTheme(

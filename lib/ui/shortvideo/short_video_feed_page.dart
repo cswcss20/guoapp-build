@@ -848,7 +848,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
               ),
             const SizedBox(height: 4),
             Text(
-              drama.title,
+              zhContent(drama.title),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
