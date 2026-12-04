@@ -1157,6 +1157,7 @@ class LocalStore extends ChangeNotifier {
       .toList()
       .reversed
       .toList();
+  List<Drama> get follows => favorites;
   WatchEntry? watched(String id) {
     final entry = _history[id];
     return entry != null && allowsSource(entry.drama.source) ? entry : null;
@@ -1215,15 +1216,6 @@ class LocalStore extends ChangeNotifier {
   String get glassMode {
     final value = _settings['glassMode'];
     return glassModes.containsKey(value) ? value as String : 'standard';
-  }
-
-  List<String> get pinnedSources {
-    final raw = _settings['pinnedSources'];
-    if (raw is! List) return const [];
-    return [
-      for (final item in raw)
-        if (item is String && item.isNotEmpty) item,
-    ];
   }
 
   Future<void> togglePinnedSource(String id) {
