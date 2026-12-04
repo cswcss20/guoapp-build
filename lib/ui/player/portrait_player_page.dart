@@ -27,6 +27,7 @@ import 'playback_sheets.dart';
 import 'playback_handle.dart';
 import 'player_home_button.dart';
 import 'player_lock.dart';
+import 'player_glass_controls.dart';
 import 'player_overlays.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
@@ -976,12 +977,9 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     );
   }
 
-  Widget _seekBubble(double value) => Container(
+  Widget _seekBubble(double value) => PlayerGlassPill(
+    radius: 14,
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-    decoration: BoxDecoration(
-      color: Colors.black.withValues(alpha: .5),
-      borderRadius: BorderRadius.circular(12),
-    ),
     child: Text.rich(
       TextSpan(
         text: formatClock(Duration(milliseconds: value.round())),

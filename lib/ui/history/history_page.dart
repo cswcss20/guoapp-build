@@ -13,6 +13,7 @@ import '../theme/motion.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
 import '../widgets/focus_ring.dart';
+import '../widgets/glass.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
 import '../widgets/scroll_arrows.dart';
@@ -289,13 +290,12 @@ class _HistoryPageState extends State<HistoryPage> {
       );
 
   Widget _sourceChip(String id, String label, _View view) => FocusRing(
-    radius: 8,
-    child: ChoiceChip(
+    radius: 999,
+    child: GlassChip(
       key: ValueKey('history-source-$id'),
-      label: Text(zh(label)),
-      showCheckmark: false,
+      label: zh(label),
       selected: view.source == id,
-      onSelected: (_) => setState(() => _source = id),
+      onTap: () => setState(() => _source = id),
     ),
   );
 

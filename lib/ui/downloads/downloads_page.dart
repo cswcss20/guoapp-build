@@ -268,6 +268,18 @@ class _DownloadsPageState extends State<DownloadsPage>
     );
   }
 
+  Widget _retryFailed(_View view, {bool icon = true}) {
+    final failed = [
+      for (final job in view.pending)
+        if (job.state == 'failed') job,
+    ];
+    return _textButton(
+      '重试失败',
+      failed.isEmpty || _busy ? null : () => _controlAll('resume', failed),
+      icon: icon ? Icons.refresh_rounded : null,
+    );
+  }
+
   bool _editable(_View view) => _pendingTab
       ? view.pending.isNotEmpty
       : _downloadedTab && view.downloaded.isNotEmpty;
@@ -481,6 +493,17 @@ class _DownloadsPageState extends State<DownloadsPage>
                         : null,
                     icon: const Icon(Icons.play_arrow_rounded),
                   ),
+                  if (view.pending.any((job) => job.state == 'failed'))
+                    IconButton(
+                      tooltip: '重试失败',
+                      onPressed: !_busy
+                          ? () => _controlAll('resume', [
+                              for (final job in view.pending)
+                                if (job.state == 'failed') job,
+                            ])
+                          : null,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
                   _editButton(view, icon: false),
                 ],
                 if (_downloadedTab && view.downloaded.isNotEmpty)
@@ -604,6 +627,10 @@ class _DownloadsPageState extends State<DownloadsPage>
                               children: [
                                 _pauseAll(view),
                                 _resumeAll(view),
+                                if (view.pending.any(
+                                  (job) => job.state == 'failed',
+                                ))
+                                  _retryFailed(view),
                                 _editButton(view),
                               ],
                             )
@@ -646,13 +673,12 @@ class _DownloadsPageState extends State<DownloadsPage>
   }) {
     if (view.sources.length < 2) return null;
     Widget chip(String id, String label) => FocusRing(
-      radius: 8,
-      child: ChoiceChip(
+      radius: 999,
+      child: GlassChip(
         key: ValueKey('download-source-$id'),
-        label: Text(label),
-        showCheckmark: false,
+        label: label,
         selected: view.source == id,
-        onSelected: (_) => setState(() => _sources[_tabs.index] = id),
+        onTap: () => setState(() => _sources[_tabs.index] = id),
       ),
     );
     final chips = [

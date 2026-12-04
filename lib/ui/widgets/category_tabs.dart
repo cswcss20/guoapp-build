@@ -137,9 +137,9 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
     final form = AppScope.formFactorOf(context);
     final colors = Theme.of(context).colorScheme;
     final (height, fontSize, padding, fade) = switch (form) {
-      FormFactor.phone => (42.0, 15.0, 12.0, 32.0),
-      FormFactor.pad || FormFactor.window => (42.0, 14.0, 14.0, 40.0),
-      FormFactor.television => (44.0, 16.0, 16.0, 48.0),
+      FormFactor.phone => (40.0, 13.5, 12.0, 28.0),
+      FormFactor.pad || FormFactor.window => (40.0, 13.0, 13.0, 36.0),
+      FormFactor.television => (44.0, 15.0, 15.0, 44.0),
     };
     // 防禦：來源分類若有重複 value，GlobalKey 會重用撞 key 灰屏；
     // 先按 value 去重（保留首個）。
@@ -167,11 +167,8 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
       ),
       _ => null,
     };
-    return Container(
+    return SizedBox(
       height: height,
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
-      ),
       child: Row(
         children: [
           if (television) ?showAll,
@@ -227,7 +224,8 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
                       key: _row,
                       children: [
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          spacing: 6,
                           children: [
                             for (final option in options)
                               KeyedSubtree(
@@ -349,70 +347,17 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    // chip 用液態玻璃樣式（半透明漸層＋高光邊，唔用 BackdropFilter，
-    // 避免橫向捲動時逐 chip 模糊食效能）；電視維持實色（焦點導航）。
-    if (!AppScope.of(context).television) {
-      return FocusRing(
-        radius: 999,
-        offset: -3,
-        child: GlassChip(
-          label: label,
-          selected: selected,
-          onTap: onTap,
-          fontSize: fontSize,
-          padding: EdgeInsets.symmetric(horizontal: padding, vertical: 6),
-        ),
-      );
-    }
-    return Semantics(
-      selected: selected,
-      child: FocusRing(
-        radius: 999,
-        offset: -3,
-        child: InkWell(
-          onTap: onTap,
-          focusColor: Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-          child: AnimatedContainer(
-            duration: Motion.of(context, Motion.medium),
-            curve: Motion.standard,
-            decoration: ShapeDecoration(
-              shape: StadiumBorder(
-                side: BorderSide(
-                  color: selected
-                      ? colors.primaryContainer
-                      : colors.outlineVariant,
-                ),
-              ),
-              color: selected
-                  ? colors.primaryContainer
-                  : colors.surfaceContainerLowest,
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: padding),
-              child: Center(
-              child: TweenAnimationBuilder<Color?>(
-                tween: ColorTween(
-                  end: selected
-                      ? colors.onPrimaryContainer
-                      : colors.onSurfaceVariant,
-                ),
-                duration: Motion.of(context, Motion.medium),
-                curve: Motion.standard,
-                builder: (context, color, _) => Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: color,
-                  ),
-                ),
-              ),
-              ),
-            ),
-          ),
-        ),
+    final television = AppScope.of(context).television;
+    return FocusRing(
+      radius: 999,
+      offset: -2,
+      child: GlassChip(
+        label: label,
+        selected: selected,
+        onTap: onTap,
+        fontSize: fontSize,
+        height: television ? 36 : 32,
+        padding: EdgeInsets.symmetric(horizontal: padding, vertical: 5),
       ),
     );
   }

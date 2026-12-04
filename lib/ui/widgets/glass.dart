@@ -2,110 +2,163 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-/// 液態玻璃表面（手機版專用）：半透明漸層＋背景模糊＋頂部高光邊。
-///
-/// 呼叫端必須位於 Navigator 子樹內（一般頁面皆是），且 [child] 內若有
-/// InkWell/Tooltip，須自行包 Material（見 [GlassCircleButton] 做法）。
-/// BackdropFilter 只用喺細面積元素（tab bar、圓掣、操作列），唔好用喺
-/// 全屏列表，否則低端機捲動會卡。
+import '../theme/ui_tokens.dart';
+
+class GlassQualityScope extends InheritedWidget {
+  const GlassQualityScope({
+    super.key,
+    required this.blurEnabled,
+    required super.child,
+  });
+
+  final bool blurEnabled;
+
+  static bool blurEnabledOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<GlassQualityScope>()
+          ?.blurEnabled ??
+      true;
+
+  @override
+  bool updateShouldNotify(GlassQualityScope oldWidget) =>
+      blurEnabled != oldWidget.blurEnabled;
+}
+
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
     required this.child,
-    this.borderRadius = const BorderRadius.all(Radius.circular(28)),
-    this.blurSigma = 18,
+    this.borderRadius = const BorderRadius.all(Radius.circular(24)),
+    this.blurSigma = 22,
+    this.showShadow = true,
   });
 
   final Widget child;
   final BorderRadius borderRadius;
   final double blurSigma;
+  final bool showShadow;
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final colors = theme.colorScheme;
+    final blurEnabled = GlassQualityScope.blurEnabledOf(context);
     final gradient = dark
-        ? const LinearGradient(
+        ? LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color(0x66282A22),
-              Color(0x40181913),
-              Color(0x5222241C),
+              colors.surfaceContainerHighest.withValues(
+                alpha: blurEnabled ? 0.58 : 0.88,
+              ),
+              colors.surfaceContainerLow.withValues(
+                alpha: blurEnabled ? 0.36 : 0.78,
+              ),
+              colors.surfaceContainerHigh.withValues(
+                alpha: blurEnabled ? 0.48 : 0.84,
+              ),
             ],
-            stops: [0, 0.55, 1],
+            stops: const [0, 0.52, 1],
           )
-        : const LinearGradient(
+        : LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color(0x4DFFFFFF),
-              Color(0x14FFFFFF),
-              Color(0x21FFFFFF),
+              Colors.white.withValues(alpha: blurEnabled ? 0.72 : 0.90),
+              Colors.white.withValues(alpha: blurEnabled ? 0.38 : 0.78),
+              Colors.white.withValues(alpha: blurEnabled ? 0.56 : 0.86),
             ],
-            stops: [0, 0.55, 1],
+            stops: const [0, 0.52, 1],
           );
-    final borderColor = dark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.white.withValues(alpha: 0.45);
-    final highlight = dark
-        ? Colors.white.withValues(alpha: 0.22)
-        : Colors.white.withValues(alpha: 0.65);
+    final tokens = AppUiTokens.of(context);
+    final borderColor = tokens.borderColor;
+    final highlight = tokens.specularHighlight;
+    final bottomGlow = tokens.bottomRim;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: borderRadius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.45 : 0.14),
-            blurRadius: 28,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        boxShadow: showShadow
+            ? [
+                BoxShadow(
+                  color: tokens.shadowColor,
+                  blurRadius: 24,
+                  spreadRadius: -2,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : null,
       ),
       child: ClipRRect(
         borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: gradient,
-              borderRadius: borderRadius,
-              border: Border.all(color: borderColor),
-            ),
-            child: Stack(
-              children: [
-                // 頂部高光邊（specular edge）：1px 漸層線，兩端淡出。
-                Positioned(
-                  top: 0,
-                  left: 12,
-                  right: 12,
-                  height: 1,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            highlight.withValues(alpha: 0),
-                            highlight,
-                            highlight.withValues(alpha: 0),
-                          ],
+        child: Builder(
+          builder: (_) {
+            final surface = DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: gradient,
+                borderRadius: borderRadius,
+                border: Border.all(color: borderColor, width: 0.9),
+              ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 14,
+                    right: 14,
+                    height: 1.2,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              highlight.withValues(alpha: 0),
+                              highlight,
+                              highlight.withValues(alpha: 0),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                child,
-              ],
-            ),
-          ),
+                  Positioned(
+                    bottom: 0,
+                    left: 18,
+                    right: 18,
+                    height: 1,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              bottomGlow.withValues(alpha: 0),
+                              bottomGlow,
+                              bottomGlow.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  child,
+                ],
+              ),
+            );
+            return blurEnabled
+                ? BackdropFilter(
+                    filter: ui.ImageFilter.blur(
+                      sigmaX: blurSigma,
+                      sigmaY: blurSigma,
+                    ),
+                    child: surface,
+                  )
+                : surface;
+          },
         ),
       ),
     );
   }
 }
 
-/// 玻璃 chip（手機版分類／篩選列用）：半透明漸層＋1px 高光邊，
-/// 同 [GlassSurface] 同一語言，但**唔用 BackdropFilter**——chip 喺橫向
-/// 捲動列入面逐粒模糊會食效能，底色係實色背景，半透明漸層已夠通透感。
 class GlassChip extends StatelessWidget {
   const GlassChip({
     super.key,
@@ -114,21 +167,19 @@ class GlassChip extends StatelessWidget {
     required this.onTap,
     this.badge,
     this.fontSize = 13,
-    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-    this.height = 34,
+    this.padding = const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+    this.height = 32,
+    this.focusNode,
   });
 
   final String label;
-
-  /// 標籤右邊嘅次要數字（如直播分類房間數）；null 時唔顯示。
   final String? badge;
   final bool selected;
   final VoidCallback onTap;
   final double fontSize;
   final EdgeInsets padding;
-
-  /// 固定高度（預設 34），避免橫捲列拉高成圓形。
   final double height;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -137,104 +188,126 @@ class GlassChip extends StatelessWidget {
     final colors = theme.colorScheme;
     final gradient = selected
         ? LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
             colors: [
-              colors.primaryContainer.withValues(alpha: 0.88),
-              colors.primaryContainer.withValues(alpha: 0.62),
+              colors.primaryContainer.withValues(alpha: dark ? 0.84 : 0.90),
+              colors.primaryContainer.withValues(alpha: dark ? 0.56 : 0.66),
             ],
           )
         : dark
-        ? const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x59282A22), Color(0x33181913)],
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              colors.surfaceContainerHighest.withValues(alpha: 0.52),
+              colors.surfaceContainerLow.withValues(alpha: 0.30),
+            ],
           )
-        : const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x40FFFFFF), Color(0x1AFFFFFF)],
+        : LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white.withValues(alpha: 0.68),
+              Colors.white.withValues(alpha: 0.34),
+            ],
           );
     final borderColor = selected
         ? colors.primary.withValues(alpha: 0.55)
-        : dark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.white.withValues(alpha: 0.45);
+        : glassBorderColor(context);
     final highlight = dark
-        ? Colors.white.withValues(alpha: 0.22)
-        : Colors.white.withValues(alpha: 0.65);
+        ? Colors.white.withValues(alpha: selected ? 0.34 : 0.24)
+        : Colors.white.withValues(alpha: 0.88);
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
+          focusNode: focusNode,
           onTap: onTap,
+          focusColor: Colors.transparent,
           borderRadius: BorderRadius.circular(999),
           child: SizedBox(
             height: height,
-            child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: gradient,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: borderColor),
-            ),
-            child: Stack(
-              children: [
-                Positioned(
-                  top: 0,
-                  left: 12,
-                  right: 12,
-                  height: 1,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            highlight.withValues(alpha: 0),
-                            highlight,
-                            highlight.withValues(alpha: 0),
-                          ],
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              decoration: BoxDecoration(
+                gradient: gradient,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: borderColor, width: 0.9),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: colors.primary.withValues(
+                            alpha: dark ? 0.24 : 0.14,
+                          ),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 12,
+                    right: 12,
+                    height: 1,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              highlight.withValues(alpha: 0),
+                              highlight,
+                              highlight.withValues(alpha: 0),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                Padding(
-                  padding: padding,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 6,
-                    children: [
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: fontSize,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: selected
-                              ? colors.onPrimaryContainer
-                              : colors.onSurfaceVariant,
-                        ),
-                      ),
-                      if (badge case final badge?)
+                  Padding(
+                    padding: padding,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 5,
+                      children: [
                         Text(
-                          badge,
+                          label,
                           style: TextStyle(
-                            fontSize: fontSize - 2,
-                            color:
-                                (selected
-                                        ? colors.onPrimaryContainer
-                                        : colors.onSurfaceVariant)
-                                    .withValues(alpha: .7),
+                            fontSize: fontSize,
+                            height: 1.15,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: selected
+                                ? colors.onPrimaryContainer
+                                : colors.onSurfaceVariant,
                           ),
                         ),
-                    ],
+                        if (badge case final badge?)
+                          Text(
+                            badge,
+                            style: TextStyle(
+                              fontSize: fontSize - 2,
+                              height: 1.15,
+                              color:
+                                  (selected
+                                          ? colors.onPrimaryContainer
+                                          : colors.onSurfaceVariant)
+                                      .withValues(alpha: .72),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
             ),
           ),
         ),
@@ -243,15 +316,11 @@ class GlassChip extends StatelessWidget {
   }
 }
 
-/// 靜態玻璃卡（手機版列表卡用）：半透明漸層＋1px 高光邊＋柔和陰影，
-/// 同 [GlassSurface] 同一語言，但**唔用 BackdropFilter**——卡片喺捲動
-/// 列表入面逐張模糊會食效能，底色係實色背景，半透明漸層已夠通透感。
-/// 內包透明 Material，child 內嘅 InkWell/ListTile 可直接用。
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
     required this.child,
-    this.borderRadius = const BorderRadius.all(Radius.circular(20)),
+    this.borderRadius = const BorderRadius.all(Radius.circular(18)),
     this.selected = false,
   });
 
@@ -269,47 +338,26 @@ class GlassCard extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              colors.primaryContainer.withValues(alpha: 0.88),
-              colors.primaryContainer.withValues(alpha: 0.62),
+              colors.primaryContainer.withValues(alpha: dark ? 0.82 : 0.88),
+              colors.primaryContainer.withValues(alpha: dark ? 0.54 : 0.64),
             ],
           )
-        : dark
-        ? const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color(0x66282A22),
-              Color(0x40181913),
-              Color(0x5222241C),
-            ],
-            stops: [0, 0.55, 1],
-          )
-        : const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color(0x4DFFFFFF),
-              Color(0x14FFFFFF),
-              Color(0x21FFFFFF),
-            ],
-            stops: [0, 0.55, 1],
-          );
+        : glassGradientOf(context);
     final borderColor = selected
         ? colors.primary.withValues(alpha: 0.55)
-        : dark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.white.withValues(alpha: 0.45);
+        : glassBorderColor(context);
     final highlight = dark
-        ? Colors.white.withValues(alpha: 0.22)
-        : Colors.white.withValues(alpha: 0.65);
+        ? Colors.white.withValues(alpha: 0.28)
+        : Colors.white.withValues(alpha: 0.88);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: borderRadius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.25 : 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: dark ? 0.24 : 0.06),
+            blurRadius: 16,
+            spreadRadius: -2,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -319,15 +367,15 @@ class GlassCard extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: gradient,
             borderRadius: borderRadius,
-            border: Border.all(color: borderColor),
+            border: Border.all(color: borderColor, width: 0.9),
           ),
           child: Stack(
             children: [
               Positioned(
                 top: 0,
-                left: 12,
-                right: 12,
-                height: 1,
+                left: 14,
+                right: 14,
+                height: 1.1,
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
@@ -351,10 +399,6 @@ class GlassCard extends StatelessWidget {
   }
 }
 
-/// 玻璃化 Material 卡：全平台用 [GlassCard]（電視亦同，玻璃只係視覺，
-/// 焦點環由 FocusRing 獨立繪製，唔受影響）。俾原本
-/// `Material(color: surfaceContainer, ...)` 嘅卡片一換一轉換用；
-/// [selected] 時用橄欖玻璃漸層標示。[color] 保留作原實色參照（未用）。
 class GlassMaterial extends StatelessWidget {
   const GlassMaterial({
     super.key,
@@ -377,86 +421,116 @@ class GlassMaterial extends StatelessWidget {
   );
 }
 
-/// 玻璃漸層（同 [GlassCard] 未選中狀態一致），俾側邊欄等大表面
-/// 用 DecoratedBox 直接套用。
+class GlassAmbientBackdrop extends StatelessWidget {
+  const GlassAmbientBackdrop({
+    super.key,
+    required this.child,
+    this.pureBlack = false,
+  });
+
+  final Widget child;
+  final bool pureBlack;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    if (pureBlack && dark) return child;
+    final colors = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        gradient: RadialGradient(
+          center: const Alignment(-0.85, -0.85),
+          radius: 1.45,
+          colors: [
+            colors.primary.withValues(alpha: dark ? 0.11 : 0.08),
+            colors.secondary.withValues(alpha: dark ? 0.05 : 0.04),
+            colors.surface,
+          ],
+          stops: const [0, 0.45, 1],
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
 LinearGradient glassGradientOf(BuildContext context) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
+  final theme = Theme.of(context);
+  final dark = theme.brightness == Brightness.dark;
+  final colors = theme.colorScheme;
   return dark
-      ? const LinearGradient(
+      ? LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color(0x66282A22),
-            Color(0x40181913),
-            Color(0x5222241C),
+            colors.surfaceContainerHighest.withValues(alpha: 0.50),
+            colors.surfaceContainerLow.withValues(alpha: 0.30),
+            colors.surfaceContainer.withValues(alpha: 0.40),
           ],
-          stops: [0, 0.55, 1],
+          stops: const [0, 0.55, 1],
         )
-      : const LinearGradient(
+      : LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color(0x4DFFFFFF),
-            Color(0x14FFFFFF),
-            Color(0x21FFFFFF),
+            Colors.white.withValues(alpha: 0.68),
+            Colors.white.withValues(alpha: 0.34),
+            Colors.white.withValues(alpha: 0.48),
           ],
-          stops: [0, 0.55, 1],
+          stops: const [0, 0.55, 1],
         );
 }
 
-/// 細格仔（集數格、標籤格等）嘅玻璃底色：半透明平色，唔用漸層/模糊，
-/// 喺實色背景上面透出底色，同 [GlassCard] 同一色調。
 Color glassCellColor(BuildContext context, {bool selected = false}) {
-  final colors = Theme.of(context).colorScheme;
-  if (selected) return colors.primaryContainer.withValues(alpha: 0.78);
-  final dark = Theme.of(context).brightness == Brightness.dark;
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  if (selected) return colors.primaryContainer.withValues(alpha: 0.80);
+  final dark = theme.brightness == Brightness.dark;
   return dark
-      ? const Color(0x4D282A22)
-      : Colors.white.withValues(alpha: 0.38);
+      ? colors.surfaceContainerHighest.withValues(alpha: 0.44)
+      : Colors.white.withValues(alpha: 0.54);
 }
 
-/// 玻璃邊框色（同 [GlassSurface]/[GlassCard] 一致）。
-Color glassBorderColor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? Colors.white.withValues(alpha: 0.16)
-    : Colors.white.withValues(alpha: 0.45);
+Color glassBorderColor(BuildContext context) => AppUiTokens.of(context).borderColor;
 
-/// 細格仔（集數格、季數格等）嘅玻璃漸層：同 [GlassChip] 一致，
-/// 選中用橄欖玻璃（primaryContainer 半透明），未選中用半透明白／深色。
-/// 只用平色 [glassCellColor] 喺深色背景上面會近乎隱形（睇落實色黑格），
-/// 格仔要配合 [glassCellDecoration] 嘅邊框先有玻璃感。
 LinearGradient glassCellGradientOf(
   BuildContext context, {
   bool selected = false,
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
+  final dark = theme.brightness == Brightness.dark;
   if (selected) {
     return LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
       colors: [
-        colors.primaryContainer.withValues(alpha: 0.88),
-        colors.primaryContainer.withValues(alpha: 0.62),
+        colors.primaryContainer.withValues(alpha: dark ? 0.84 : 0.90),
+        colors.primaryContainer.withValues(alpha: dark ? 0.56 : 0.66),
       ],
     );
   }
-  return theme.brightness == Brightness.dark
-      ? const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0x59282A22), Color(0x33181913)],
+  return dark
+      ? LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            colors.surfaceContainerHighest.withValues(alpha: 0.48),
+            colors.surfaceContainerLow.withValues(alpha: 0.28),
+          ],
         )
-      : const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0x40FFFFFF), Color(0x1AFFFFFF)],
+      : LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.66),
+            Colors.white.withValues(alpha: 0.34),
+          ],
         );
 }
 
-/// 細格仔玻璃裝飾：[glassCellGradientOf] 漸層＋1px 高光邊框。
-/// 用法：DecoratedBox(decoration: glassCellDecoration(...), child:
-/// Material(type: MaterialType.transparency, ...))。
 BoxDecoration glassCellDecoration(
   BuildContext context, {
   bool selected = false,
@@ -470,41 +544,62 @@ BoxDecoration glassCellDecoration(
       color: selected
           ? colors.primary.withValues(alpha: 0.55)
           : glassBorderColor(context),
+      width: 0.9,
     ),
   );
 }
 
-/// 玻璃主題覆蓋：對話框、底部彈板、Card、Chip、彈出選單統一
-/// 半透明玻璃底＋高光邊框。手機＋桌面套用（app.dart builder 按
-/// formFactor 判斷），電視維持原主題（遠距離可讀性優先）。
 ThemeData glassTheme(ThemeData base) {
   final dark = base.brightness == Brightness.dark;
   final colors = base.colorScheme;
   final border = dark
-      ? Colors.white.withValues(alpha: 0.16)
-      : Colors.white.withValues(alpha: 0.45);
-  final dialogBg = (dark ? const Color(0xFF23241E) : Colors.white)
-      .withValues(alpha: dark ? 0.88 : 0.9);
-  final sheetBg = (dark ? const Color(0xFF1E1F19) : const Color(0xFFFBF8F1))
-      .withValues(alpha: dark ? 0.9 : 0.92);
-  final cardBg = (dark ? const Color(0xFF282A22) : Colors.white).withValues(
-    alpha: dark ? 0.45 : 0.5,
-  );
+      ? Colors.white.withValues(alpha: 0.18)
+      : Colors.white.withValues(alpha: 0.72);
+  final dialogBg = (dark ? colors.surfaceContainerHigh : Colors.white)
+      .withValues(alpha: dark ? 0.88 : 0.90);
+  final sheetBg = (dark ? colors.surfaceContainerLow : colors.surfaceContainerLowest)
+      .withValues(alpha: dark ? 0.90 : 0.92);
+  final cardBg = (dark ? colors.surfaceContainerHighest : Colors.white)
+      .withValues(alpha: dark ? 0.42 : 0.56);
+  final appBarBg = (dark ? colors.surfaceContainerLow : colors.surface)
+      .withValues(alpha: dark ? 0.82 : 0.84);
+  final snackBg = (dark ? colors.surfaceContainerHighest : colors.inverseSurface)
+      .withValues(alpha: dark ? 0.90 : 0.88);
+  final fieldRadius = BorderRadius.circular(14);
+  final tokens = AppUiTokens.fromBrightness(base.brightness);
   return base.copyWith(
+    extensions: [
+      ...base.extensions.values.where((ext) => ext is! AppUiTokens),
+      tokens,
+    ],
+    appBarTheme: base.appBarTheme.copyWith(
+      backgroundColor: appBarBg,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      toolbarHeight: 52,
+      titleTextStyle: base.textTheme.titleLarge?.copyWith(
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+        color: colors.onSurface,
+      ),
+    ),
     dialogTheme: DialogThemeData(
       backgroundColor: dialogBg,
       surfaceTintColor: Colors.transparent,
+      elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(28),
-        side: BorderSide(color: border),
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: border, width: 0.9),
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: sheetBg,
       surfaceTintColor: Colors.transparent,
+      elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        side: BorderSide(color: border),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(color: border, width: 0.9),
       ),
     ),
     cardTheme: CardThemeData(
@@ -512,36 +607,79 @@ ThemeData glassTheme(ThemeData base) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: border),
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: border, width: 0.9),
       ),
     ),
     chipTheme: base.chipTheme.copyWith(
       backgroundColor: cardBg,
-      selectedColor: colors.primaryContainer.withValues(alpha: 0.8),
-      side: BorderSide(color: border),
+      selectedColor: colors.primaryContainer.withValues(alpha: dark ? 0.78 : 0.86),
+      side: BorderSide(color: border, width: 0.9),
+      shape: const StadiumBorder(),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: dialogBg,
       surfaceTintColor: Colors.transparent,
+      elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: border),
+        side: BorderSide(color: border, width: 0.9),
       ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: snackBg,
+      contentTextStyle: base.textTheme.bodyMedium?.copyWith(
+        color: dark ? colors.onSurface : colors.onInverseSurface,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: border, width: 0.9),
+      ),
+    ),
+    inputDecorationTheme: base.inputDecorationTheme.copyWith(
+      filled: true,
+      fillColor: cardBg,
+      border: OutlineInputBorder(
+        borderRadius: fieldRadius,
+        borderSide: BorderSide(color: border, width: 0.9),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: fieldRadius,
+        borderSide: BorderSide(color: border, width: 0.9),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: fieldRadius,
+        borderSide: BorderSide(color: colors.primary, width: 1.6),
+      ),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: snackBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border, width: 0.8),
+      ),
+      textStyle: TextStyle(
+        fontSize: 12,
+        color: dark ? colors.onSurface : colors.onInverseSurface,
+      ),
+    ),
+    dividerTheme: base.dividerTheme.copyWith(
+      color: border.withValues(alpha: dark ? 0.10 : 0.55),
     ),
   );
 }
 
-/// 玻璃圓形按鈕：玻璃表面＋透明 Material（InkWell/Tooltip 需要 Material
-/// 同 Overlay 祖先；本組件只會用喺 Navigator 頁面入面）。
 class GlassCircleButton extends StatelessWidget {
   const GlassCircleButton({
     super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,
-    this.size = 42,
-    this.iconSize = 20,
+    this.size = 38,
+    this.iconSize = 19,
     this.foregroundColor,
   });
 
@@ -557,11 +695,14 @@ class GlassCircleButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return GlassSurface(
       borderRadius: BorderRadius.circular(size / 2),
+      blurSigma: 18,
+      showShadow: false,
       child: Material(
         type: MaterialType.transparency,
         child: IconButton(
           tooltip: tooltip,
           onPressed: onPressed,
+          padding: EdgeInsets.zero,
           icon: Icon(icon, size: iconSize),
           style: IconButton.styleFrom(
             fixedSize: Size.square(size),

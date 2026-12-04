@@ -102,13 +102,17 @@ Future<T?> showChoicePanel<T>({
         transitionDuration: const Duration(milliseconds: 220),
         pageBuilder: (context, _, _) => Align(
           alignment: Alignment.centerRight,
-          child: Material(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            elevation: 8,
-            child: SizedBox(
-              width: grid.televisionWidth,
-              height: double.infinity,
-              child: panel(context),
+          child: SizedBox(
+            width: grid.televisionWidth,
+            height: double.infinity,
+            child: GlassSurface(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(24),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: panel(context),
+              ),
             ),
           ),
         ),
@@ -326,18 +330,17 @@ class _ChoiceCell<T> extends StatelessWidget {
     };
     return FocusRing(
       radius: radius,
-      child: Material(
-        color: selected
-            ? colors.secondaryContainer.withValues(alpha: .8)
-            : Colors.transparent,
-        shape: RoundedRectangleBorder(
+      child: DecoratedBox(
+        decoration: glassCellDecoration(
+          context,
+          selected: selected,
           borderRadius: BorderRadius.circular(radius),
-          side: selected
-              ? BorderSide.none
-              : BorderSide(color: colors.outlineVariant),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
           autofocus: selected,
           focusColor: Colors.transparent,
           onTap: () => Navigator.pop(context, option.value),
@@ -354,12 +357,14 @@ class _ChoiceCell<T> extends StatelessWidget {
                     fontSize: form == FormFactor.television ? 15 : 14,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected
-                        ? colors.onSecondaryContainer
+                        ? colors.onPrimaryContainer
                         : colors.onSurface,
                   ),
                 ),
               ),
             ),
+          ),
+        ),
           ),
         ),
       ),

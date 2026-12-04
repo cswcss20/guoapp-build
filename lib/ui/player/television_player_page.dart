@@ -13,6 +13,7 @@ import '../widgets/motion/motion_widgets.dart';
 import 'danmaku_overlay.dart';
 import 'fade_presence.dart';
 import 'playback_handle.dart';
+import 'player_glass_controls.dart';
 import 'player_overlays.dart';
 import 'player_status.dart';
 import 'player_surface.dart';
@@ -638,32 +639,16 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     final forward = _seekOffset >= 0;
     return Align(
       alignment: const Alignment(0, -.07),
-      child: Container(
+      child: PlayerGlassIconPill(
+        icon: forward
+            ? Icons.fast_forward_rounded
+            : Icons.fast_rewind_rounded,
+        label: '${forward ? '快进' : '快退'} ${_seekOffset.abs()} 秒',
         height: 48,
+        iconSize: 24,
+        fontSize: 18,
+        spacing: 8,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: .55),
-          borderRadius: BorderRadius.circular(24),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            Icon(
-              forward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
-              size: 24,
-              color: Colors.white,
-            ),
-            Text(
-              '${forward ? '快进' : '快退'} ${_seekOffset.abs()} 秒',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -7,9 +7,8 @@ import 'package:window_manager/window_manager.dart';
 import '../../app_build.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
+import '../widgets/glass.dart';
 
-/// Windows 自訂標題列：原生標題列隱藏後由 app 自己畫，背景跟主題走，
-/// 唔再有一條白色系統 bar。只喺 Windows 出現；全屏或 PiP 小窗時自動收起。
 class WindowTitleBar extends StatefulWidget {
   const WindowTitleBar({super.key, this.store});
 
@@ -100,71 +99,87 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final store = widget.store;
-    return Material(
-      color: theme.scaffoldBackgroundColor,
-      child: SizedBox(
-        width: double.infinity,
-        height: 40,
-        child: Row(
-        children: [
-          const SizedBox(width: 12),
-          Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              color: scheme.primary,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Icon(
-              Icons.play_arrow_rounded,
-              size: 14,
-              color: scheme.onPrimary,
-            ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: glassGradientOf(context),
+        border: Border(
+          bottom: BorderSide(color: glassBorderColor(context), width: 0.8),
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: SizedBox(
+          width: double.infinity,
+          height: 36,
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      scheme.primary,
+                      scheme.primary.withValues(alpha: 0.78),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Icon(
+                  Icons.play_arrow_rounded,
+                  size: 13,
+                  color: scheme.onPrimary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                appName,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onDoubleTap: () => unawaited(_toggleMaximize()),
+                  child: const DragToMoveArea(child: SizedBox.expand()),
+                ),
+              ),
+              if (store != null)
+                _TitleBarButton(
+                  icon: switch (store.themeMode) {
+                    'light' => Icons.light_mode_outlined,
+                    'dark' => Icons.dark_mode_outlined,
+                    _ => theme.brightness == Brightness.dark
+                        ? Icons.dark_mode_outlined
+                        : Icons.light_mode_outlined,
+                  },
+                  tooltip: '主題',
+                  onPressed: _toggleTheme,
+                ),
+              _TitleBarButton(
+                icon: Icons.remove,
+                tooltip: '最小化',
+                onPressed: () => unawaited(windowManager.minimize()),
+              ),
+              _TitleBarButton(
+                icon: _maximized
+                    ? Icons.filter_none_outlined
+                    : Icons.crop_square_outlined,
+                tooltip: _maximized ? '還原' : '最大化',
+                onPressed: () => unawaited(_toggleMaximize()),
+              ),
+              _TitleBarButton(
+                icon: Icons.close,
+                tooltip: '關閉',
+                danger: true,
+                onPressed: () => unawaited(windowManager.close()),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Text(
-            appName,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          Expanded(
-            child: GestureDetector(
-              onDoubleTap: () => unawaited(_toggleMaximize()),
-              child: const DragToMoveArea(child: SizedBox.expand()),
-            ),
-          ),
-          if (store != null)
-            _TitleBarButton(
-              icon: switch (store.themeMode) {
-                'light' => Icons.light_mode_outlined,
-                'dark' => Icons.dark_mode_outlined,
-                _ => theme.brightness == Brightness.dark
-                    ? Icons.dark_mode_outlined
-                    : Icons.light_mode_outlined,
-              },
-              tooltip: '主題',
-              onPressed: _toggleTheme,
-            ),
-          _TitleBarButton(
-            icon: Icons.remove,
-            tooltip: '最小化',
-            onPressed: () => unawaited(windowManager.minimize()),
-          ),
-          _TitleBarButton(
-            icon: _maximized
-                ? Icons.filter_none_outlined
-                : Icons.crop_square_outlined,
-            tooltip: _maximized ? '還原' : '最大化',
-            onPressed: () => unawaited(_toggleMaximize()),
-          ),
-          _TitleBarButton(
-            icon: Icons.close,
-            tooltip: '關閉',
-            danger: true,
-            onPressed: () => unawaited(windowManager.close()),
-          ),
-          ],
         ),
       ),
     );
@@ -188,8 +203,8 @@ class _TitleBarButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final button = SizedBox(
-      width: 46,
-      height: 40,
+      width: 42,
+      height: 36,
       child: TextButton(
         onPressed: onPressed,
         style: ButtonStyle(
@@ -210,11 +225,9 @@ class _TitleBarButton extends StatelessWidget {
                 : scheme.onSurface.withValues(alpha: 0.08);
           }),
         ),
-        child: Icon(icon, size: 16),
+        child: Icon(icon, size: 15),
       ),
     );
-    // 防禦性檢查：即使 WindowTitleBar 被掛喺冇 Overlay 嘅測試／容器環境，
-    // 都唔會因為 Tooltip 搵唔到 Overlay 而爆 ErrorWidget 變灰帶。
     if (Overlay.maybeOf(context) == null) {
       return Semantics(label: tooltip, button: true, child: button);
     }

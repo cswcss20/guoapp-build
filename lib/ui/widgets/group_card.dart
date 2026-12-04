@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../zh_script.dart';
 import 'focus_ring.dart';
+import '../theme/ui_tokens.dart';
 import 'glass.dart';
 
 class GroupCard extends StatelessWidget {
@@ -10,10 +11,8 @@ class GroupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 全平台液態玻璃卡（設定、模組、外觀、同步等所有 GroupCard 表面
-    // 統一）；電視亦同——玻璃只係視覺，焦點環獨立繪製唔受影響。
     return GlassCard(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppUiTokens.of(context).radiusCard),
       child: Column(children: children),
     );
   }
@@ -44,22 +43,31 @@ class SettingsTile extends StatelessWidget {
     return TileFocus(
       builder: (focusNode) => ListTile(
         focusNode: focusNode,
-        minTileHeight: subtitle == null ? 60 : 72,
-        contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
-        horizontalTitleGap: 14,
+        minTileHeight: subtitle == null ? 52 : 64,
+        contentPadding: const EdgeInsets.fromLTRB(14, 2, 12, 2),
+        horizontalTitleGap: 12,
         leading: icon == null
             ? null
             : Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  shape: BoxShape.circle,
+                width: 34,
+                height: 34,
+                decoration: glassCellDecoration(
+                  context,
+                  selected: true,
+                  borderRadius: BorderRadius.circular(999),
                 ),
-                child: Icon(icon, size: 22, color: colors.onPrimaryContainer),
+                child: Icon(icon, size: 18, color: colors.onPrimaryContainer),
               ),
-        title: Text(zh(title)),
-        subtitle: subtitle == null ? null : Text(zh(subtitle!)),
+        title: Text(
+          zh(title),
+          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
+        ),
+        subtitle: subtitle == null
+            ? null
+            : Text(
+                zh(subtitle!),
+                style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
+              ),
         trailing:
             trailing ??
             (value == null && onTap == null
@@ -72,11 +80,15 @@ class SettingsTile extends StatelessWidget {
                         Text(
                           zh(value),
                           style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: colors.onSurfaceVariant),
+                              ?.copyWith(
+                                fontSize: 13,
+                                color: colors.onSurfaceVariant,
+                              ),
                         ),
                       if (onTap != null)
                         Icon(
                           Icons.chevron_right_rounded,
+                          size: 20,
                           color: colors.onSurfaceVariant,
                         ),
                     ],
@@ -94,7 +106,7 @@ class SectionHeader extends StatelessWidget {
     required this.title,
     this.action,
     this.onAction,
-    this.padding = const EdgeInsets.fromLTRB(20, 12, 8, 0),
+    this.padding = const EdgeInsets.fromLTRB(16, 10, 8, 2),
   });
   final String title;
   final String? action;
@@ -105,7 +117,7 @@ class SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: padding,
     child: SizedBox(
-      height: 40,
+      height: 34,
       child: Row(
         children: [
           Expanded(
@@ -114,7 +126,7 @@ class SectionHeader extends StatelessWidget {
               child: Text(
                 zh(title),
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontSize: 18,
+                  fontSize: 15.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),

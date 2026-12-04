@@ -27,6 +27,7 @@ import 'playback_handle.dart';
 import 'playback_sheets.dart';
 import 'player_home_button.dart';
 import 'player_lock.dart';
+import 'player_glass_controls.dart';
 import 'player_overlays.dart';
 import 'player_status.dart';
 import 'fade_presence.dart';
@@ -1177,61 +1178,23 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     return IgnorePointer(
       child: Align(
         alignment: Alignment(forward ? .75 : -.75, 0),
-        child: Container(
+        child: PlayerGlassIconPill(
+          icon: forward
+              ? Icons.fast_forward_rounded
+              : Icons.fast_rewind_rounded,
+          label: '${forward ? '快进' : '快退'} ${_streak.abs() * 10} 秒',
           height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: .5),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              Icon(
-                forward
-                    ? Icons.fast_forward_rounded
-                    : Icons.fast_rewind_rounded,
-                size: 20,
-                color: Colors.white,
-              ),
-              Text(
-                '${forward ? '快进' : '快退'} ${_streak.abs() * 10} 秒',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
+          iconSize: 20,
         ),
       ),
     );
   }
 
-  Widget _boostBadge() => Container(
+  Widget _boostBadge() => PlayerGlassIconPill(
+    icon: Icons.fast_forward_rounded,
+    label: '${_session.store.playbackPreferences.boostLabel}播放中',
     height: 32,
-    padding: const EdgeInsets.symmetric(horizontal: 14),
-    decoration: BoxDecoration(
-      color: Colors.black.withValues(alpha: .5),
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 6,
-      children: [
-        const Icon(Icons.fast_forward_rounded, size: 16, color: Colors.white),
-        Text(
-          '${_session.store.playbackPreferences.boostLabel}播放中',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    ),
+    iconSize: 16,
   );
 
   Widget _batteryMark(({int level, bool charging}) battery) {

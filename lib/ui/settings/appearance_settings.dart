@@ -91,6 +91,25 @@ class AppearanceSettings extends StatelessWidget {
                   saveSetting(context, () => store.setPureBlack(value)),
             ),
             const Divider(indent: 16, endIndent: 16),
+            SettingsTile(
+              title: '液态玻璃效果',
+              subtitle: glassModes[store.glassMode] ?? glassModes['standard']!,
+              onTap: () async {
+                final selection = await showOptionDialog(
+                  context,
+                  title: '液态玻璃效果',
+                  options: glassModes,
+                  selected: store.glassMode,
+                );
+                if (selection != null && context.mounted) {
+                  await saveSetting(
+                    context,
+                    () => store.setGlassMode(selection),
+                  );
+                }
+              },
+            ),
+            const Divider(indent: 16, endIndent: 16),
             TileFocus(
               builder: (focusNode) => SwitchListTile(
                 focusNode: focusNode,

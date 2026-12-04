@@ -9,7 +9,7 @@ import 'cover_image.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
-const _coverRadius = 16.0;
+const _coverRadius = 14.0;
 
 /// 卡片封面比例：直圖 2:3（預設）／橫圖 16:9。mode 來自
 /// LocalStore 的 coverCardAspect 設定（'portrait' / 'landscape'）。
@@ -153,14 +153,14 @@ class DramaTile extends StatelessWidget {
   final bool autofocus;
 
   static TextStyle titleStyle(BuildContext context) => TextStyle(
-    fontSize: AppScope.of(context).television ? 15 : 14,
+    fontSize: AppScope.of(context).television ? 14.5 : 13.5,
     fontWeight: FontWeight.w600,
-    height: 1.3,
+    height: 1.28,
   );
 
   static TextStyle subtitleStyle(BuildContext context) => TextStyle(
-    fontSize: AppScope.of(context).television ? 13 : 12,
-    height: 1.3,
+    fontSize: AppScope.of(context).television ? 12.5 : 11.5,
+    height: 1.28,
     color: Theme.of(context).colorScheme.onSurfaceVariant,
   );
 
@@ -170,10 +170,10 @@ class DramaTile extends StatelessWidget {
     String coverAspect = 'portrait',
   }) {
     final scaler = MediaQuery.textScalerOf(context);
-    final title = scaler.scale(titleStyle(context).fontSize!) * 1.3 * 2;
-    final subtitle = scaler.scale(subtitleStyle(context).fontSize!) * 1.3;
+    final title = scaler.scale(titleStyle(context).fontSize!) * 1.28 * 2;
+    final subtitle = scaler.scale(subtitleStyle(context).fontSize!) * 1.28;
     final cover = width / coverCardAspectRatio(coverAspect);
-    return (cover + 9 + title + 4 + subtitle).ceilToDouble();
+    return (cover + 7 + title + 3 + subtitle).ceilToDouble();
   }
 
   @override
@@ -195,9 +195,9 @@ class DramaTile extends StatelessWidget {
     focusNode: focusNode,
     autofocus: autofocus,
     caption: [
-      const SizedBox(height: 9),
+      const SizedBox(height: 7),
       _line(context, zhContent(drama.title), titleStyle(context), 2),
-      const SizedBox(height: 4),
+      const SizedBox(height: 3),
       _line(context, zhContent(subtitle ?? drama.category), subtitleStyle(context), 1),
     ],
   );
@@ -265,8 +265,12 @@ class ProgressPoster extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(6),
+                    color: Colors.black.withValues(alpha: 0.48),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.24),
+                      width: 0.8,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     tag,

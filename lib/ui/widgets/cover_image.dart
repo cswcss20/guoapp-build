@@ -156,6 +156,17 @@ class DramaCover extends StatelessWidget {
             ),
           if (rank case final rank?)
             Positioned(left: 0, top: 0, child: RankBadge(rank: rank)),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  width: 0.8,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

@@ -16,7 +16,7 @@ class SearchField extends StatelessWidget {
     this.focusNode,
     this.onChanged,
     this.autofocus = false,
-    this.height = 40,
+    this.height = 38,
     this.letterKeyboard = false,
     this.matches,
   });
@@ -46,7 +46,7 @@ class SearchField extends StatelessWidget {
       ),
       border: OutlineInputBorder(
         borderRadius: radius,
-        borderSide: BorderSide(color: glassBorderColor(context)),
+        borderSide: BorderSide(color: glassBorderColor(context), width: 0.9),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: radius,

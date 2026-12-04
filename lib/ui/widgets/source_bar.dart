@@ -47,45 +47,37 @@ class SourceBar extends StatelessWidget {
       tooltip: hint,
       onPressed: onOpenSearch,
     );
-    // 手機版搜尋掣改液態玻璃圓掣（跟 sample 一致）。
-    final glassSearch = GlassCircleButton(
-      icon: Icons.search_rounded,
-      tooltip: hint,
-      onPressed: onOpenSearch,
-    );
     return switch (form) {
       FormFactor.phone => PageHeader(
         title: source,
-        actions: [...leading, switcher, glassSearch, ...actions],
+        actions: [...leading, switcher, search, ...actions],
       ),
       FormFactor.pad || FormFactor.window => PageHeader(
         title: source,
         actions: [
           ...leading,
           switcher,
-          const SizedBox(width: 4),
           _RecentSearchField(
-            width: MediaQuery.sizeOf(context).width >= 900 ? 320 : 240,
+            width: MediaQuery.sizeOf(context).width >= 900 ? 280 : 216,
             hint: hint,
             controller: searchController,
             recent: recentSearches,
             onSubmitted: onSearchSubmitted,
             onForget: onForgetSearch,
           ),
-          const SizedBox(width: 4),
           ...actions,
         ],
       ),
       FormFactor.television => SizedBox(
-        height: 48,
+        height: 46,
         child: Row(
-          spacing: 10,
+          spacing: 8,
           children: [
             ?televisionLeading,
             const Spacer(),
             Text(
               source,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
             ),
             switcher,
             search,
@@ -148,42 +140,42 @@ class _RecentSearchFieldState extends State<_RecentSearchField> {
         link: _link,
         showWhenUnlinked: false,
         targetAnchor: Alignment.bottomLeft,
-        offset: const Offset(0, 4),
+        offset: const Offset(0, 6),
         child: Align(
           alignment: Alignment.topLeft,
           child: TextFieldTapRegion(
             child: SizedBox(
               width: widget.width,
               child: GlassSurface(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
                 child: Material(
                   type: MaterialType.transparency,
                   child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 360),
-                  child: ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    children: [
-                      for (final query in widget.recent)
-                        GestureDetector(
-                          onSecondaryTap: () => widget.onForget?.call(query),
-                          child: ListTile(
-                            dense: true,
-                            leading: const Icon(
-                              Icons.history_rounded,
-                              size: 18,
+                    constraints: const BoxConstraints(maxHeight: 340),
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      children: [
+                        for (final query in widget.recent)
+                          GestureDetector(
+                            onSecondaryTap: () => widget.onForget?.call(query),
+                            child: ListTile(
+                              dense: true,
+                              leading: const Icon(
+                                Icons.history_rounded,
+                                size: 17,
+                              ),
+                              title: Text(
+                                query,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => _pick(query),
+                              onLongPress: () => widget.onForget?.call(query),
                             ),
-                            title: Text(
-                              query,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onTap: () => _pick(query),
-                            onLongPress: () => widget.onForget?.call(query),
                           ),
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -207,6 +199,7 @@ class _RecentSearchFieldState extends State<_RecentSearchField> {
         child: SizedBox(
           width: widget.width,
           child: SearchField(
+            height: 36,
             hint: widget.hint,
             controller: _controller,
             focusNode: _focus,

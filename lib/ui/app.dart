@@ -424,12 +424,16 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
                         ),
                       ),
                     );
-                    return television
-                        ? content
-                        : Theme(
-                            data: glassTheme(Theme.of(context)),
-                            child: content,
-                          );
+                    return GlassQualityScope(
+                      blurEnabled: store?.glassMode != 'lightweight',
+                      child: Theme(
+                        data: glassTheme(Theme.of(context)),
+                        child: GlassAmbientBackdrop(
+                          pureBlack: pureBlack,
+                          child: content,
+                        ),
+                      ),
+                    );
                   },
                 ),
               ),

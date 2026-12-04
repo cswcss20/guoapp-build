@@ -14,7 +14,7 @@ import '../shell/app_shell.dart';
 import '../settings/settings_page.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/glass.dart';
-import '../widgets/page_header.dart';
+import '../widgets/adaptive_page_scaffold.dart';
 
 class MinePage extends StatelessWidget {
   const MinePage({
@@ -34,18 +34,15 @@ class MinePage extends StatelessWidget {
   final VoidCallback onExitUp;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      bottom: false,
-      child: ListenableBuilder(
-        listenable: store,
-        builder: (context, _) => switch (AppScope.formFactorOf(context)) {
-          FormFactor.phone => _phone(context),
-          FormFactor.pad || FormFactor.window => _wide(context),
-          FormFactor.television => _television(context),
-        },
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    builder: (context, _) => switch (AppScope.formFactorOf(context)) {
+      FormFactor.phone => _phone(context),
+      FormFactor.pad || FormFactor.window => _wide(context),
+      FormFactor.television => Scaffold(
+        body: SafeArea(bottom: false, child: _television(context)),
       ),
-    ),
+    },
   );
 
   void _openDownloads(BuildContext context) => openPage<void>(
@@ -96,49 +93,62 @@ class MinePage extends StatelessWidget {
     ],
   );
 
-  Widget _phone(BuildContext context) {
-    return ListView(
-      padding: EdgeInsets.only(bottom: 24 + ShellBottomInset.of(context)),
-      children: [
-        const PageHeader(title: '我的'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _userCard(context),
-        ),
-        const SizedBox(height: 16),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _entries(context),
-        ),
-      ],
-    );
-  }
+  Widget _phone(BuildContext context) => AdaptivePageScaffold(
+    title: '我的',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 14,
+      children: [_userCard(context), _entries(context)],
+    ),
+  );
 
   Widget _wide(BuildContext context) {
-    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
-    final side = desktop ? 360.0 : 340.0;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 32),
-      children: [
-        const PageHeader(title: '我的'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: side),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _userCard(context),
-                  const SizedBox(height: 16),
-                  _entries(context),
-                ],
-              ),
-            ),
-          ),
+    final items = <Widget>[
+      if (store.canDownload)
+        _Entry(
+          icon: Icons.download_rounded,
+          title: '下载',
+          onTap: () => _openDownloads(context),
         ),
-      ],
+      _Entry(
+        icon: Icons.extension_outlined,
+        title: '模块',
+        onTap: () => _openModules(context),
+      ),
+      _Entry(
+        icon: Icons.key_outlined,
+        title: '登入與驗證',
+        onTap: () =>
+            openPage<void>(context, (_) => AuthHubPage(store: store)),
+      ),
+      _Entry(
+        icon: Icons.settings_outlined,
+        title: '设置',
+        onTap: () => _openSettings(context),
+      ),
+    ];
+    return AdaptivePageScaffold(
+      title: '我的',
+      maxWideWidth: 680,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
+        children: [
+          _userCard(context),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: items.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              mainAxisExtent: 58,
+            ),
+            itemBuilder: (_, index) => items[index],
+          ),
+        ],
+      ),
     );
   }
 
@@ -265,8 +275,8 @@ class _SyncCard extends StatelessWidget {
           ),
     );
     return FocusRing(
-      radius: 20,
-      child: GlassCard(borderRadius: BorderRadius.circular(20), child: card),
+      radius: 16,
+      child: GlassCard(borderRadius: BorderRadius.circular(16), child: card),
     );
   }
 }
@@ -283,24 +293,34 @@ class _Entry extends StatelessWidget {
     final card = InkWell(
       onTap: onTap,
       child: SizedBox(
-        height: 60,
+        height: 54,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(
-            spacing: 14,
+            spacing: 12,
             children: [
-              Icon(icon, size: 22, color: colors.onSurfaceVariant),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: glassCellDecoration(
+                  context,
+                  selected: true,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Icon(icon, size: 18, color: colors.onPrimaryContainer),
+              ),
               Expanded(
                 child: Text(
                   zh(title),
                   style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
               Icon(
                 Icons.chevron_right_rounded,
+                size: 20,
                 color: colors.onSurfaceVariant,
               ),
             ],
@@ -309,8 +329,8 @@ class _Entry extends StatelessWidget {
       ),
     );
     return FocusRing(
-      radius: 20,
-      child: GlassCard(borderRadius: BorderRadius.circular(20), child: card),
+      radius: 16,
+      child: GlassCard(borderRadius: BorderRadius.circular(16), child: card),
     );
   }
 }

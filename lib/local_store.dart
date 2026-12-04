@@ -35,6 +35,17 @@ const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
 const _themeModes = {'light', 'dark', 'system'};
 const coverBlurLaunchModes = {'off': '关闭', 'adult': '仅限制级', 'all': '全部'};
 const coverCardAspectModes = {'portrait': '直图', 'landscape': '横图'};
+const glassModes = {
+  'standard': '标准（含实时模糊）',
+  'lightweight': '轻量省电（关闭背景模糊）',
+};
+const autoCleanCacheLimits = {
+  0: '关闭',
+  256: '256 MB',
+  512: '512 MB',
+  1024: '1 GB',
+  2048: '2 GB',
+};
 const _movedFlags = {
   'followSystemColor': 'followSystemColor',
   'checkUpdates': 'checkUpdates',
@@ -1201,6 +1212,16 @@ class LocalStore extends ChangeNotifier {
   bool get heroResume => _flag('heroResume', true);
   bool get heroFeatured => _flag('heroFeatured', true);
   bool get pureBlack => _flag('pureBlack', false);
+  String get glassMode {
+    final value = _settings['glassMode'];
+    return glassModes.containsKey(value) ? value as String : 'standard';
+  }
+
+  int get autoCleanCacheLimitMb {
+    final raw = _settings['autoCleanCacheLimitMb'];
+    final value = raw is num ? raw.toInt() : 512;
+    return autoCleanCacheLimits.containsKey(value) ? value : 512;
+  }
 
   /// 顯示成人內容（18+ 片源）：關閉即綠色模式——限制級站源喺
   /// 選源/搜尋/直播入面隱藏。預設開（同舊行為一致）。
@@ -1657,6 +1678,13 @@ class LocalStore extends ChangeNotifier {
   Future<void> setHeroResume(bool value) => _setting('heroResume', value);
   Future<void> setHeroFeatured(bool value) => _setting('heroFeatured', value);
   Future<void> setPureBlack(bool value) => _setting('pureBlack', value);
+  Future<void> setGlassMode(String value) => glassModes.containsKey(value)
+      ? _setting('glassMode', value)
+      : Future.value();
+  Future<void> setAutoCleanCacheLimitMb(int value) =>
+      autoCleanCacheLimits.containsKey(value)
+          ? _setting('autoCleanCacheLimitMb', value)
+          : Future.value();
   Future<void> setShowAdultContent(bool value) =>
       _setting('showAdultContent', value);
   Future<void> setUseBundledFont(bool value) =>
@@ -2068,6 +2096,8 @@ class LocalStore extends ChangeNotifier {
       'followSystemColor': followSystemColor,
       'themeColor': themeColor.name,
       'pureBlack': pureBlack,
+      'glassMode': glassMode,
+      'autoCleanCacheLimitMb': autoCleanCacheLimitMb,
       'blurCoversButton': blurCoversButton,
       'blurCoversLaunch': blurCoversLaunch,
       'blurAllCovers': blurAllCovers,
@@ -2305,6 +2335,11 @@ class LocalStore extends ChangeNotifier {
             ? data['displayMode']
             : 'auto',
         if (data['themeMode'] case final String mode) 'themeMode': mode,
+        if (data['glassMode'] case final String gm when glassModes.containsKey(gm))
+          'glassMode': gm,
+        if (data['autoCleanCacheLimitMb'] case final num limit
+            when autoCleanCacheLimits.containsKey(limit.toInt()))
+          'autoCleanCacheLimitMb': limit.toInt(),
         if (data['chineseScript'] case final String script)
           'chineseScript': script,
         if (data['followSystemColor'] case final bool follow)

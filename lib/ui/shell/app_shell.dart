@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -204,6 +206,9 @@ class AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_followFocus);
+    if (desktopPlatform) {
+      FocusManager.instance.addLateKeyEventHandler(_desktopShortcut);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       try {
@@ -211,12 +216,59 @@ class AppShellState extends State<AppShell> {
       } catch (_) {}
       if (mounted) await runStartupChecks(context, widget.store);
       if (!mounted) return;
+      unawaited(_checkAutoCleanCache());
       final engine = AppScope.of(context).syncEngine;
       engine?.start();
       if (engine != null && engine.paired) {
         unawaited(engine.syncNow());
       }
     });
+  }
+
+  Future<void> _checkAutoCleanCache() async {
+    final limitMb = widget.store.autoCleanCacheLimitMb;
+    if (limitMb <= 0 || !mounted) return;
+    final repository = AppScope.of(context).repository;
+    try {
+      final bytes = await repository.cacheBytes();
+      if (bytes > limitMb * 1024 * 1024) {
+        await repository.clearCache();
+      }
+    } catch (_) {}
+  }
+
+  KeyEventResult _desktopShortcut(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    final primary = Platform.isMacOS
+        ? keyboard.isMetaPressed && !keyboard.isControlPressed
+        : keyboard.isControlPressed && !keyboard.isMetaPressed;
+    if (!primary || keyboard.isAltPressed || keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.keyK) {
+      final sourceId = widget.store.source;
+      if (sourceId.isNotEmpty) {
+        openSearch(context, widget.store, SourceSite.byId(sourceId));
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (focusedTextField() != null) return KeyEventResult.ignored;
+    final tabIndex = switch (key) {
+      LogicalKeyboardKey.digit1 => 0,
+      LogicalKeyboardKey.digit2 => 1,
+      LogicalKeyboardKey.digit3 => 2,
+      LogicalKeyboardKey.digit4 => 3,
+      LogicalKeyboardKey.digit5 => 4,
+      _ => -1,
+    };
+    if (tabIndex >= 0 && tabIndex < AppTab.values.length) {
+      _tap(AppTab.values[tabIndex]);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -241,6 +293,9 @@ class AppShellState extends State<AppShell> {
   @override
   void dispose() {
     FocusManager.instance.removeListener(_followFocus);
+    if (desktopPlatform) {
+      FocusManager.instance.removeLateKeyEventHandler(_desktopShortcut);
+    }
     for (final node in _tabFocus) {
       node.dispose();
     }
@@ -450,7 +505,7 @@ class AppShellState extends State<AppShell> {
                 inset: covered
                     ? 0
                     : FloatingTabBar.height +
-                          10 +
+                          8 +
                           MediaQuery.paddingOf(context).bottom,
                 child: pages,
               ),
@@ -461,10 +516,10 @@ class AppShellState extends State<AppShell> {
                 : SafeArea(
                     top: false,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                      // 玻璃表面自己 ClipRRect＋陰影，唔好再包 ClipRRect
-                      // （會剪走陰影）。
-                      child: FloatingTabBar(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Center(
+                        heightFactor: 1,
+                        child: FloatingTabBar(
                         selectedIndex: tabs.indexOf(_tab),
                         onSelected: (index) => _tap(tabs[index]),
                         items: [
@@ -479,6 +534,7 @@ class AppShellState extends State<AppShell> {
                               label: zh(tab.label),
                             ),
                         ],
+                        ),
                       ),
                     ),
                   ),
@@ -612,26 +668,26 @@ typedef _SideMetrics = ({
 _SideMetrics _sideMetrics({required bool desktop, required bool expanded}) =>
     desktop
     ? (
-        width: expanded ? 240 : 80,
-        inset: 12,
-        top: 12,
-        menuGap: 8,
+        width: expanded ? 204 : 68,
+        inset: 10,
+        top: Platform.isMacOS ? 34 : 10,
+        menuGap: 6,
         spacing: 4,
-        itemHeight: 48,
-        iconSize: 22,
-        labelSize: 14,
-        labelPadding: const EdgeInsets.fromLTRB(17, 0, 16, 0),
+        itemHeight: 42,
+        iconSize: 20,
+        labelSize: 13.5,
+        labelPadding: const EdgeInsets.fromLTRB(14, 0, 14, 0),
       )
     : (
-        width: expanded ? 232 : 88,
-        inset: 16,
+        width: expanded ? 212 : 74,
+        inset: 12,
         top: 8,
-        menuGap: 12,
+        menuGap: 10,
         spacing: 4,
-        itemHeight: 56,
-        iconSize: 24,
-        labelSize: 15,
-        labelPadding: const EdgeInsets.fromLTRB(16, 0, 20, 0),
+        itemHeight: 46,
+        iconSize: 22,
+        labelSize: 14,
+        labelPadding: const EdgeInsets.fromLTRB(14, 0, 16, 0),
       );
 
 class _TabFade extends StatelessWidget {
@@ -682,11 +738,12 @@ class _SideBarState extends State<_SideBar> {
     final expanded = widget.expanded;
     final onToggle = widget.onToggle;
     final metrics = _sideMetrics(desktop: desktop, expanded: expanded);
-    return DecoratedBox(
+    final blurEnabled = GlassQualityScope.blurEnabledOf(context);
+    final panel = DecoratedBox(
       decoration: BoxDecoration(
         gradient: glassGradientOf(context),
         border: Border(
-          right: BorderSide(color: glassBorderColor(context)),
+          right: BorderSide(color: glassBorderColor(context), width: 0.9),
         ),
       ),
       child: Material(
@@ -716,8 +773,8 @@ class _SideBarState extends State<_SideBar> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: SizedBox(
-                      width: 56,
-                      height: 48,
+                      width: 48,
+                      height: 42,
                       child: onToggle == null
                           ? null
                           : Center(
@@ -745,6 +802,16 @@ class _SideBarState extends State<_SideBar> {
         ),
         ),
       ),
+    );
+    return RepaintBoundary(
+      child: blurEnabled
+          ? ClipRect(
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: panel,
+              ),
+            )
+          : panel,
     );
   }
 }
@@ -788,12 +855,16 @@ class _SideItem extends StatelessWidget {
       duration: duration,
       curve: Motion.standard,
       clipBehavior: Clip.antiAlias,
-      decoration: ShapeDecoration(
-        shape: const StadiumBorder(),
-        color: selected
-            ? colors.primaryContainer.withValues(alpha: .8)
-            : Colors.transparent,
-      ),
+      decoration: selected
+          ? glassCellDecoration(
+              context,
+              selected: true,
+              borderRadius: BorderRadius.circular(999),
+            )
+          : BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              color: Colors.transparent,
+            ),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -898,30 +969,17 @@ class _TelevisionTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      selected: selected,
-      child: FocusPill(
+    return FocusRing(
+      radius: 999,
+      child: GlassChip(
+        key: ValueKey('nav-${tab.name}'),
         focusNode: focusNode,
+        label: zh(tab.label),
         selected: selected,
-        textStyle: theme.textTheme.titleMedium?.copyWith(
-          fontSize: 16,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-        child: InkWell(
-          key: ValueKey('nav-${tab.name}'),
-          focusNode: focusNode,
-          autofocus: tab == AppTab.explore,
-          focusColor: Colors.transparent,
-          onTap: onTap,
-          child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            alignment: Alignment.center,
-            child: Text(zh(tab.label)),
-          ),
-        ),
+        height: 38,
+        fontSize: 15,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        onTap: onTap,
       ),
     );
   }

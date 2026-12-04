@@ -694,43 +694,34 @@ class _FollowPageState extends State<FollowPage> {
         spacing: 8,
         children: [
           FocusRing(
-            radius: 8,
-            child: ChoiceChip(
+            radius: 999,
+            child: GlassChip(
               key: const ValueKey('follow-tab-dramas'),
-              label: Text(
-                view.follows.isEmpty
-                    ? zh('追剧')
-                    : '${zh('追剧')} ${view.follows.length}',
-              ),
-              showCheckmark: false,
+              label: zh('追剧'),
+              badge: view.follows.isEmpty ? null : '${view.follows.length}',
               selected: _tab == _FollowTab.dramas,
-              onSelected: (_) => _switchTab(_FollowTab.dramas),
+              onTap: () => _switchTab(_FollowTab.dramas),
             ),
           ),
           FocusRing(
-            radius: 8,
-            child: ChoiceChip(
+            radius: 999,
+            child: GlassChip(
               key: const ValueKey('follow-tab-tags'),
-              label: Text(
-                view.tags.isEmpty
-                    ? zh('收藏标签')
-                    : '${zh('收藏标签')} ${view.tags.length}',
-              ),
-              showCheckmark: false,
+              label: zh('收藏标签'),
+              badge: view.tags.isEmpty ? null : '${view.tags.length}',
               selected: _tab == _FollowTab.tags,
-              onSelected: (_) => _switchTab(_FollowTab.tags),
+              onTap: () => _switchTab(_FollowTab.tags),
             ),
           ),
           for (final site in _librarySites)
             FocusRing(
-              radius: 8,
-              child: ChoiceChip(
+              radius: 999,
+              child: GlassChip(
                 key: ValueKey('follow-tab-library-${site.id}'),
-                label: Text(zh('${site.name} 收藏')),
-                showCheckmark: false,
+                label: zh('${site.name} 收藏'),
                 selected:
                     _tab == _FollowTab.library && _librarySource == site.id,
-                onSelected: (_) => _switchLibraryTab(site.id),
+                onTap: () => _switchLibraryTab(site.id),
               ),
             ),
         ],
@@ -776,24 +767,22 @@ class _FollowPageState extends State<FollowPage> {
   }
 
   Widget _sourceChip(String id, String label, _View view) => FocusRing(
-    radius: 8,
-    child: ChoiceChip(
+    radius: 999,
+    child: GlassChip(
       key: ValueKey('follow-source-$id'),
-      label: Text(zh(label)),
-      showCheckmark: false,
+      label: zh(label),
       selected: view.source == id,
-      onSelected: (_) => setState(() => _source = id),
+      onTap: () => setState(() => _source = id),
     ),
   );
 
   Widget _filterChip(String id, String label) => FocusRing(
-    radius: 8,
-    child: ChoiceChip(
+    radius: 999,
+    child: GlassChip(
       key: ValueKey('follow-filter-$id'),
-      label: Text(zh(label)),
-      showCheckmark: false,
+      label: zh(label),
       selected: _filter == id,
-      onSelected: (_) => setState(() => _filter = id),
+      onTap: () => setState(() => _filter = id),
     ),
   );
 

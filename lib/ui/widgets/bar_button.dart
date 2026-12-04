@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
 import 'focus_ring.dart';
+import 'glass.dart';
 
 class BarButton extends StatelessWidget {
   const BarButton({
@@ -18,19 +19,30 @@ class BarButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final television = AppScope.of(context).television;
+    final size = television ? 40.0 : 36.0;
+    final iconSize = television ? 20.0 : 19.0;
     return FocusRing(
       radius: 999,
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: onPressed,
-        icon: Icon(icon, size: television ? 20 : 22),
-        style: IconButton.styleFrom(
-          fixedSize: television ? const Size.square(40) : null,
-          minimumSize: television ? const Size.square(40) : null,
-          backgroundColor: television ? colors.surfaceContainerHigh : null,
-          foregroundColor: television
-              ? colors.onSurface
-              : colors.onSurfaceVariant,
+      child: DecoratedBox(
+        decoration: glassCellDecoration(
+          context,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: IconButton(
+            tooltip: tooltip,
+            onPressed: onPressed,
+            padding: EdgeInsets.zero,
+            icon: Icon(icon, size: iconSize),
+            style: IconButton.styleFrom(
+              fixedSize: Size.square(size),
+              minimumSize: Size.square(size),
+              foregroundColor: onPressed == null
+                  ? colors.onSurfaceVariant.withValues(alpha: 0.38)
+                  : colors.onSurface,
+            ),
+          ),
         ),
       ),
     );

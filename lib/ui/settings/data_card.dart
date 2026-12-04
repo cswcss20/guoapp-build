@@ -159,6 +159,26 @@ class _DataCardState extends State<DataCard> {
           enabled: !_clearing,
           onTap: _clearCache,
         ),
+        const Divider(indent: 16, endIndent: 16),
+        SettingsTile(
+          title: '缓存上限自动清理',
+          subtitle:
+              '${autoCleanCacheLimits[widget.store.autoCleanCacheLimitMb] ?? '512 MB'} · 启动时超过上限自动清理',
+          onTap: () async {
+            final selection = await showOptionDialog<int>(
+              context,
+              title: '缓存上限自动清理',
+              options: autoCleanCacheLimits,
+              selected: widget.store.autoCleanCacheLimitMb,
+            );
+            if (selection != null && context.mounted) {
+              await saveSetting(
+                context,
+                () => widget.store.setAutoCleanCacheLimitMb(selection),
+              );
+            }
+          },
+        ),
         SettingsTile(
           title: '删除全部数据',
           subtitle: '删除记录、设置、模块、缓存和已下载的视频，完成后退出应用',

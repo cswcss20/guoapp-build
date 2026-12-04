@@ -17,24 +17,24 @@ import 'skeleton.dart';
   double width, {
   bool landscape = false,
 }) => switch (AppScope.formFactorOf(context)) {
-  FormFactor.phone => (landscape ? 2 : 3, 10.0, 22.0),
+  FormFactor.phone => (landscape ? 2 : 3, 10.0, 18.0),
   FormFactor.television => (
-    ((width + 20) / (landscape ? 192 : 120)).floor().clamp(3, 8),
+    ((width + 18) / (landscape ? 188 : 124)).floor().clamp(3, 8),
+    18.0,
     20.0,
-    24.0,
   ),
   FormFactor.window => (
-    math.max(2, ((width + 18) / (landscape ? 285 : 178)).floor()),
-    18.0,
-    24.0,
+    math.max(2, ((width + 16) / (landscape ? 268 : 168)).floor()),
+    16.0,
+    20.0,
   ),
   FormFactor.pad => (
-    (width / (landscape ? 288 : 180)).floor().clamp(
+    (width / (landscape ? 272 : 170)).floor().clamp(
       landscape ? 3 : 4,
       landscape ? 7 : 9,
     ),
+    16.0,
     18.0,
-    22.0,
   ),
 };
 
@@ -137,13 +137,14 @@ class DramaSliverGrid extends StatelessWidget {
       itemCount: unique.length,
       itemBuilder: (context, index) {
         final drama = unique[index];
-        final tile = Focus(
-          key: ValueKey(drama.id),
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: (_, event) =>
-              wrapGridRow(index, columns, unique.length, event),
-          child: DramaTile(
+        final tile = RepaintBoundary(
+          child: Focus(
+            key: ValueKey(drama.id),
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: (_, event) =>
+                wrapGridRow(index, columns, unique.length, event),
+            child: DramaTile(
             drama: drama,
             coverAspect: coverAspect,
             rank: rankOf?.call(drama),
@@ -153,6 +154,7 @@ class DramaSliverGrid extends StatelessWidget {
             exploreBlur: exploreBlur,
             onTap: () => onOpen(drama),
             onMore: onMore == null ? null : () => onMore!(drama),
+          ),
           ),
         );
         final played = entered;
@@ -377,9 +379,9 @@ class _SkeletonTile extends StatelessWidget {
         AspectRatio(
           aspectRatio: coverCardAspectRatio(coverAspect),
           // 跟 DramaTile 封面圓角一致。
-          child: const SkeletonBox(radius: 16),
+          child: const SkeletonBox(radius: 14),
         ),
-        const SizedBox(height: 9),
+        const SizedBox(height: 7),
         SkeletonLine(height: title, widthFactor: .9),
         SkeletonLine(height: title, widthFactor: .6),
         const SizedBox(height: 4),
