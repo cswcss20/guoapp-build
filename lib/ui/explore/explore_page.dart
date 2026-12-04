@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 
 import '../../drama_feed.dart';
 import '../../explore_feed.dart';
+import '../../library_login.dart';
 import '../../local_store.dart';
 import '../../zh_script.dart';
 import '../../models.dart';
+import '../../webview_bridge.dart';
 import '../app_scope.dart';
 import '../cover_blur.dart';
 import '../shell/app_shell.dart';
@@ -27,7 +29,10 @@ import '../widgets/pull_refresh.dart';
 import '../widgets/source_bar.dart';
 import '../widgets/self_heal.dart';
 import '../widgets/status_view.dart';
+import '../modules/browser_auth_view.dart';
+import '../modules/module_form_login_view.dart';
 import '../modules/modules_page.dart';
+import '../settings/captcha_account_view.dart';
 import '../shortvideo/short_video_feed_page.dart';
 import 'explore_hero.dart';
 import 'source_actions.dart';
@@ -53,6 +58,10 @@ class ExplorePageState extends State<ExplorePage> {
   bool _paged = false;
   bool _dragging = false;
   String _shown = '';
+
+  /// 登入提示自動重載守衛：記低上次因「已登入」觸發分類重載的
+  /// （站源＋登入保存時間）鍵，避免空狀態 build 時重複重載。
+  String _loginReloadKey = '';
 
   @override
   void didChangeDependencies() {
@@ -82,6 +91,105 @@ class ExplorePageState extends State<ExplorePage> {
   }
 
   void ensureCategories() => _explore?.ensureCategories();
+
+  /// 分類載入完成但冇 tab 的空狀態。申報咗登入的模組（同登入與
+  /// 驗證中心同一判定：有 account 能力＋effectiveAuth）未登入時
+  /// 出「需要登入」提示＋登入掣（行返模組申報的登入流程），唔好
+  /// 得個冇下文的「暫無分類」；已登入/已保存過就照舊出暫無分類，
+  /// 並自動重載一次分類（登入完成後唔使手動刷新）。
+  Widget _noCategoriesState(ExploreFeed explore, SourceSite source) {
+    final auth = source.effectiveAuth;
+    if (!source.account || auth == null) {
+      return _plainEmptyState(explore, source);
+    }
+    final repository = AppScope.of(context).repository;
+    return FutureBuilder<bool?>(
+      future: LibraryLogin.loggedInOrNull(repository, source.id),
+      builder: (context, snapshot) {
+        final savedAt = widget.store.loginSavedAt(source.id);
+        // 同登入與驗證中心一致：模組確認已登入、或者本機保存過
+        // 登入狀態，都當已登入，唔再出登入提示。
+        final done = snapshot.data == true || savedAt != null;
+        if (!done &&
+            !snapshot.hasData &&
+            snapshot.connectionState == ConnectionState.waiting) {
+          return const StatusView.loading();
+        }
+        if (done) {
+          // 登入狀態剛保存（登入頁返回後 store 通知重建）：自動
+          // 重載分類一次，鍵守衛避免重複觸發。
+          final key =
+              '${source.id}|${savedAt?.millisecondsSinceEpoch ?? 'in'}';
+          if (key != _loginReloadKey) {
+            _loginReloadKey = key;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) explore.ensureCategories();
+            });
+          }
+          return _plainEmptyState(explore, source);
+        }
+        return StatusView(
+          title: '需要登入',
+          message: explore.categoriesError.isNotEmpty
+              ? '「${source.name}」${explore.categoriesError}'
+              : '「${source.name}」需要登入先可以睇到內容。',
+          icon: Icons.lock_outline_rounded,
+          action: '刷新',
+          onAction: () => unawaited(explore.refresh()),
+          extra: _loginButton(explore, source, auth),
+        );
+      },
+    );
+  }
+
+  Widget _plainEmptyState(ExploreFeed explore, SourceSite source) =>
+      StatusView(
+        title: '暂无分类',
+        message: explore.categoriesError.isNotEmpty
+            ? '「${source.name}」${explore.categoriesError}'
+            : '「${source.name}」暂未返回内容分类，请稍后重试。',
+        icon: Icons.category_outlined,
+        action: '刷新',
+        onAction: () => unawaited(explore.refresh()),
+      );
+
+  /// 登入提示的登入掣：跟模組申報的登入方式出返對應入口（同
+  /// 登入與驗證中心 _LoginCard 一致）。保存成功後清登入狀態
+  /// cache 並重載分類。
+  Widget? _loginButton(
+    ExploreFeed explore,
+    SourceSite source,
+    ModuleAuth auth,
+  ) {
+    void onSaved() {
+      LibraryLogin.invalidate(source.id);
+      _loginReloadKey =
+          '${source.id}|${widget.store.loginSavedAt(source.id)?.millisecondsSinceEpoch ?? 'in'}';
+      explore.ensureCategories();
+      if (mounted) setState(() {});
+    }
+
+    if (auth.isCaptcha) {
+      return captchaAccountAvailable(source.id)
+          ? CaptchaAccountButton(source: source.id, label: auth.entryLabel)
+          : null;
+    }
+    if (auth.isForm) {
+      return ModuleFormLoginButton(
+        source: source.id,
+        label: auth.entryLabel,
+        onSaved: onSaved,
+      );
+    }
+    if (auth.isBrowser && WebViewBridge.supported) {
+      return BrowserAuthButton(
+        source: source.id,
+        label: auth.entryLabel,
+        onSaved: onSaved,
+      );
+    }
+    return null;
+  }
 
   void reselect() {
     final scroll = _activeScroll;
@@ -149,7 +257,7 @@ class ExplorePageState extends State<ExplorePage> {
   void _searchSubmitted(SourceSite source, String query) {
     if (query.trim().isEmpty) return;
     _search.clear();
-    openSearch(context, widget.store, source, query: query);
+    openSearch(context, widget.store, source, query: query, scoped: true);
   }
 
   /// The source bar shown above the content. [full] adds the
@@ -169,7 +277,8 @@ class ExplorePageState extends State<ExplorePage> {
       onForgetSearch: (query) =>
           widget.store.forgetSearch(query).catchError((Object _) {}),
       onSwitchSource: (anchor) => pickSource(anchor, widget.store),
-      onOpenSearch: () => openSearch(context, widget.store, source),
+      onOpenSearch: () =>
+          openSearch(context, widget.store, source, scoped: true),
       onSearchSubmitted: (query) => _searchSubmitted(source, query),
       leading: [
         if (full && widget.store.blurCoversButton)
@@ -280,15 +389,7 @@ class ExplorePageState extends State<ExplorePage> {
                   _sourceBar(explore, source, desktop: desktop, full: false),
                 Expanded(
                   child: explore.categoriesLoaded
-                      ? StatusView(
-                          title: '暂无分类',
-                          message: explore.categoriesError.isNotEmpty
-                              ? '「${source.name}」${explore.categoriesError}'
-                              : '「${source.name}」暂未返回内容分类，请稍后重试。',
-                          icon: Icons.category_outlined,
-                          action: '刷新',
-                          onAction: () => unawaited(explore.refresh()),
-                        )
+                      ? _noCategoriesState(explore, source)
                       : DramaGridSkeleton(
                           coverAspect: widget.store.coverCardAspectFor(
                             source.id,
@@ -338,7 +439,7 @@ class ExplorePageState extends State<ExplorePage> {
                     alignment: Alignment.bottomCenter,
                     child: _sourceBar(explore, source, desktop: desktop),
                   ),
-              if (!television || explore.feed!.items.isEmpty) tabs,
+              if (!television || (explore.feed?.items.isEmpty ?? true)) tabs,
               Expanded(
                 child: source.shortVideo
                     ? ShortVideoFeedPage(
@@ -353,7 +454,7 @@ class ExplorePageState extends State<ExplorePage> {
                     : _content(
                         explore,
                         explore.tab,
-                        explore.feed!,
+                        explore.feedOf(explore.tab),
                         inset,
                         television,
                         tabs,

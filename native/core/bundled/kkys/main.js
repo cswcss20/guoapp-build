@@ -471,6 +471,21 @@ function detail(sourceId) {
     onlineDate: (/^\d{4}/.exec(yearText) || [""])[0],
     totalEpisode: 0
   };
+  // 主演陣容（detail 合約可選欄 cast）：詳情頁「演員」列純文字名單
+  // （站方以「 / 」分隔，名字是搜尋連結，無頭像／角色），拆名入 cast。
+  var cast = [];
+  if (actorsText) {
+    var actorNames = actorsText.split(/[,，、\/]+/);
+    for (var a = 0; a < actorNames.length && cast.length < 30; a++) {
+      var actorName = actorNames[a].trim();
+      if (actorName) {
+        cast.push({ name: actorName });
+      }
+    }
+  }
+  if (cast.length > 0) {
+    drama.cast = cast;
+  }
   var blocks = sourceBlocks(html);
   var best = null;
   for (var b = 0; b < blocks.length; b++) {

@@ -32,10 +32,16 @@ class SearchPage extends StatefulWidget {
     required this.store,
     required this.source,
     this.query = '',
+    this.scoped = false,
   });
   final LocalStore store;
   final SourceSite source;
   final String query;
+
+  /// 模組範圍搜尋（模組內搜尋框、詳情標籤、收藏標籤等入口）：
+  /// 開頁只勾選 [source] 一個站源，唔跟全域持久化選擇；
+  /// 會話內改勾選亦唔寫返全域設定，離開即棄。
+  final bool scoped;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -49,7 +55,8 @@ class _SearchPageState extends State<SearchPage> {
   late SourceCatalog _catalog;
   // 搜尋頁勾選嘅站源 id：搜尋只行勾選咗嘅站源。恰好勾一個時
   // 行單源模式（有篩選/聯想/收藏標籤），多過一個行跨源流式
-  // 搜尋。選擇會持久化喺設定（searchSources）。
+  // 搜尋。全域入口嘅選擇會持久化喺設定（searchSources）；
+  // 模組範圍入口（scoped）只預選該模組，唔讀唔寫全域選擇。
   Set<String> _picked = {};
   bool _pickerOpen = false;
   DramaFeed? _results;
@@ -82,10 +89,12 @@ class _SearchPageState extends State<SearchPage> {
     _repository = AppScope.of(context).repository;
     _source = widget.source;
     _catalog = SourceCatalog(_repository, _source);
-    _picked = {
-      ...(widget.store.searchSources ??
-          [for (final site in _pickerSources) site.id]),
-    };
+    _picked = widget.scoped
+        ? {widget.source.id}
+        : {
+            ...(widget.store.searchSources ??
+                [for (final site in _pickerSources) site.id]),
+          };
     if (_picked.length == 1) _adoptSingle(_picked.single);
     if (widget.query.trim().isNotEmpty) _submit(widget.query);
   }
@@ -318,9 +327,12 @@ class _SearchPageState extends State<SearchPage> {
   /// 避免畫面顯示舊選擇嘅結果。
   void _applyPicked(Set<String> next) {
     _picked = next;
-    unawaited(
-      widget.store.setSearchSources(_pickedOrdered).catchError((Object _) {}),
-    );
+    // 模組範圍會話唔寫全域站源選擇，離開即棄。
+    if (!widget.scoped) {
+      unawaited(
+        widget.store.setSearchSources(_pickedOrdered).catchError((Object _) {}),
+      );
+    }
     if (_pickedOrdered.length == 1) _adoptSingle(_pickedOrdered.single);
     if (_submitted.isNotEmpty) {
       _submit(_submitted);

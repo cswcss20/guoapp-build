@@ -38,6 +38,7 @@ enum SettingsGroup {
   download('下载', Icons.download_rounded),
   storage('存储', Icons.folder_outlined),
   proxy('代理', Icons.language_rounded),
+  metadata('演员资料', Icons.person_search_rounded),
   sync('账号同步', Icons.sync_rounded),
   about('关于', Icons.info_outline_rounded),
   diagnostics('诊断', Icons.receipt_long_outlined);
@@ -105,6 +106,7 @@ class SettingsSection extends StatelessWidget {
               SettingsGroup.download => _download(context),
               SettingsGroup.storage => _storage(),
               SettingsGroup.proxy => _proxy(context),
+              SettingsGroup.metadata => _metadata(context),
               SettingsGroup.sync => [SyncAccountView(store: store)],
               SettingsGroup.about => _about(context),
               SettingsGroup.diagnostics => _diagnostics(),
@@ -639,6 +641,57 @@ class SettingsSection extends StatelessWidget {
     );
   }
 
+  List<Widget> _metadata(BuildContext context) => [
+    const _Note(
+      '站源未提供演员头像时，应用会按演员名向外部资料源查询头像'
+      '（TMDB → DMM → ThePornDB → Wikipedia），结果缓存在本机。'
+      '只会发送演员名；以下密钥仅保存在本机，不参与账号同步。',
+    ),
+    SettingsCard(
+      children: [
+        SettingsTile(
+          title: 'TMDB API Key',
+          subtitle: '可选。在 themoviedb.org 免费注册后于「设置 → API」获取',
+          value: store.tmdbApiKey.isEmpty ? '未设置' : '已设置',
+          onTap: () => _editKey(
+            context,
+            title: 'TMDB API Key',
+            initial: store.tmdbApiKey,
+            hint: '留空表示不使用 TMDB',
+            save: store.setTmdbApiKey,
+          ),
+        ),
+        SettingsTile(
+          title: 'ThePornDB Token',
+          subtitle: '可选。西方演员头像来源，在 theporndb.net 注册后获取',
+          value: store.theporndbToken.isEmpty ? '未设置' : '已设置',
+          onTap: () => _editKey(
+            context,
+            title: 'ThePornDB Token',
+            initial: store.theporndbToken,
+            hint: '留空表示不使用 ThePornDB',
+            save: store.setTheporndbToken,
+          ),
+        ),
+      ],
+    ),
+  ];
+
+  Future<void> _editKey(
+    BuildContext context, {
+    required String title,
+    required String initial,
+    required String hint,
+    required Future<void> Function(String) save,
+  }) async {
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => _KeyDialog(title: title, initial: initial, hint: hint),
+    );
+    if (value == null || !context.mounted) return;
+    await saveSetting(context, () => save(value));
+  }
+
   List<Widget> _about(BuildContext context) {
     final version = AppScope.of(context).version;
     return [
@@ -852,6 +905,62 @@ class _Note extends StatelessWidget {
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     ),
+  );
+}
+
+class _KeyDialog extends StatefulWidget {
+  const _KeyDialog({
+    required this.title,
+    required this.initial,
+    required this.hint,
+  });
+  final String title;
+  final String initial;
+  final String hint;
+
+  @override
+  State<_KeyDialog> createState() => _KeyDialogState();
+}
+
+class _KeyDialogState extends State<_KeyDialog> {
+  late final _value = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _value.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _value.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: SizedBox(
+      width: 420,
+      child: FormTextField(
+        controller: _value,
+        autofocus: true,
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          hintText: widget.hint,
+          helperText: '仅保存在本机，不参与账号同步',
+        ),
+      ),
+    ),
+    actions: [
+      FocusRing(
+        radius: 20,
+        child: TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+      ),
+      FocusRing(
+        radius: 20,
+        child: FilledButton(onPressed: _submit, child: const Text('保存')),
+      ),
+    ],
   );
 }
 

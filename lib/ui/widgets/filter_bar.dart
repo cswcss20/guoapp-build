@@ -84,7 +84,14 @@ class _FilterBarState extends State<FilterBar> {
       ),
     ];
     if (_expanded) {
-      for (final (index, group) in widget.groups.indexed) {
+      // 防禦：模組若回傳重複 group id，ValueKey 撞 key 會灰屏；
+      // 先按 id 去重（保留首個）。
+      final seenGroups = <String>{};
+      final groups = [
+        for (final group in widget.groups)
+          if (seenGroups.add(group.id)) group,
+      ];
+      for (final (index, group) in groups.indexed) {
         if (index > 0) children.add(const SizedBox(height: 10));
         children.add(
           _FilterGroupRow(

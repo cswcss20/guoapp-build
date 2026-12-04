@@ -53,7 +53,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
 
   bool get _canDownload =>
       AppScope.of(context).repository.supportsDownloads &&
-      widget.store.canDownload;
+      widget.store.canDownload &&
+      SourceSite.byId(_session.detail.drama.source).download;
 
   @override
   void initState() {

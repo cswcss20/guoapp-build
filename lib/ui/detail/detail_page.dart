@@ -5,6 +5,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../cast_avatar.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -234,7 +235,8 @@ class _DetailPageState extends State<DetailPage> {
 
   bool get _canDownload =>
       AppScope.of(context).repository.supportsDownloads &&
-      widget.store.canDownload;
+      widget.store.canDownload &&
+      SourceSite.byId(widget.drama.source).download;
 
   String get _coverAspect {
     final value = widget.coverAspect;
@@ -493,6 +495,9 @@ class _DetailPageState extends State<DetailPage> {
     (_) => DownloadPickerPage(store: widget.store, detail: _detail),
   );
 
+  /// 撳演員 → 只搜該模組（同 tag 點擊一致嘅 scoped 搜尋）。
+  void _openCast(Drama drama, String name) => _openTag(drama, name);
+
   void _openTag(Drama drama, String tag) {
     final query = tag.trim();
     if (query.isEmpty) return;
@@ -500,7 +505,12 @@ class _DetailPageState extends State<DetailPage> {
     if (!site.onlineSearch || !widget.store.allowsSource(site.id)) return;
     openPage<void>(
       context,
-      (_) => SearchPage(store: widget.store, source: site, query: query),
+      (_) => SearchPage(
+        store: widget.store,
+        source: site,
+        query: query,
+        scoped: true,
+      ),
     );
   }
 
@@ -700,6 +710,13 @@ class _DetailPageState extends State<DetailPage> {
                 ),
               ),
             ),
+            if (details.cast.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  child: _castSection(details, m),
+                ),
+              ),
             if (details.seasons.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
@@ -1489,46 +1506,24 @@ class _DetailPageState extends State<DetailPage> {
               separatorBuilder: (_, _) => const SizedBox(width: 16),
               itemBuilder: (context, index) {
                 final member = cast[index];
-                final initial = String.fromCharCode(member.name.runes.first);
-                return SizedBox(
-                  width: 76,
-                  child: Column(
+                return Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _openCast(details.drama, member.name),
+                    child: SizedBox(
+                      width: 76,
+                      child: Column(
                     children: [
                       ClipOval(
                         child: SizedBox(
                           width: 60,
                           height: 60,
-                          child: member.avatar.isEmpty
-                              ? ColoredBox(
-                                  color: colors.primaryContainer,
-                                  child: Center(
-                                    child: Text(
-                                      initial,
-                                      style: TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w700,
-                                        color: colors.onPrimaryContainer,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              : Image.network(
-                                  member.avatar,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => ColoredBox(
-                                    color: colors.primaryContainer,
-                                    child: Center(
-                                      child: Text(
-                                        initial,
-                                        style: TextStyle(
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.w700,
-                                          color: colors.onPrimaryContainer,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                          child: _CastAvatar(
+                            key: ValueKey(member.name),
+                            member: member,
+                            store: widget.store,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -1553,7 +1548,9 @@ class _DetailPageState extends State<DetailPage> {
                             color: colors.onSurfaceVariant,
                           ),
                         ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 );
               },
@@ -2130,4 +2127,82 @@ class _DescriptionDialogState extends State<_DescriptionDialog> {
       ],
     ),
   );
+}
+
+/// 演員頭像：模組有畀 avatar 就直接用；冇就經外部補完
+/// （cast_avatar.dart）按演員名查詢，未有結果前顯示首字佔位，
+/// 唔阻礙詳情頁渲染。
+class _CastAvatar extends StatefulWidget {
+  const _CastAvatar({super.key, required this.member, required this.store});
+
+  final CastMember member;
+  final LocalStore store;
+
+  @override
+  State<_CastAvatar> createState() => _CastAvatarState();
+}
+
+class _CastAvatarState extends State<_CastAvatar> {
+  String? _url;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_CastAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.member.name != widget.member.name ||
+        oldWidget.member.avatar != widget.member.avatar) {
+      _load();
+    }
+  }
+
+  void _load() {
+    final member = widget.member;
+    if (member.avatar.isNotEmpty) {
+      _url = member.avatar;
+      return;
+    }
+    final cached = widget.store.castAvatarCached(member.name);
+    if (cached != null) {
+      _url = cached.isEmpty ? null : cached;
+      return;
+    }
+    _url = null;
+    castAvatarResolver(widget.store).resolve(member.name).then((url) {
+      if (mounted && url != null) setState(() => _url = url);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final name = widget.member.name;
+    final initial = name.isEmpty
+        ? '?'
+        : String.fromCharCode(name.runes.first);
+    final placeholder = ColoredBox(
+      color: colors.primaryContainer,
+      child: Center(
+        child: Text(
+          initial,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            color: colors.onPrimaryContainer,
+          ),
+        ),
+      ),
+    );
+    final url = _url;
+    if (url == null || url.isEmpty) return placeholder;
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => placeholder,
+    );
+  }
 }

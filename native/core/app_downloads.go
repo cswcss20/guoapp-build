@@ -252,6 +252,12 @@ func (manager *nativeDownloads) snapshotSince(since string) (map[string]any, err
 }
 
 func (manager *nativeDownloads) enqueueContext(ctx context.Context, input nativeInput) (int, error) {
+	// 申報唔准下載嘅源（manifest download=false）喺入隊前直接
+	// 拒絕，漫畫下載都唔例外（nativeAuthorizeInput 亦有把關，
+	// 呢度係第二道防線）。
+	if source, _, valid := SplitProviderDramaID(input.Drama.ID); valid && nativeSourceDownloadDisabled(source) {
+		return 0, errNativeDownloadDisabled
+	}
 	if input.Kind == nativeComicKind {
 		return manager.enqueueComic(ctx, input)
 	}

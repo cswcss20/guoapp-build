@@ -320,8 +320,24 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
               ),
       );
     } else {
-      final target = (_currentPage + delta).clamp(0, _pages.length - 1);
-      _scrollToPage(target);
+      // 條漫模式：按約九成 viewport 高度平滑捲動。唔好用
+      // _scrollToPage 跳去下一張圖頂部——長圖未 build 時
+      // GlobalKey context 係 null，撳落去會冇反應。
+      if (!_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      final step = position.viewportDimension * 0.9;
+      final target = (position.pixels + (delta > 0 ? step : -step)).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (target == position.pixels) return;
+      unawaited(
+        _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        ),
+      );
     }
   }
 
@@ -464,7 +480,7 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     _ensurePage(index);
     return const SizedBox(
       height: 480,
-      child: Center(child: CircularProgressIndicator()),
+      child: Center(child: CircularProgressIndicator(color: Colors.white70)),
     );
   }
 
@@ -476,9 +492,16 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.broken_image_rounded, size: 40),
+            const Icon(
+              Icons.broken_image_rounded,
+              size: 40,
+              color: Colors.white70,
+            ),
             const SizedBox(height: 12),
-            Text(zh('这一页加载失败')),
+            Text(
+              zh('这一页加载失败'),
+              style: const TextStyle(color: Colors.white70),
+            ),
             if (message != null && message.isNotEmpty) ...[
               const SizedBox(height: 8),
               Padding(
@@ -559,6 +582,11 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
               onPressed: _hasPrevious
                   ? () => _switchChapter(_chapterIndex - 1)
                   : null,
+              // 黑底上主題色（橄欖綠）字太暗，固定淺色。
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white70,
+                side: const BorderSide(color: Colors.white38),
+              ),
               child: Text(zh('上一话')),
             ),
           ),
@@ -729,23 +757,23 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
           : AppBar(
               backgroundColor: Colors.black,
               foregroundColor: Colors.white,
+              // 閱讀器頂欄固定黑底白字，唔跟 app 主題：主題嘅
+              // appBarTheme.titleTextStyle 帶住 onSurface 色，會蓋過
+              // foregroundColor，令標題喺黑底變深灰睇唔到，要喺度
+              // 明確指定白色。
+              titleTextStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+              ),
+              systemOverlayStyle: SystemUiOverlayStyle.light,
               title: Text(
                 '${widget.drama.title} · ${_episode.title}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               actions: [
-                if (_pages.isNotEmpty)
-                  Chip(
-                    label: Text('${_currentPage + 1}/${_pages.length}'),
-                    visualDensity: VisualDensity.compact,
-                    backgroundColor: Colors.white24,
-                    labelStyle: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                    ),
-                    side: BorderSide.none,
-                  ),
+                // 頁數只喺底欄顯示，頂欄唔再放 pill（避免主題色漏入）。
                 IconButton(
                   tooltip: zh('目录'),
                   onPressed: _showChapterList,
@@ -759,7 +787,9 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
               ],
             ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: CircularProgressIndicator(color: Colors.white70),
+            )
           : _error != null
           ? Center(
               child: Padding(
@@ -818,6 +848,11 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
 /// Plain mouse wheel never zooms: it is forwarded to [onWheel] (page turn /
 /// list scroll) or, while zoomed, pans vertically. Ctrl+wheel still zooms
 /// through the [InteractiveViewer].
+///
+/// 注意：InteractiveViewer 嘅滾輪縮放係喺自己嘅 Listener 入面即時
+/// 處理，唔經 PointerSignalResolver，所以單靠 register 攔截唔到。
+/// 呢度改為動態開關 scaleEnabled：只有撳住 Ctrl、雙指 pinch 或
+/// trackpad pinch 時先容許縮放，其餘時間普通滾輪唔會觸發縮放。
 class _ZoomablePage extends StatefulWidget {
   const _ZoomablePage({
     super.key,
@@ -857,6 +892,16 @@ class _ZoomablePageState extends State<_ZoomablePage>
   late final AnimationController _animController;
   Offset? _doubleTapPosition;
   bool _zoomed = false;
+  bool _ctrlDown = false;
+  int _activePointers = 0;
+  bool _trackpadPinch = false;
+  Timer? _pinchTimer;
+
+  /// 只喺 Ctrl+滾輪、雙指 pinch、trackpad pinch 時先開縮放；
+  /// 其餘時間 scaleEnabled=false，InteractiveViewer 唔會用
+  /// 普通滾輪縮放（佢嘅滾輪處理唔經 PointerSignalResolver）。
+  bool get _scaleAllowed =>
+      _ctrlDown || _activePointers >= 2 || _trackpadPinch;
   double _animFromScale = _minScale;
   double _animToScale = _minScale;
   Offset _animFromOffset = Offset.zero;
@@ -869,10 +914,13 @@ class _ZoomablePageState extends State<_ZoomablePage>
       vsync: this,
       duration: const Duration(milliseconds: 250),
     )..addListener(_onAnimTick);
+    HardwareKeyboard.instance.addHandler(_onKeyEvent);
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
+    _pinchTimer?.cancel();
     _animController.dispose();
     _controller.dispose();
     if (_zoomed) {
@@ -942,10 +990,40 @@ class _ZoomablePageState extends State<_ZoomablePage>
     );
   }
 
-  /// 攔截普通滾輪，唔畀 InteractiveViewer 用嚟縮放。呢個 Listener 係
-  /// 最內層，PointerSignalResolver 會先揀佢；撳住 Ctrl 就唔登記，
-  /// 交返 InteractiveViewer 做 Ctrl+滾輪縮放。
+  bool _onKeyEvent(KeyEvent event) {
+    final pressed = HardwareKeyboard.instance.isControlPressed;
+    if (pressed != _ctrlDown && mounted) {
+      setState(() => _ctrlDown = pressed);
+    }
+    return false;
+  }
+
+  void _trackPointer(int delta) {
+    final before = _activePointers >= 2;
+    _activePointers = (_activePointers + delta).clamp(0, 10);
+    if ((_activePointers >= 2) != before && mounted) setState(() {});
+  }
+
+  /// 普通滾輪嘅處理：登記 PointerSignalResolver 做翻頁／捲動／
+  /// 已縮放時垂直 pan。InteractiveViewer 唔經 resolver、會即時
+  /// 縮放，所以同時靠 scaleEnabled 動態開關（見 [_scaleAllowed]）
+  /// 令佢喺普通滾輪時唔縮放；撳住 Ctrl 就唔登記，交返
+  /// InteractiveViewer 做 Ctrl+滾輪縮放。
   void _onPointerSignal(PointerSignalEvent event) {
+    if (event is PointerScaleEvent) {
+      // Trackpad pinch：開縮放畀 InteractiveViewer 處理，
+      // 停手 400ms 後自動閂返（首個 event 可能趕唔切，之後嘅會跟到）。
+      if (!_trackpadPinch && mounted) {
+        setState(() => _trackpadPinch = true);
+      }
+      _pinchTimer?.cancel();
+      _pinchTimer = Timer(const Duration(milliseconds: 400), () {
+        if (mounted && _trackpadPinch) {
+          setState(() => _trackpadPinch = false);
+        }
+      });
+      return;
+    }
     if (event is! PointerScrollEvent) return;
     if (HardwareKeyboard.instance.isControlPressed) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
@@ -1006,24 +1084,29 @@ class _ZoomablePageState extends State<_ZoomablePage>
                 ),
               )
             : inner;
-        return GestureDetector(
-          onDoubleTapDown: (details) =>
-              _doubleTapPosition = details.localPosition,
-          onDoubleTap: _toggleZoom,
-          child: InteractiveViewer(
-            key: _viewerKey,
-            transformationController: _controller,
-            minScale: _minScale,
-            maxScale: _maxScale,
-            panEnabled: _zoomed,
-            scaleEnabled: true,
-            onInteractionStart: (_) {
-              _animController.stop();
-              _syncZoomState();
-            },
-            onInteractionUpdate: (_) => _syncZoomState(),
-            onInteractionEnd: (_) => _syncZoomState(),
-            child: content,
+        return Listener(
+          onPointerDown: (_) => _trackPointer(1),
+          onPointerUp: (_) => _trackPointer(-1),
+          onPointerCancel: (_) => _trackPointer(-1),
+          child: GestureDetector(
+            onDoubleTapDown: (details) =>
+                _doubleTapPosition = details.localPosition,
+            onDoubleTap: _toggleZoom,
+            child: InteractiveViewer(
+              key: _viewerKey,
+              transformationController: _controller,
+              minScale: _minScale,
+              maxScale: _maxScale,
+              panEnabled: _zoomed,
+              scaleEnabled: _scaleAllowed,
+              onInteractionStart: (_) {
+                _animController.stop();
+                _syncZoomState();
+              },
+              onInteractionUpdate: (_) => _syncZoomState(),
+              onInteractionEnd: (_) => _syncZoomState(),
+              child: content,
+            ),
           ),
         );
       },

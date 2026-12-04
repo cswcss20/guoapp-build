@@ -82,7 +82,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   bool get _canDownload =>
       AppScope.of(context).repository.supportsDownloads &&
-      widget.store.canDownload;
+      widget.store.canDownload &&
+      SourceSite.byId(_drama.source).download;
 
   bool get _roomy => MediaQuery.sizeOf(context).width - 32 >= 840;
 

@@ -36,9 +36,24 @@ Future<void> main() async {
     if (portableDataPath == null) await migrateWindowsData();
     await windowManager.ensureInitialized();
     // 自訂標題列（lib/ui/shell/window_title_bar.dart）接管，隱藏原生 bar，
-    // 邊框縮放由 window_manager 保留。
-    await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
-    await rememberWindowFrame();
+    // 邊框縮放由 window_manager 保留。經 waitUntilReadyToShow 喺顯示
+    // 之前套用 hidden style 再還原窗框，避免視窗已顯示先改 style
+    // 令 client area 同 Flutter surface 尺寸唔對齊、頂部留灰帶。
+    try {
+      await windowManager.waitUntilReadyToShow(
+        const WindowOptions(
+          titleBarStyle: TitleBarStyle.hidden,
+          minimumSize: desktopMinimumSize,
+        ),
+        () async {
+          await rememberWindowFrame();
+          await windowManager.show();
+          await windowManager.focus();
+        },
+      );
+    } catch (_) {
+      await rememberWindowFrame();
+    }
   }
   if (Platform.isMacOS) {
     await windowManager.ensureInitialized();

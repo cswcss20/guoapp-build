@@ -427,7 +427,8 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
 
   bool get _canDownload =>
       AppScope.of(context).repository.supportsDownloads &&
-      widget.store.canDownload;
+      widget.store.canDownload &&
+      SourceSite.byId(_session.detail.drama.source).download;
 
   void _download() {
     final detail = _session.detail;

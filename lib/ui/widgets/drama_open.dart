@@ -19,6 +19,11 @@ Future<void>? openDramaSearchIfMarked(
   if (!site.onlineSearch || !store.allowsSource(site.id)) return null;
   return openPage<void>(
     context,
-    (_) => SearchPage(store: store, source: site, query: drama.title),
+    (_) => SearchPage(
+      store: store,
+      source: site,
+      query: drama.title,
+      scoped: true,
+    ),
   );
 }

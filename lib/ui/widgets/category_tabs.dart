@@ -140,8 +140,15 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
       FormFactor.pad || FormFactor.window => (48.0, 14.0, 14.0, 40.0),
       FormFactor.television => (44.0, 16.0, 16.0, 48.0),
     };
+    // 防禦：來源分類若有重複 value，GlobalKey 會重用撞 key 灰屏；
+    // 先按 value 去重（保留首個）。
+    final seenValues = <T>{};
+    final options = [
+      for (final option in widget.options)
+        if (seenValues.add(option.value)) option,
+    ];
     _keys.removeWhere(
-      (value, _) => !widget.options.any((option) => option.value == value),
+      (value, _) => !options.any((option) => option.value == value),
     );
     final television = form == FormFactor.television;
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure(padding));
@@ -221,7 +228,7 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final option in widget.options)
+                            for (final option in options)
                               KeyedSubtree(
                                 key: _keys.putIfAbsent(
                                   option.value,
@@ -245,10 +252,13 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
                                   pager: pager,
                                   row: _row,
                                   tabs: [
-                                    for (final option in widget.options)
-                                      _keys[option.value]!,
+                                    for (final option in options)
+                                      _keys.putIfAbsent(
+                                        option.value,
+                                        GlobalKey.new,
+                                      ),
                                   ],
-                                  selected: widget.options.indexWhere(
+                                  selected: options.indexWhere(
                                     (option) => option.value == widget.selected,
                                   ),
                                   inset: padding,

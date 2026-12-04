@@ -669,6 +669,18 @@ class TelevisionDetailState extends State<TelevisionDetail> {
                   ),
                 ),
               ],
+              if (_details.cast.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 600),
+                  child: Text(
+                    '主演：${_details.cast.map((member) => member.name).join('、')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _text(14, 20, const Color(0xFFB9B9C4)),
+                  ),
+                ),
+              ],
               const Spacer(),
               _actions(),
             ],

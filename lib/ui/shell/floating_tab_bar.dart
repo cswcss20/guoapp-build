@@ -19,6 +19,11 @@ class FloatingTabBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
+  /// 導覽列本體高度（唔計外層 padding / 系統安全區）：
+  /// 上下 padding 6×2＋項目（padding 2×2＋藥丸 28＋間距 2＋標籤 16）。
+  /// 全屏頁面（短視頻）用嚟計底部覆蓋層要抬高幾多。
+  static const double height = 62;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;

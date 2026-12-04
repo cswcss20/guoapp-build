@@ -264,7 +264,12 @@ class _FollowPageState extends State<FollowPage> {
     if (!site.onlineSearch || !widget.store.allowsSource(site.id)) return;
     openPage<void>(
       context,
-      (_) => SearchPage(store: widget.store, source: site, query: item.tag),
+      (_) => SearchPage(
+        store: widget.store,
+        source: site,
+        query: item.tag,
+        scoped: true,
+      ),
     );
   }
 

@@ -81,7 +81,8 @@ Future<void> openSearch(
   LocalStore store,
   SourceSite source, {
   String query = '',
+  bool scoped = false,
 }) => openPage<void>(
   context,
-  (_) => SearchPage(store: store, source: source, query: query),
+  (_) => SearchPage(store: store, source: source, query: query, scoped: scoped),
 );

@@ -369,8 +369,11 @@ bool FlutterWindow::SetWindowFrame(const flutter::EncodableMap& args) {
     return true;
   }
   for (int pass = 0; pass < 2; ++pass) {
+    // SWP_FRAMECHANGED：還原窗框時強制重算 non-client area，
+    // 否則隱藏原生標題列後 client area 可能沿用舊 caption 高度，
+    // Flutter surface 蓋唔滿視窗、頂部留灰帶。
     SetWindowPos(window, nullptr, *left, *top, *width, *height,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
   }
   return true;
 }

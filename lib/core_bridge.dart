@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -124,6 +125,13 @@ abstract class AppRepository {
     ResourceSettings settings,
   ) async => throw AppFailure('当前环境不支持资源设置');
   final catalogUpdates = CatalogUpdates();
+
+  /// Bumped every time the core (re)installs the source registry
+  /// (initialize, module install/uninstall, setModuleKey after the
+  /// account key arrives). Pages that resolved a source before the
+  /// registry was complete listen to this and retry instead of
+  /// stranding on a 「当前版本不包含此站源」 empty state.
+  final sourcesRevision = ValueNotifier<int>(0);
   Future<void> cancelPreload() async {}
   Future<PlaybackPlan?> preload(
     Drama drama,
@@ -385,6 +393,15 @@ abstract class AppRepository {
 
   /// 打开应用内验证页，通过后把 Cookie / UA 交给核心。
   Future<bool> verifySource(String source) async => false;
+
+  /// [verifySource] 的詳細版（成功／跳過／逾時／取消／不可用），
+  /// 供一鍵驗證排隊用；[timeout] 逾時自動收起、[progressLabel]
+  /// 喺驗證頁標題顯示排隊進度並出「跳過」掣。
+  Future<VerifyOutcome> verifySourceDetailed(
+    String source, {
+    Duration? timeout,
+    String? progressLabel,
+  }) async => VerifyOutcome.unavailable;
 }
 
 class NativeRepository extends AppRepository {
@@ -667,6 +684,33 @@ class NativeRepository extends AppRepository {
     );
   }
 
+  /// Cold-start guard: on first launch after an update the source
+  /// registry may still be incomplete when a page resolves a
+  /// source by id (encrypted modules register only after the
+  /// account key arrives via setModuleKey). Wait briefly for the
+  /// registry to gain [source] instead of failing immediately
+  /// with 「当前版本不包含此站源」; gives up after the timeout so
+  /// genuinely absent sources still error normally.
+  Future<void> _awaitSource(String source) async {
+    if (SourceSite.isAvailable(source)) return;
+    final done = Completer<void>();
+    void check() {
+      if (SourceSite.isAvailable(source) && !done.isCompleted) {
+        done.complete();
+      }
+    }
+
+    sourcesRevision.addListener(check);
+    try {
+      await done.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {},
+      );
+    } finally {
+      sourcesRevision.removeListener(check);
+    }
+  }
+
   void _authorize(String source, {bool download = false}) {
     if (!SourceSite.isAvailable(source)) {
       throw AppFailure('当前版本不包含此站源');
@@ -897,6 +941,18 @@ class NativeRepository extends AppRepository {
   Future<bool> verifySource(String source) =>
       WebViewBridge.verifySource(this, source);
 
+  @override
+  Future<VerifyOutcome> verifySourceDetailed(
+    String source, {
+    Duration? timeout,
+    String? progressLabel,
+  }) => WebViewBridge.verifySourceDetailed(
+    this,
+    source,
+    timeout: timeout,
+    progressLabel: progressLabel,
+  );
+
   void _accountPermission() {
     if (access != null && access!.locked) {
       throw AppFailure('记录已锁定');
@@ -1120,6 +1176,7 @@ class NativeRepository extends AppRepository {
         SourceSite.fromJson(Map<String, dynamic>.from(row as Map)),
     ]);
     access?.sourcesChanged();
+    sourcesRevision.value++;
   }
 
   @override
@@ -1241,6 +1298,7 @@ class NativeRepository extends AppRepository {
     String source, {
     bool force = false,
   }) async {
+    await _awaitSource(source);
     final result = await _read('categories-$source', {
       'action': 'categories',
       'source': source,
@@ -1390,9 +1448,12 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<DramaDetail> detail(Drama drama) async => DramaDetail.fromJson(
-    await _call({'action': 'detail', 'drama': drama.toJson()}),
-  );
+  Future<DramaDetail> detail(Drama drama) async {
+    await _awaitSource(drama.source);
+    return DramaDetail.fromJson(
+      await _call({'action': 'detail', 'drama': drama.toJson()}),
+    );
+  }
 
   @override
   Future<List<ComicPage>> comicPages(Drama drama, Episode episode) async {

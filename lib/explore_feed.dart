@@ -22,6 +22,7 @@ class ExploreFeed extends ChangeNotifier {
   ExploreFeed(this.repository, this.store) {
     store.addListener(_storeChanged);
     repository.catalogUpdates.addListener(_metadataChanged);
+    repository.sourcesRevision.addListener(_sourcesChanged);
     _open();
   }
   final AppRepository repository;
@@ -30,6 +31,15 @@ class ExploreFeed extends ChangeNotifier {
   CatalogCategory _tab = noCategoryTab;
   bool _categoriesLoaded = false;
   String _categoriesError = '';
+
+  /// True while the current source is not (yet) in the registry —
+  /// e.g. an encrypted module whose account key has not arrived
+  /// on cold start. The page keeps showing the loading skeleton
+  /// instead of the terminal 「不包含此站源」 state; the load is
+  /// retried when the registry changes, and only after a grace
+  /// timeout with no registry change does the error surface.
+  bool _sourcePending = false;
+  Timer? _pendingTimer;
   final _triedSources = <String>{};
   DramaFeed? _feed;
   final _feeds = <String, DramaFeed>{};
@@ -189,6 +199,8 @@ class ExploreFeed extends ChangeNotifier {
       return;
     }
     final catalog = _catalog = SourceCatalog(repository, SourceSite.byId(id));
+    _sourcePending = false;
+    _pendingTimer?.cancel();
     _categoriesLoaded = false;
     _categoriesError = '';
     // Categories are not known yet: hold the placeholder until
@@ -215,6 +227,31 @@ class ExploreFeed extends ChangeNotifier {
       error = e.toString();
     }
     if (_disposed || catalog != _catalog) return;
+    if (error.isNotEmpty && !SourceSite.isAvailable(catalog.source.id)) {
+      // The source is not in the registry yet (cold start: module
+      // key / registry still arriving). This is not a terminal
+      // failure — stay in the loading state and retry when the
+      // registry changes (see _sourcesChanged). If the registry
+      // never gains the source, surface the error after a grace
+      // period so a genuinely removed source still ends on the
+      // empty state with 刷新.
+      _sourcePending = true;
+      _categoriesLoaded = false;
+      _categoriesError = '';
+      _pendingTimer?.cancel();
+      _pendingTimer = Timer(const Duration(seconds: 12), () {
+        if (_disposed || catalog != _catalog || !_sourcePending) return;
+        _sourcePending = false;
+        _categoriesError = error;
+        _categoriesLoaded = true;
+        _notify();
+        _fallbackIfEmpty(catalog);
+      });
+      _notify();
+      return;
+    }
+    _sourcePending = false;
+    _pendingTimer?.cancel();
     _categoriesError = error;
     _categoriesLoaded = true;
     _reconcileTabs(catalog);
@@ -223,25 +260,41 @@ class ExploreFeed extends ChangeNotifier {
     _fallbackIfEmpty(catalog);
   }
 
+  /// The core (re)installed the source registry. If the current
+  /// source was pending (not registered at cold start) and is now
+  /// available, rebuild its catalog with the real site record and
+  /// retry the category load — no manual 刷新 needed. Also retry
+  /// when the source record itself changed (e.g. it became
+  /// available after setModuleKey registered encrypted modules).
+  void _sourcesChanged() {
+    if (_disposed) return;
+    final catalog = _catalog;
+    if (catalog == null) return;
+    final fresh = SourceSite.byId(catalog.source.id);
+    final becameAvailable = fresh.available && !catalog.source.available;
+    if (!_sourcePending && !becameAvailable) return;
+    if (!fresh.available) return;
+    _sourcePending = false;
+    _pendingTimer?.cancel();
+    final rebuilt = _catalog = SourceCatalog(repository, fresh);
+    _categoriesLoaded = false;
+    _categoriesError = '';
+    _notify();
+    unawaited(_loadCategories(rebuilt, force: true));
+  }
+
   /// When the current source yields no tabs at all (load failed,
   /// or the module returned no categories — e.g. Emby before
-  /// login), move on to the next explore source instead of
-  /// stranding the user on an empty page. Each source is tried
-  /// once per run; the set resets as soon as one succeeds. Only
-  /// when every source has failed does the page show the empty
-  /// state (with the last error and the source switcher).
+  /// login), stay on THIS source and let the page show its empty
+  /// state (error + 刷新 + source switcher). Never silently jump
+  /// to another module: the user tapped this one deliberately
+  /// (2026-12-04, Emby tap jumping elsewhere). Kept as a hook so
+  /// the call sites stay unchanged.
   void _fallbackIfEmpty(SourceCatalog catalog) {
     if (_disposed || catalog != _catalog) return;
     if (tabs.isNotEmpty) {
       _triedSources.clear();
-      return;
     }
-    _triedSources.add(catalog.source.id);
-    final next = store.exploreSources
-        .where((site) => !_triedSources.contains(site.id))
-        .firstOrNull;
-    if (next == null) return;
-    unawaited(store.setSource(next.id).catchError((Object _) {}));
   }
 
   void _reconcileTabs(SourceCatalog catalog) {
@@ -412,8 +465,10 @@ class ExploreFeed extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _pendingTimer?.cancel();
     store.removeListener(_storeChanged);
     repository.catalogUpdates.removeListener(_metadataChanged);
+    repository.sourcesRevision.removeListener(_sourcesChanged);
     _dropFeeds();
     unawaited(repository.cancelCatalog());
     unawaited(repository.cancelRecommendations());

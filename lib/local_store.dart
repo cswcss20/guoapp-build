@@ -841,6 +841,51 @@ class LocalStore extends ChangeNotifier {
     return _setting('authStatusAt', all);
   }
 
+  /// 演員頭像外部補完用嘅 TMDB API Key（用戶自備，裝置本地、
+  /// 唔同步，見 syncExcludedGlobalKeys）。空 = 唔用 TMDB。
+  String get tmdbApiKey => switch (_settings['tmdbApiKey']) {
+    final String key => key,
+    _ => '',
+  };
+
+  Future<void> setTmdbApiKey(String key) =>
+      _setting('tmdbApiKey', key.trim());
+
+  /// 演員頭像外部補完用嘅 ThePornDB token（用戶自備，裝置
+  /// 本地、唔同步）。空 = 唔用 ThePornDB。
+  String get theporndbToken => switch (_settings['theporndbToken']) {
+    final String token => token,
+    _ => '',
+  };
+
+  Future<void> setTheporndbToken(String token) =>
+      _setting('theporndbToken', token.trim());
+
+  /// 演員頭像查詢快取（演員名 → 頭像 URL；空字串 = 查過冇，
+  /// 負快取）。裝置本地、唔同步，上限 500 條，超出淘汰最舊。
+  Map<String, String> get _castAvatarCache =>
+      switch (_settings['castAvatarCache']) {
+        final Map raw => {
+          for (final entry in raw.entries)
+            if (entry.key is String && entry.value is String)
+              entry.key as String: entry.value as String,
+        },
+        _ => const {},
+      };
+
+  /// 未查過回 null；查過冇回空字串；有回 URL。
+  String? castAvatarCached(String name) => _castAvatarCache[name.trim()];
+
+  Future<void> cacheCastAvatar(String name, String url) {
+    final key = name.trim();
+    if (key.isEmpty) return Future<void>.value();
+    final all = {..._castAvatarCache, key: url};
+    while (all.length > 500) {
+      all.remove(all.keys.first);
+    }
+    return _setting('castAvatarCache', all);
+  }
+
   Future<void> setSourceOrder(List<String> order) {
     if (order.any((id) => !validSourceId(id))) {
       return Future.error(StateError('站源无效'));

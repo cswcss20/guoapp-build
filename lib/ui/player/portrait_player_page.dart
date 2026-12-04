@@ -448,7 +448,8 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       onSeasons: () => unawaited(_openSeasons()),
       canDownload:
           AppScope.of(context).repository.supportsDownloads &&
-          widget.store.canDownload,
+          widget.store.canDownload &&
+          SourceSite.byId(_session.detail.drama.source).download,
       onDownload: (indexes) => unawaited(
         downloadEpisodes(context, widget.store, _session.detail, [
           for (final index in indexes) _session.detail.episodes[index],

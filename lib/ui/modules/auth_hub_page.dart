@@ -28,6 +28,15 @@ class _AuthHubPageState extends State<AuthHubPage> {
   List<SourceModule>? _modules;
   String? _error;
 
+  /// 一鍵驗證排隊進行中（停用一鍵掣同逐卡驗證掣，唔好兩邊搶）。
+  bool _verifyingAll = false;
+
+  /// 一鍵驗證每個模組的逾時（過咗自動跳去下一個，計失敗）。
+  static const _verifyTimeout = Duration(seconds: 60);
+
+  /// 驗證時間超過呢個就算過期，要重新驗。
+  static const _verifyStaleAfter = Duration(hours: 24);
+
   @override
   void initState() {
     super.initState();
@@ -68,6 +77,75 @@ class _AuthHubPageState extends State<AuthHubPage> {
 
   bool _hasVerify(SourceModule module) =>
       module.installed && (module.browserFetch || module.verifyUrl.isNotEmpty);
+
+  /// 一鍵驗證：未驗證或者驗證時間超過 [_verifyStaleAfter] 嘅模組
+  /// 逐個排隊開返現有驗證頁；成功即記錄時間自動去下一個，
+  /// 逾時（[_verifyTimeout]）計失敗繼續，跳過掣跳過單個，
+  /// 取消（驗證頁取消掣／系統返回）即停成隊，已完成嘅保留。
+  Future<void> _verifyAll(List<SourceModule> verifies) async {
+    final store = widget.store;
+    final now = DateTime.now();
+    final queue = verifies.where((module) {
+      final at = store.verifiedAt(module.id);
+      return at == null || now.difference(at) > _verifyStaleAfter;
+    }).toList();
+    if (queue.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(zh('全部模組已喺 24 小時內驗證過'))),
+        );
+      }
+      return;
+    }
+    final repository = AppScope.of(context).repository;
+    var succeeded = 0;
+    var skipped = 0;
+    var failed = 0;
+    var cancelled = false;
+    setState(() => _verifyingAll = true);
+    try {
+      for (var i = 0; i < queue.length; i++) {
+        final module = queue[i];
+        VerifyOutcome outcome;
+        try {
+          outcome = await repository.verifySourceDetailed(
+            module.id,
+            timeout: _verifyTimeout,
+            progressLabel: '正在驗證 ${i + 1}/${queue.length} · ${module.name}',
+          );
+        } catch (_) {
+          outcome = VerifyOutcome.unavailable;
+        }
+        switch (outcome) {
+          case VerifyOutcome.success:
+            store.markVerified(module.id);
+            succeeded++;
+          case VerifyOutcome.skipped:
+            skipped++;
+          case VerifyOutcome.timedOut:
+          case VerifyOutcome.unavailable:
+            failed++;
+          case VerifyOutcome.cancelled:
+            cancelled = true;
+        }
+        if (cancelled) break;
+      }
+    } finally {
+      if (mounted) setState(() => _verifyingAll = false);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            zh(
+              '一鍵驗證${cancelled ? '已取消' : '完成'}：'
+              '成功 $succeeded · 跳過 $skipped · 失敗 $failed',
+            ),
+          ),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -117,8 +195,21 @@ class _AuthHubPageState extends State<AuthHubPage> {
                   '${verifies.length} 個需要驗證的模組',
                   [
                     for (final module in verifies)
-                      _VerifyCard(module: module, store: widget.store),
+                      _VerifyCard(
+                        module: module,
+                        store: widget.store,
+                        enabled: !_verifyingAll,
+                      ),
                   ],
+                  trailing: WebViewBridge.supported
+                      ? FilledButton.tonalIcon(
+                          onPressed: _verifyingAll
+                              ? null
+                              : () => _verifyAll(verifies),
+                          icon: const Icon(Icons.fact_check_rounded),
+                          label: Text(zh('一鍵驗證')),
+                        )
+                      : null,
                 ),
               if (logins.isEmpty && verifies.isEmpty)
                 Padding(
@@ -141,8 +232,9 @@ class _AuthHubPageState extends State<AuthHubPage> {
     BuildContext context,
     String title,
     String subtitle,
-    List<Widget> cards,
-  ) {
+    List<Widget> cards, {
+    Widget? trailing,
+  }) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -166,6 +258,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (trailing != null) ...[const Spacer(), trailing],
             ],
           ),
           const SizedBox(height: 12),
@@ -309,9 +402,16 @@ class _LoginCard extends StatelessWidget {
 }
 
 class _VerifyCard extends StatelessWidget {
-  const _VerifyCard({required this.module, required this.store});
+  const _VerifyCard({
+    required this.module,
+    required this.store,
+    this.enabled = true,
+  });
   final SourceModule module;
   final LocalStore store;
+
+  /// 一鍵驗證排隊期間停用逐卡驗證掣，避免兩邊同時開驗證頁。
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -356,7 +456,9 @@ class _VerifyCard extends StatelessWidget {
               ),
             ),
             FilledButton.tonalIcon(
-              onPressed: () async {
+              onPressed: !enabled
+                  ? null
+                  : () async {
                 final repository = AppScope.of(context).repository;
                 try {
                   final ok = await repository.verifySource(module.id);

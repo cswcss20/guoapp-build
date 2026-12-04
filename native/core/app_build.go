@@ -4,6 +4,16 @@ import "errors"
 
 var errNativeBuildSource = errors.New("当前版本不包含此站源")
 
+var errNativeDownloadDisabled = errors.New("此站源不支援下載")
+
+// nativeSourceDownloadDisabled 回報站源有冇申報唔准下載
+// （manifest download=false）。搵唔到 descriptor 時當容許，
+// 由 nativeSourceAvailable 嗰層把關。
+func nativeSourceDownloadDisabled(source string) bool {
+	descriptor, ok := registeredDescriptor(canonicalProviderSource(source))
+	return ok && descriptor.NoDownload
+}
+
 func nativeSourceAvailable(source string) bool {
 	_, ok := registeredDescriptor(canonicalProviderSource(source))
 	return ok
@@ -62,6 +72,12 @@ func nativeAuthorizeInput(input nativeInput) error {
 	case "cover", "prepareCover", "detail", "seasons", "metadata", "followCheck", "resolve", "preload", "enqueueDownloads", "localPlayback", "libraryWrite", "comicPages", "comicPage":
 		if !nativeDramaAvailable(input.Drama) {
 			return errNativeBuildSource
+		}
+		if input.Action == "enqueueDownloads" {
+			source, _, _ := SplitProviderDramaID(input.Drama.ID)
+			if nativeSourceDownloadDisabled(source) {
+				return errNativeDownloadDisabled
+			}
 		}
 		if (input.Action == "resolve" || input.Action == "preload") && !nativeChapterAvailable(input.Drama, input.Chapter) {
 			return errNativeBuildSource

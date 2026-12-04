@@ -94,7 +94,11 @@ type SourceDescriptor struct {
 	// ShortVideo 是模組申報「呢個係豎屏短視頻源」：前端探索
 	// 頁改開全屏豎屏 feed，數據沿用 catalogPage/resolveMedia。
 	// 未申報時為 false。
-	ShortVideo    bool
+	ShortVideo bool
+	// NoDownload 是模組申報「呢個源唔准下載」（manifest
+	// download=false）：前端隱藏下載入口，核心 enqueueDownloads
+	// 亦拒絕。用負向欄位令零值（內置源、舊模組）維持容許下載。
+	NoDownload bool
 	ValidCategory func(category string) bool
 	Rankings      []RankingBoard
 }

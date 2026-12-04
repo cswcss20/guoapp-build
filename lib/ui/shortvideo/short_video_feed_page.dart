@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -36,12 +37,22 @@ class ShortVideoFeedPage extends StatefulWidget {
     required this.feed,
     this.initialIndex = 0,
     this.categoryName = '',
+    this.bottomInset = 0,
+    this.immersiveTop = false,
   });
   final LocalStore store;
   final SourceSite source;
   final DramaFeed feed;
   final int initialIndex;
   final String categoryName;
+
+  /// 影片全屏鋪底時，底部浮動導覽列遮住嘅高度：標題/操作列/進度條
+  /// 要抬高咁多先唔會俾導覽列擋住（短視頻主標籤頁傳入）。
+  final double bottomInset;
+
+  /// 父層自己疊咗頂部來源標籤時開：唔再出自己嘅標題列
+  /// （返回掣喺可 pop 時照出）。
+  final bool immersiveTop;
 
   @override
   State<ShortVideoFeedPage> createState() => _ShortVideoFeedPageState();
@@ -55,10 +66,26 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   bool _muted = false;
   bool _userPaused = false;
   bool _suspended = false;
-  bool _tabHidden = false;
+
+  /// 自己所屬分頁/路由係咪真係顯示緊。初始當隱藏，直到
+  /// didChangeDependencies 證實可見先放行，防 IndexedStack 喺
+  /// 背景分頁 build 時誤判可見而自動播放。
+  bool _tabHidden = true;
+
+  /// 係咪曾經真係可見過：未可見過之前唔建立任何播放器
+  /// （feed 數據預載照行，播放器池等首次可見先啟動）。
+  bool _activated = false;
   bool _detailOpen = false;
   bool _advanceWhenLoaded = false;
   bool _disposed = false;
+
+  /// 撳一下暫停/播放時中央閃一下嘅圖示（IG 式）。
+  IconData? _flashIcon;
+  Timer? _flashTimer;
+
+  /// 桌面方向鍵/滾輪翻頁嘅焦點：唔用 autofocus，改喺真係
+  /// 可見時先 requestFocus，防背景分頁喺 IndexedStack 入面搶焦點。
+  final _focusNode = FocusNode();
 
   /// detail+resolve 串行隊列：核心 resolve 會取消在途 resolve，
   /// 並發呼叫會互相踩死，所以所有解析都排隊逐個做。
@@ -83,6 +110,33 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
     }
   }
 
+  /// 自己呢個實例係咪真係顯示緊。
+  ///
+  /// 舊邏輯用全域 [ShellVisibleTab]，而且 explore/shortVideo 兩個
+  /// 分頁都當「唔隱藏」：IndexedStack 入面探索頁內嵌嘅 feed 同
+  /// 短視頻標籤頁嘅 feed 同時存在，兩個都會誤判可見，背景嗰個
+  /// 照樣建立播放器自動播（開 app 未去短視頻 tab 就有聲就係咁嚟）。
+  /// 而家優先用逐分頁嘅 [ShellTabVisible] 分清自己屬於邊個分頁；
+  /// push 入嚟嘅 feed（搜尋）就睇自己條路由係咪最頂。
+  bool _computeHidden() {
+    if (!ShellForeground.of(context)) return true;
+    final perTab = ShellTabVisible.maybeOf(context);
+    // push 入嚟嘅 feed 都要跟自己分頁走：分頁切走咗，就算佢
+    // 喺自己 Navigator 入面係最頂路由，都唔可以繼續播。
+    if (perTab != null && !perTab) return true;
+    final route = ModalRoute.of(context);
+    if (route?.isFirst == false) {
+      return !(route?.isCurrent ?? true);
+    }
+    if (perTab != null) return false;
+    final tab = ShellVisibleTab.maybeOf(context);
+    if (tab != null) {
+      // 冇逐分頁資訊時：探索頁內嵌 feed 只喺探索分頁先算可見。
+      return tab != AppTab.explore;
+    }
+    return false;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -90,27 +144,38 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
     // 探索頁同短視頻標籤頁都掛喺 shell 嘅 IndexedStack 入面，
     // 切走標籤頁面唔會 dispose，要自己停聲；由搜尋 push 入嚟嘅
     // feed 唔係第一層路由，唔受標籤可見性影響。
-    final tab = ShellVisibleTab.maybeOf(context);
-    final pushed = ModalRoute.of(context)?.isFirst == false;
-    final hidden =
-        !pushed &&
-        tab != null &&
-        tab != AppTab.explore &&
-        tab != AppTab.shortVideo;
+    final hidden = _computeHidden();
     if (hidden != _tabHidden) {
       _tabHidden = hidden;
       if (hidden) {
         _pauseAll();
-      } else if (!_userPaused && !_suspended && !_detailOpen) {
-        _playCurrent();
+      } else {
+        final firstActivation = !_activated;
+        _activated = true;
+        _ensureWindow(_index);
+        if (!_userPaused && !_suspended && !_detailOpen) {
+          _playCurrent();
+        }
+        if (firstActivation) _requestFocusWhenVisible();
       }
+    } else if (!hidden) {
+      _activated = true;
+      _ensureWindow(_index);
     }
-    _ensureWindow(_index);
+  }
+
+  void _requestFocusWhenVisible() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _tabHidden || _disposed) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      _focusNode.requestFocus();
+    });
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _flashTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _feed.removeListener(_feedChanged);
     widget.store.removeListener(_storeChanged);
@@ -120,6 +185,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
     }
     _clips.clear();
     _pager.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -151,7 +217,9 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
     }
     setState(() {});
     _ensureWindow(_index);
-    if (_advanceWhenLoaded && _index + 1 < items.length) {
+    if (!_tabHidden &&
+        _advanceWhenLoaded &&
+        _index + 1 < items.length) {
       _advanceWhenLoaded = false;
       unawaited(_goTo(_index + 1));
     }
@@ -162,7 +230,11 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   /// 保證 [center-1, center+1] 窗口內嘅片都已解析/預載，
   /// 窗口外嘅播放器即刻釋放。
   void _ensureWindow(int center) {
-    if (_disposed || _repository == null) return;
+    // 未首次可見 / 而家隱藏緊：一律唔建立播放器、唔解析串流。
+    // feed 數據預載唔受影響（initState/_feedChanged 照行）。
+    if (_disposed || _repository == null || !_activated || _tabHidden) {
+      return;
+    }
     final items = _feed.items;
     for (final index in _clips.keys.toList()) {
       if (index < center - 1 || index > center + 1) {
@@ -257,6 +329,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
           !_userPaused &&
           !_suspended &&
           !_detailOpen &&
+          _activated &&
           !_tabHidden) {
         unawaited(clip.player.play());
       }
@@ -269,6 +342,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   }
 
   void _retryClip(int index) {
+    if (_tabHidden || !_activated) return;
     final clip = _clips[index];
     if (clip == null) return;
     clip.reset(_repository);
@@ -278,7 +352,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   }
 
   void _clipCompleted(int index) {
-    if (_disposed || index != _index) return;
+    if (_disposed || _tabHidden || index != _index) return;
     final clip = _clips[index];
     if (clip != null) _saveHistory(clip);
     if (index + 1 < _feed.items.length) {
@@ -313,7 +387,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   }
 
   void _playCurrent() {
-    if (_tabHidden) return;
+    if (_tabHidden || !_activated) return;
     final clip = _clips[_index];
     if (clip == null || clip.state != _ClipState.ready) return;
     unawaited(clip.player.play());
@@ -326,20 +400,32 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   }
 
   void _togglePlay() {
+    if (_tabHidden || !_activated) return;
     final clip = _clips[_index];
     if (clip == null || clip.state != _ClipState.ready) return;
     final player = clip.player;
     if (player.state.playing) {
       _userPaused = true;
       unawaited(player.pause());
+      _flash(Icons.pause_rounded);
     } else {
       _userPaused = false;
       if (player.state.completed) {
         unawaited(player.seek(Duration.zero));
       }
       unawaited(player.play());
+      _flash(Icons.play_arrow_rounded);
     }
     if (mounted) setState(() {});
+  }
+
+  void _flash(IconData icon) {
+    _flashTimer?.cancel();
+    _flashIcon = icon;
+    _flashTimer = Timer(const Duration(milliseconds: 550), () {
+      _flashIcon = null;
+      if (mounted) setState(() {});
+    });
   }
 
   void _toggleMute() {
@@ -421,26 +507,34 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   @override
   Widget build(BuildContext context) {
     final items = _feed.items;
-    return Scaffold(
+    // 全屏沉浸：影片鋪滿成個畫面（包括狀態列底下），頂/底覆蓋層
+    // 自己用 viewPadding 避開系統列；狀態列圖示固定淺色。
+    // 探索頁內嵌時唔強制（頂部仲有探索頁自己嘅淺色欄）。
+    final fullBleed =
+        widget.immersiveTop || Navigator.of(context).canPop();
+    final scaffold = Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(
-        bottom: false,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (items.isEmpty) _emptyState() else _pagerView(items),
-            _topBar(),
-            if (_feed.loadingMore)
-              const Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                child: LinearProgressIndicator(minHeight: 2),
-              ),
-          ],
-        ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (items.isEmpty) _emptyState() else _pagerView(items),
+          _topBar(),
+          if (_feed.loadingMore)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: MediaQuery.viewPaddingOf(context).top,
+              child: const LinearProgressIndicator(minHeight: 2),
+            ),
+        ],
       ),
     );
+    return fullBleed
+        ? AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.light,
+            child: scaffold,
+          )
+        : scaffold;
   }
 
   Widget _emptyState() {
@@ -500,7 +594,8 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
             unawaited(_goTo(_index - 1)),
       },
       child: Focus(
-        autofocus: true,
+        focusNode: _focusNode,
+        autofocus: false,
         child: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(
             scrollbars: false,
@@ -536,13 +631,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
         ColoredBox(
           color: Colors.black,
           child: clip != null && clip.state == _ClipState.ready
-              ? Video(
-                  controller: clip.controller,
-                  controls: NoVideoControls,
-                  fill: Colors.black,
-                  fit: BoxFit.cover,
-                  pauseUponEnteringBackgroundMode: false,
-                )
+              ? _videoLayer(clip, drama)
               : _cover(drama),
         ),
         if (clip == null || clip.state == _ClipState.loading)
@@ -560,6 +649,19 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
               color: Colors.white70,
             ),
           ),
+        if (current && _flashIcon != null)
+          Center(
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .45),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(_flashIcon, size: 56, color: Colors.white),
+              ),
+            ),
+          ),
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
@@ -572,10 +674,43 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: widget.bottomInset,
             child: _progress(clip),
           ),
       ],
+    );
+  }
+
+  /// 豎片 cover 鋪滿；橫片唔裁切，改 contain＋封面模糊底（IG 式）。
+  Widget _videoLayer(_ClipPlayer clip, Drama drama) {
+    return StreamBuilder<VideoParams>(
+      stream: clip.player.stream.videoParams,
+      initialData: clip.player.state.videoParams,
+      builder: (context, snapshot) {
+        final params = snapshot.data;
+        final width = params?.dw ?? 0;
+        final height = params?.dh ?? 0;
+        final landscape = width > 0 && height > 0 && width / height >= 1.0;
+        final video = Video(
+          controller: clip.controller,
+          controls: NoVideoControls,
+          fill: Colors.black,
+          fit: landscape ? BoxFit.contain : BoxFit.cover,
+          pauseUponEnteringBackgroundMode: false,
+        );
+        if (!landscape) return video;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+              child: _cover(drama),
+            ),
+            ColoredBox(color: Colors.black.withValues(alpha: .35)),
+            video,
+          ],
+        );
+      },
     );
   }
 
@@ -632,6 +767,13 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
 
   Widget _topBar() {
     final canPop = Navigator.of(context).canPop();
+    // 短視頻主標籤頁自己疊來源標籤，呢度唔再出標題列；
+    // 只有 push 入嚟（搜尋）時先需要返回掣。
+    if (widget.immersiveTop && !canPop) return const SizedBox.shrink();
+    // 內嵌（探索頁）時父層已避開狀態列，唔使再加頂距。
+    final topInset = canPop || widget.immersiveTop
+        ? MediaQuery.viewPaddingOf(context).top
+        : 0.0;
     return Positioned(
       left: 0,
       right: 0,
@@ -645,7 +787,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+          padding: EdgeInsets.fromLTRB(8, topInset + 4, 8, 12),
           child: Row(
             children: [
               if (canPop)
@@ -658,34 +800,22 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
                     color: Colors.white,
                   ),
                 ),
-              Expanded(
-                child: Text(
-                  widget.categoryName.isEmpty
-                      ? widget.source.name
-                      : '${widget.source.name} · ${widget.categoryName}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    shadows: [Shadow(color: Colors.black54, blurRadius: 8)],
+              if (!widget.immersiveTop)
+                Expanded(
+                  child: Text(
+                    widget.categoryName.isEmpty
+                        ? widget.source.name
+                        : '${widget.source.name} · ${widget.categoryName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      shadows: [Shadow(color: Colors.black54, blurRadius: 8)],
+                    ),
                   ),
                 ),
-              ),
-              FocusRing(
-                radius: 999,
-                child: IconButton(
-                  tooltip: zh(_muted ? '取消静音' : '静音'),
-                  onPressed: _toggleMute,
-                  icon: Icon(
-                    _muted
-                        ? Icons.volume_off_rounded
-                        : Icons.volume_up_rounded,
-                  ),
-                  color: Colors.white,
-                ),
-              ),
             ],
           ),
         ),
@@ -698,7 +828,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
     return Positioned(
       left: 14,
       right: 84,
-      bottom: 22,
+      bottom: 22 + widget.bottomInset,
       child: IgnorePointer(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -753,10 +883,19 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
     final favorite = widget.store.isFavorite(drama.id);
     return Positioned(
       right: 10,
-      bottom: 88,
+      bottom: 88 + widget.bottomInset,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          _railButton(
+            icon: _muted
+                ? Icons.volume_off_rounded
+                : Icons.volume_up_rounded,
+            label: zh(_muted ? '取消静音' : '静音'),
+            active: _muted,
+            onPressed: _toggleMute,
+          ),
+          const SizedBox(height: 18),
           _railButton(
             icon: favorite
                 ? Icons.star_rounded

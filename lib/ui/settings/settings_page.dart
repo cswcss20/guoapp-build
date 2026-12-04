@@ -156,6 +156,7 @@ class _SettingsPageState extends State<SettingsPage> {
         Platform.isAndroid ? '默认画质、同时下载数量、自动导出' : '默认画质、VIP 集、同时下载数量',
       SettingsGroup.storage => '下载目录、清理缓存、删除全部数据',
       SettingsGroup.proxy => '连接方式、代理地址',
+      SettingsGroup.metadata => '演员头像外部补全',
       SettingsGroup.sync =>
           AppScope.of(context).syncEngine?.paired == true
           ? '已登入'

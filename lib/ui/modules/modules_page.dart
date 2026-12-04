@@ -12,6 +12,7 @@ import '../../core_bridge.dart';
 import '../../library_sync.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../module_updates.dart';
 import '../../source_modules.dart';
 import '../../store_gate.dart';
 import '../../webview_bridge.dart';
@@ -411,6 +412,40 @@ class _ModulesPageState extends State<ModulesPage>
         )).message,
       ),
     );
+  }
+
+  /// 一鍵更新全部：跟單個更新同一閘門——未登入出登入提示唔
+  /// 開始；需要贊助碼解鎖的跳過（總結提示）；其餘逐個經
+  /// BatchUpdateDialog 顯示進度更新，保留啟用狀態同設定。
+  Future<void> _updateAll(List<ModuleUpdate> updates) async {
+    final gate = _gate;
+    if (!gate.loggedIn && updates.any((update) => !update.latest.bundled)) {
+      await showLoginPromptDialog(context, _store);
+      return;
+    }
+    final downloadable = [
+      for (final update in updates)
+        if (gate.canDownload(update.latest)) update,
+    ];
+    final lockedCount = updates.length - downloadable.length;
+    if (downloadable.isEmpty) {
+      _show(zh('可更新的站源都需要贊助碼解鎖，撳個別站源的「更新」兌換'));
+      return;
+    }
+    final epoch = _store.profileEpoch;
+    await _run(() async {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => BatchUpdateDialog(
+          updates: downloadable,
+          repository: _repository,
+          store: _store,
+          skippedLocked: lockedCount,
+          canContinue: () => !_store.locked && _store.profileEpoch == epoch,
+        ),
+      );
+    });
   }
 
   Future<void> _installFile() => _run(() async {
@@ -948,8 +983,27 @@ class _ModulesPageState extends State<ModulesPage>
       selected: _selected.contains(module.id),
       onSelectToggle: () => _toggleSelected(module.id),
     );
+    // 一鍵更新全部的數目跟啟動提示同一偵測（availableModuleUpdates，
+    // 尊重「此版本不再提醒」）；冇可更新就唔出掣。
+    final updates = availableModuleUpdates(
+      modules ?? const [],
+      _index?.entries ?? const [],
+      ModuleUpdatePreferences(_store.preferences).ignored,
+    );
     final header = [
       if (_error case final error?) _Note(error),
+      if (updates.isNotEmpty)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FocusRing(
+            radius: 20,
+            child: FilledButton.icon(
+              onPressed: enabled ? () => _updateAll(updates) : null,
+              icon: const Icon(Icons.cloud_upload_outlined),
+              label: Text(zh('更新全部（${updates.length}）')),
+            ),
+          ),
+        ),
       if (modules != null) _filterBar(modules),
     ];
     // 搜尋中唔俾拖動排序：過濾後嘅子集寫回 sourceOrder 會亂序。

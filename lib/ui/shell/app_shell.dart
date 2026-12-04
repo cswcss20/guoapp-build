@@ -17,7 +17,7 @@ import '../explore/source_actions.dart';
 import '../follow/follow_page.dart';
 import '../../live/live_page.dart';
 import '../mine/mine_page.dart';
-import '../shortvideo/short_video_tab_page.dart';
+import '../recommend/recommend_page.dart';
 import '../update_prompt.dart';
 import '../modules/module_install.dart';
 import '../widgets/bar_button.dart';
@@ -29,11 +29,7 @@ import 'floating_tab_bar.dart';
 
 enum AppTab {
   explore('发现', Icons.explore_outlined, Icons.explore),
-  shortVideo(
-    '短视频',
-    Icons.slow_motion_video_outlined,
-    Icons.slow_motion_video_rounded,
-  ),
+  recommend('推荐', Icons.play_circle_outline_rounded, Icons.play_circle_rounded),
   live('直播', Icons.live_tv_outlined, Icons.live_tv_rounded),
   follow('追剧', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
   mine('我的', Icons.person_outline_rounded, Icons.person_rounded);
@@ -69,6 +65,30 @@ class ShellVisibleTab extends InheritedWidget {
 
   @override
   bool updateShouldNotify(ShellVisibleTab oldWidget) => tab != oldWidget.tab;
+}
+
+/// 逐分頁可見性：[ShellVisibleTab] 只知「而家邊個分頁」，分唔清
+/// 同一時間喺 IndexedStack 入面嘅多個實例（例如探索頁內嵌嘅短視頻
+/// feed 同短視頻標籤頁自己嘅 feed）。每個分頁子樹各自掛一個呢個
+/// widget，入面嘅頁面用 [maybeOf] 就知自己嗰個分頁係咪真係顯示緊。
+class ShellTabVisible extends InheritedWidget {
+  const ShellTabVisible({
+    super.key,
+    required this.tab,
+    required this.visible,
+    required super.child,
+  });
+
+  final AppTab tab;
+  final bool visible;
+
+  /// 自己所屬分頁係咪顯示緊；唔喺 [AppShell] 分頁子樹入面時返回 null。
+  static bool? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellTabVisible>()?.visible;
+
+  @override
+  bool updateShouldNotify(ShellTabVisible oldWidget) =>
+      visible != oldWidget.visible || tab != oldWidget.tab;
 }
 
 class ShellForeground extends InheritedWidget {
@@ -327,7 +347,7 @@ class AppShellState extends State<AppShell> {
 
   Widget _root(AppTab tab) => switch (tab) {
     AppTab.explore => ExplorePage(key: _explore, store: widget.store),
-    AppTab.shortVideo => ShortVideoTabPage(store: widget.store),
+    AppTab.recommend => RecommendPage(store: widget.store),
     AppTab.live => LiveTabPage(store: widget.store),
     AppTab.follow => FollowPage(
       store: widget.store,
@@ -357,7 +377,10 @@ class AppShellState extends State<AppShell> {
           for (final tab in AppTab.values)
             _TabFade(
               selected: tab == _tab,
-              child: Navigator(
+              child: ShellTabVisible(
+                tab: tab,
+                visible: tab == _tab,
+                child: Navigator(
                 key: _navigators[tab.index],
                 routeTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
                 routeDirectionalTraversalEdgeBehavior:
@@ -370,6 +393,7 @@ class AppShellState extends State<AppShell> {
                     ),
                   ),
                 ],
+                ),
               ),
             ),
         ],
@@ -396,6 +420,8 @@ class AppShellState extends State<AppShell> {
         FormFactor.phone => ShellBars(
           notifier: _barsShown,
           child: Scaffold(
+            // 推薦頁整屏播放：影片鋪到浮動導覽列底下。
+            extendBody: _tab == AppTab.recommend,
             body: NotificationListener<ScrollNotification>(
               onNotification: _scrolled,
               child: pages,
@@ -456,7 +482,7 @@ class AppShellState extends State<AppShell> {
                           AppTab.follow => _followEntry,
                           AppTab.mine => _mineEntry,
                           AppTab.explore ||
-                          AppTab.shortVideo ||
+                          AppTab.recommend ||
                           AppTab.live => null,
                         };
                         if (event is KeyUpEvent ||

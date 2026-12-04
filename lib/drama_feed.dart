@@ -68,6 +68,16 @@ class DramaFeed extends ChangeNotifier {
     _notify();
   }
 
+  /// 換分類/換源時內核會取消在途讀取，取消是內部競態的產物，
+  /// 不該變成用戶可見的「context canceled」錯誤頁腳。
+  static bool _cancelled(Object error) {
+    final text = '$error'.toLowerCase();
+    return text.contains('context canceled') ||
+        text.contains('cancelled') ||
+        text.contains('canceled') ||
+        text.contains('取消');
+  }
+
   Future<void> _fetch(
     int generation, {
     required int page,
@@ -75,12 +85,23 @@ class DramaFeed extends ChangeNotifier {
     required bool more,
   }) async {
     try {
-      final result = await load(page, force);
+      CatalogPage result;
+      try {
+        result = await load(page, force);
+      } catch (error) {
+        if (!_cancelled(error) || generation != _generation) rethrow;
+        // 被取消：稍等自動重取一次（同 recommend_feed 的做法）。
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        if (generation != _generation) return;
+        result = await load(page, force);
+      }
       if (generation != _generation) return;
       _accept(result, more: more, requested: page);
     } catch (error) {
       if (generation != _generation) return;
-      _error = error.toString();
+      // 重取仍被取消：靜默收起（保留已有項目與 hasMore，捲動可再觸發），
+      // 不出錯誤頁腳。
+      _error = _cancelled(error) ? '' : error.toString();
     }
     _loading = _loadingMore = false;
     _notify();
@@ -97,10 +118,12 @@ class DramaFeed extends ChangeNotifier {
           if (known.add(item.id)) item,
       ];
     }
-    final failed = page.warning.isNotEmpty;
+    // warning 是取消措辭時同樣靜默：當成功頁處理，不出錯誤頁腳。
+    final warning = _cancelled(page.warning) ? '' : page.warning;
+    final failed = warning.isNotEmpty;
     _next = failed ? requested : page.page + 1;
     _hasMore = page.hasMore || failed;
-    _error = page.warning;
+    _error = warning;
   }
 
   void _notify() {

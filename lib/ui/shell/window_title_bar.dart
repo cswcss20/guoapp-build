@@ -99,6 +99,7 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
     final scheme = theme.colorScheme;
     final store = widget.store;
     return Container(
+      width: double.infinity,
       height: 40,
       color: theme.scaffoldBackgroundColor,
       child: Row(

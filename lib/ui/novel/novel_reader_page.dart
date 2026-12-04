@@ -706,6 +706,14 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         appBar: AppBar(
           backgroundColor: theme.background,
           foregroundColor: theme.foreground,
+          surfaceTintColor: Colors.transparent,
+          // 標題色跟閱讀主題，唔畀 app 主題 appBarTheme.titleTextStyle
+          // 嘅 onSurface 色漏入（夜間主題會變深字深底）。
+          titleTextStyle: TextStyle(
+            color: theme.foreground,
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+          ),
           title: Text(
             widget.drama.title,
             maxLines: 1,
@@ -728,6 +736,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         backgroundColor: theme.background,
         foregroundColor: theme.foreground,
         surfaceTintColor: Colors.transparent,
+        // 標題色跟閱讀主題，唔畀 app 主題 appBarTheme.titleTextStyle
+        // 嘅 onSurface 色漏入（夜間主題會變深字深底）。
+        titleTextStyle: TextStyle(
+          color: theme.foreground,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
         // 有 drawer 時 AppBar 自動掣會變漢堡掣頂走返回掣，明確指定返
         // 返回掣；目錄照樣經右邊「目录」掣開 drawer。
         leading: BackButton(color: theme.foreground),

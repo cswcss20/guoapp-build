@@ -91,6 +91,10 @@ type ModuleManifest struct {
 	Image              bool                 `json:"image"`
 	Novel              bool                 `json:"novel"`
 	ShortVideo         bool                 `json:"shortVideo"`
+	// Download 是模組申報「呢個源可唔可以下載」：false 表示唔准
+	// 下載（例如 Emby 伺服器會封下載者）；未申報（nil）預設
+	// 容許，舊模組行為不變。
+	Download *bool `json:"download"`
 
 	Rankings       []ModuleRanking `json:"rankings"`
 	MediaAuthPaths []string        `json:"mediaAuthPaths"`
@@ -228,7 +232,14 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		Image:              module.manifest.Image,
 		Novel:              module.manifest.Novel,
 		ShortVideo:         module.manifest.ShortVideo,
+		NoDownload:         !module.manifest.downloadAllowed(),
 	}
+}
+
+// downloadAllowed 回報 manifest 有冇容許下載：未申報 download
+// （nil）預設容許，申報 false 先唔准。
+func (manifest ModuleManifest) downloadAllowed() bool {
+	return manifest.Download == nil || *manifest.Download
 }
 
 func (module *jsModule) allowsHost(host string) bool {

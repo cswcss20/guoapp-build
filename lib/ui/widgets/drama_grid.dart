@@ -125,17 +125,24 @@ class DramaSliverGrid extends StatelessWidget {
       width,
       landscape: coverAspect == 'landscape',
     );
+    // 防禦：來源數據若有重複 id，ValueKey(drama.id) 會撞 key
+    // 令成頁拋例外灰屏；入格前先按 id 去重（保留首個）。
+    final seen = <String>{};
+    final unique = [
+      for (final drama in items)
+        if (seen.add(drama.id)) drama,
+    ];
     return SliverGrid.builder(
       gridDelegate: dramaGridDelegate(context, width, coverAspect: coverAspect),
-      itemCount: items.length,
+      itemCount: unique.length,
       itemBuilder: (context, index) {
-        final drama = items[index];
+        final drama = unique[index];
         final tile = Focus(
           key: ValueKey(drama.id),
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (_, event) =>
-              wrapGridRow(index, columns, items.length, event),
+              wrapGridRow(index, columns, unique.length, event),
           child: DramaTile(
             drama: drama,
             coverAspect: coverAspect,

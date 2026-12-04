@@ -281,15 +281,16 @@ class SourceSite {
     this.image = false,
     this.novel = false,
     this.shortVideo = false,
+    this.download = true,
     this.origin = '',
   });
   factory SourceSite.fromJson(Map<String, dynamic> json) => SourceSite(
-    json['id'] as String? ?? '',
-    json['name'] as String? ?? '',
-    json['description'] as String? ?? '',
-    group: json['group'] as String? ?? '',
-    groupLabel: json['groupName'] as String? ?? '',
-    entryLabel: json['entryName'] as String? ?? '',
+    stringValue(json['id']),
+    stringValue(json['name']),
+    stringValue(json['description']),
+    group: stringValue(json['group']),
+    groupLabel: stringValue(json['groupName']),
+    entryLabel: stringValue(json['entryName']),
     available: json['available'] == true,
     pagedSearch: json['search'] == true,
     searchSuggestions: json['suggestions'] == true,
@@ -301,17 +302,17 @@ class SourceSite {
     library: json['library'] == true,
     adult: json['adult'] == true,
     vipPrompt: json['vipPrompt'] != false,
-    coverAlign: json['coverAlign'] as String? ?? '',
-    authUrl: json['authUrl'] as String? ?? '',
+    coverAlign: stringValue(json['coverAlign']),
+    authUrl: stringValue(json['authUrl']),
     libraryKinds: LibraryKind.listFromJson(json['libraryKinds']),
-    baseUrl: json['baseUrl'] as String? ?? '',
-    hosts: (json['hosts'] as List? ?? const []).whereType<String>().toList(),
+    baseUrl: stringValue(json['baseUrl']),
+    hosts: listValue(json['hosts']).whereType<String>().toList(),
     auth: ModuleAuth.fromJsonOrNull(json['auth']),
     settings: ModuleSetting.listFromJson(json['settings']),
     detailActions: ModuleDetailAction.listFromJson(json['detailActions']),
     browserFetch: json['browserFetch'] == true,
-    verifyUrl: json['verifyUrl'] as String? ?? '',
-    coverAspect: switch ((json['coverAspect'] as String? ?? '').trim()) {
+    verifyUrl: stringValue(json['verifyUrl']),
+    coverAspect: switch (stringValue(json['coverAspect']).trim()) {
       'portrait' => 'portrait',
       'landscape' => 'landscape',
       _ => '',
@@ -322,7 +323,10 @@ class SourceSite {
     image: json['image'] == true,
     novel: json['novel'] == true,
     shortVideo: json['shortVideo'] == true,
-    origin: json['origin'] as String? ?? '',
+    // 模組 manifest 申報 download=false 先唔准下載（例如 Emby
+    // 伺服器會封下載者）；未申報預設容許。
+    download: json['download'] != false,
+    origin: stringValue(json['origin']),
   );
   final String id;
   final String name;
@@ -398,6 +402,10 @@ class SourceSite {
   // 改開全屏豎屏 feed，唔經一般列表/詳情頁；數據仍經
   // catalogPage/resolveMedia。未申報為 false。
   final bool shortVideo;
+  // 模組申報可唔可以下載（download）：false 時詳情/播放器
+  // 隱藏下載入口，核心 enqueueDownloads 亦拒絕（例如 Emby
+  // 伺服器會封下載者）。未申報為 true。
+  final bool download;
   // 安裝來源（核心記錄）：store / builtin / local；空字串代表
   // 舊安裝未記錄。篩選功能只支援 store/builtin，local 模組的
   // filters 申報會被忽略（見 SourceCatalog）。
@@ -510,8 +518,8 @@ class CatalogCategory {
   final bool local;
   factory CatalogCategory.fromJson(Map<String, dynamic> json) =>
       CatalogCategory(
-        json['id'] as String? ?? '',
-        json['name'] as String? ?? '全部',
+        stringValue(json['id']),
+        stringOr(json['name'], '全部'),
       );
 }
 
@@ -521,8 +529,8 @@ class CatalogFilterOption {
   final String name;
   factory CatalogFilterOption.fromJson(Map<String, dynamic> json) =>
       CatalogFilterOption(
-        json['id'] as String? ?? '',
-        json['name'] as String? ?? '',
+        stringValue(json['id']),
+        stringValue(json['name']),
       );
 }
 
@@ -533,17 +541,36 @@ class CatalogFilterGroup {
   final List<CatalogFilterOption> options;
   factory CatalogFilterGroup.fromJson(Map<String, dynamic> json) =>
       CatalogFilterGroup(
-        json['id'] as String? ?? '',
-        json['name'] as String? ?? '',
+        stringValue(json['id']),
+        stringValue(json['name']),
         [
-          for (final row in json['options'] as List? ?? const [])
-            CatalogFilterOption.fromJson(Map<String, dynamic>.from(row as Map)),
+          for (final row in listValue(json['options']))
+            if (row is Map) CatalogFilterOption.fromJson(mapValue(row)),
         ],
       );
 }
 
 int intValue(Object? value) =>
     value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+
+/// 模組／核心回傳嘅 JSON 欄位類型唔保證：字串欄位可能係數字
+/// （例如 score）、列表可能唔係 List、row 可能唔係 Map。用安全
+/// 轉換代替 `as String?`／`as List?`／`row as Map` cast，避免
+/// 個別壞數據令成頁 parse 拋例外、release 版變灰屏。
+String stringValue(Object? value) => switch (value) {
+  String text => text,
+  num number => '$number',
+  bool flag => '$flag',
+  _ => '',
+};
+
+String stringOr(Object? value, String fallback) =>
+    value == null ? fallback : stringValue(value);
+
+List<dynamic> listValue(Object? value) => value is List ? value : const [];
+
+Map<String, dynamic> mapValue(Object? value) =>
+    value is Map ? Map<String, dynamic>.from(value) : const {};
 
 class Drama {
   const Drama({
@@ -613,14 +640,14 @@ class Drama {
   });
 
   factory Drama.fromJson(Map<String, dynamic> json) => Drama(
-    id: json['id'] as String? ?? '',
-    source: json['source'] as String? ?? 'hongguo',
-    sourceId: json['sourceId'] as String? ?? '',
-    title: json['title'] as String? ?? '短剧',
-    description: json['description'] as String? ?? '',
-    cover: json['cover'] as String? ?? '',
+    id: stringValue(json['id']),
+    source: stringOr(json['source'], 'hongguo'),
+    sourceId: stringValue(json['sourceId']),
+    title: stringOr(json['title'], '短剧'),
+    description: stringValue(json['description']),
+    cover: stringValue(json['cover']),
     episodes: intValue(json['episodes']),
-    category: json['category'] as String? ?? '',
+    category: stringValue(json['category']),
     vip: json['vip'] == true
         ? true
         : json['vip'] == false &&
@@ -628,20 +655,23 @@ class Drama {
                   intValue(json['metadataSchema']) >= 1)
         ? false
         : null,
-    heat: json['heat']?.toString() ?? '',
-    views: json['views']?.toString() ?? '',
-    onlineDate: json['onlineDate'] as String? ?? '',
-    score: json['score'] as String? ?? '',
-    tags: (json['tags'] as List? ?? const []).whereType<String>().toList(),
-    releaseStatus: json['releaseStatus'] as String? ?? '',
-    badge: json['badge'] as String? ?? '',
-    remark: json['remark'] as String? ?? '',
+    heat: stringValue(json['heat']),
+    views: stringValue(json['views']),
+    onlineDate: stringValue(json['onlineDate']),
+    score: stringValue(json['score']),
+    tags: [
+      for (final tag in listValue(json['tags']))
+        if (stringValue(tag).isNotEmpty) stringValue(tag),
+    ],
+    releaseStatus: stringValue(json['releaseStatus']),
+    badge: stringValue(json['badge']),
+    remark: stringValue(json['remark']),
     openAsSearch: json['openAsSearch'] == true,
-    seriesId: json['seriesId'] as String? ?? '',
-    seriesTitle: json['seriesTitle'] as String? ?? '',
+    seriesId: stringValue(json['seriesId']),
+    seriesTitle: stringValue(json['seriesTitle']),
     peers: [
-      for (final row in json['peers'] as List? ?? const [])
-        Drama.fromJson(Map<String, dynamic>.from(row as Map)),
+      for (final row in listValue(json['peers']))
+        if (row is Map) Drama.fromJson(mapValue(row)),
     ],
   );
   Map<String, dynamic> toJson() => {
@@ -792,13 +822,13 @@ bool _sameImage(String a, String b) {
 
 class Episode {
   Episode(this.raw, int fallback)
-    : id = raw['id'] as String? ?? '',
-      title = raw['title'] as String? ?? '第$fallback集',
+    : id = stringValue(raw['id']),
+      title = stringOr(raw['title'], '第$fallback集'),
       number = intValue(raw['currentEpisode']) > 0
           ? intValue(raw['currentEpisode'])
           : fallback,
       vip = raw['vip'] == true,
-      vertical = raw['vertical'] as bool?,
+      vertical = raw['vertical'] is bool ? raw['vertical'] as bool : null,
       audio = raw['mediaType'] == 'audio';
   final Map<String, dynamic> raw;
   final String id;
@@ -833,9 +863,9 @@ class CastMember {
   final String role;
 
   factory CastMember.fromJson(Map<String, dynamic> json) => CastMember(
-    name: json['name'] as String? ?? '',
-    avatar: json['avatar'] as String? ?? '',
-    role: json['role'] as String? ?? '',
+    name: stringValue(json['name']).trim(),
+    avatar: stringValue(json['avatar']).trim(),
+    role: stringValue(json['role']).trim(),
   );
 }
 
@@ -859,19 +889,18 @@ class DramaDetail {
   }
 
   factory DramaDetail.fromJson(Map<String, dynamic> json) {
-    final rows = json['chapters'] as List? ?? const [];
+    final rows = listValue(json['chapters']);
     return DramaDetail(
-      Drama.fromJson(Map<String, dynamic>.from(json['drama'] as Map)),
+      Drama.fromJson(mapValue(json['drama'])),
       [
         for (var i = 0; i < rows.length; i++)
-          Episode(Map<String, dynamic>.from(rows[i] as Map), i + 1),
+          if (rows[i] is Map) Episode(mapValue(rows[i]), i + 1),
       ],
-      warning: json['warning'] as String? ?? '',
+      warning: stringValue(json['warning']),
       cast: [
-        for (final row in (json['cast'] as List? ?? const []))
-          if (row is Map)
-            CastMember.fromJson(Map<String, dynamic>.from(row)),
-      ].where((member) => member.name.trim().isNotEmpty).toList(),
+        for (final row in listValue(json['cast']))
+          if (row is Map) CastMember.fromJson(mapValue(row)),
+      ].where((member) => member.name.isNotEmpty).toList(),
     );
   }
 }
@@ -883,8 +912,8 @@ class ComicPage {
   final int bands;
 
   factory ComicPage.fromJson(Map<String, dynamic> json) => ComicPage(
-    url: json['url'] as String? ?? '',
-    referer: json['referer'] as String? ?? '',
+    url: stringValue(json['url']),
+    referer: stringValue(json['referer']),
     bands: intValue(json['bands']),
   );
 }
@@ -904,12 +933,10 @@ class NovelChapter {
   final String prevId;
 
   factory NovelChapter.fromJson(Map<String, dynamic> json) => NovelChapter(
-    title: json['title'] as String? ?? '',
-    paragraphs: (json['paragraphs'] as List? ?? const [])
-        .whereType<String>()
-        .toList(),
-    nextId: json['nextId'] as String? ?? '',
-    prevId: json['prevId'] as String? ?? '',
+    title: stringValue(json['title']),
+    paragraphs: listValue(json['paragraphs']).whereType<String>().toList(),
+    nextId: stringValue(json['nextId']),
+    prevId: stringValue(json['prevId']),
   );
 }
 
@@ -956,11 +983,11 @@ class CatalogPage {
   final bool fresh;
   factory CatalogPage.fromJson(Map<String, dynamic> json) => CatalogPage(
     [
-      for (final row in json['items'] as List? ?? const [])
-        Drama.fromJson(Map<String, dynamic>.from(row as Map)),
+      for (final row in listValue(json['items']))
+        if (row is Map) Drama.fromJson(mapValue(row)),
     ],
     hasMore: json['hasMore'] == true,
-    warning: json['warning'] as String? ?? '',
+    warning: stringValue(json['warning']),
     page: intValue(json['page']) > 0 ? intValue(json['page']) : 1,
     fresh: json['fresh'] == true,
   );
@@ -1001,23 +1028,19 @@ class SearchProgress {
   bool get running => !finished;
 
   factory SearchProgress.fromJson(Map<String, dynamic> json) => SearchProgress(
-    id: json['search'] as String? ?? '',
-    query: json['query'] as String? ?? '',
+    id: stringValue(json['search']),
+    query: stringValue(json['query']),
     items: [
-      for (final row in json['items'] as List? ?? const [])
-        Drama.fromJson(Map<String, dynamic>.from(row as Map)),
+      for (final row in listValue(json['items']))
+        if (row is Map) Drama.fromJson(mapValue(row)),
     ],
-    sources: (json['sources'] as List? ?? const [])
-        .whereType<String>()
-        .toList(),
-    pending: (json['pending'] as List? ?? const [])
-        .whereType<String>()
-        .toList(),
+    sources: listValue(json['sources']).whereType<String>().toList(),
+    pending: listValue(json['pending']).whereType<String>().toList(),
     failures: {
-      for (final entry in (json['failures'] as Map? ?? const {}).entries)
-        entry.key as String: '${entry.value}',
+      for (final entry in mapValue(json['failures']).entries)
+        entry.key: '${entry.value}',
     },
-    warning: json['warning'] as String? ?? '',
+    warning: stringValue(json['warning']),
     total: intValue(json['total']),
     done: intValue(json['done']),
     finished: json['finished'] == true,

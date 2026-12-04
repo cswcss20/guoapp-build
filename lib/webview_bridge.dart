@@ -374,18 +374,39 @@ try {
   /// 打开应用内验证页，通过后把 Cookie / UA 与回环端口交给核心。
   ///
   /// 返回 false 表示当前平台不支持、没有可用验证地址，或用户取消了验证。
-  static Future<bool> verifySource(AppRepository repo, String source) async {
-    if (!supported) return false;
+  static Future<bool> verifySource(AppRepository repo, String source) async =>
+      await verifySourceDetailed(repo, source) == VerifyOutcome.success;
+
+  /// [verifySource] 的詳細版：分清成功／跳過／逾時／取消／不可用，
+  /// 供「一鍵驗證」逐個排隊時決定繼續定停。
+  ///
+  /// [timeout] 非 null 時驗證頁逾時自動收起回 [VerifyOutcome.timedOut]；
+  /// [progressLabel] 非 null 時驗證頁標題顯示進度（如「正在驗證 3/38 ·
+  /// 模組名」）並多一個「跳過」掣回 [VerifyOutcome.skipped]。用戶撳
+  /// 取消／系統返回回 [VerifyOutcome.cancelled]（排隊方應停隊）。
+  static Future<VerifyOutcome> verifySourceDetailed(
+    AppRepository repo,
+    String source, {
+    Duration? timeout,
+    String? progressLabel,
+  }) async {
+    if (!supported) return VerifyOutcome.unavailable;
     final url = await repo.sourceChallengeUrl(source);
-    if (url.isEmpty) return false;
+    if (url.isEmpty) return VerifyOutcome.unavailable;
     final navigator = navigatorKey?.currentState;
-    if (navigator == null) return false;
+    if (navigator == null) return VerifyOutcome.unavailable;
     final result = await navigator.push<_ChallengeResult>(
       MaterialPageRoute<_ChallengeResult>(
-        builder: (_) => _ChallengePage(url: url, source: source),
+        builder: (_) => _ChallengePage(
+          url: url,
+          source: source,
+          timeout: timeout,
+          progressLabel: progressLabel,
+        ),
       ),
     );
-    if (result == null) return false;
+    if (result == null) return VerifyOutcome.cancelled;
+    if (result.outcome != VerifyOutcome.success) return result.outcome;
     final port = await _ensureServer();
     await repo.registerWebViewBridge(
       port: port,
@@ -394,7 +415,7 @@ try {
       cookies: result.cookies,
       userAgent: result.userAgent,
     );
-    return true;
+    return VerifyOutcome.success;
   }
 
   /// 把已经在别的验证页拿到的 Cookie / UA 登记给核心桥接（例如模块卡上的
@@ -578,11 +599,34 @@ abstract final class VerifyPageGuard {
   );
 }
 
+/// 驗證頁一次開啟的結果（[WebViewBridge.verifySourceDetailed] 用）。
+enum VerifyOutcome {
+  /// 通過驗證，Cookie / UA 已交回橋接。
+  success,
+
+  /// 用戶撳「跳過」（只喺排隊模式出現），冇保存。
+  skipped,
+
+  /// 逾時自動收起，冇保存。
+  timedOut,
+
+  /// 用戶撳取消／系統返回，冇保存（排隊方應停隊）。
+  cancelled,
+
+  /// 平台不支持／冇驗證地址／冇導航器，根本冇開到頁。
+  unavailable,
+}
+
 class _ChallengeResult {
-  const _ChallengeResult(this.cookies, this.userAgent);
+  const _ChallengeResult(
+    this.cookies,
+    this.userAgent, {
+    this.outcome = VerifyOutcome.success,
+  });
 
   final String cookies;
   final String userAgent;
+  final VerifyOutcome outcome;
 }
 
 /// 整屏验证页：用户在这里过完人机挑战，页面轮询 Cookie，
@@ -591,10 +635,22 @@ class _ChallengeResult {
 /// 站方反侦测脚本的弹窗与外跳不会把验证劫走。
 /// 与 modules 的浏览器验证页同一套做法，只是地址由站源决定、结果交给核心桥接。
 class _ChallengePage extends StatefulWidget {
-  const _ChallengePage({required this.url, required this.source});
+  const _ChallengePage({
+    required this.url,
+    required this.source,
+    this.timeout,
+    this.progressLabel,
+  });
 
   final String url;
   final String source;
+
+  /// 非 null 時逾時自動收起（回 timedOut），排隊驗證用。
+  final Duration? timeout;
+
+  /// 非 null 時標題顯示排隊進度並出「跳過」掣，排隊驗證用；
+  /// null 時同單次驗證完全一樣。
+  final String? progressLabel;
 
   @override
   State<_ChallengePage> createState() => _ChallengePageState();
@@ -603,6 +659,7 @@ class _ChallengePage extends StatefulWidget {
 class _ChallengePageState extends State<_ChallengePage> {
   InAppWebViewController? _controller;
   Timer? _poll;
+  Timer? _timeoutTimer;
   bool _busy = false;
   bool _done = false;
   String _status = '';
@@ -615,12 +672,26 @@ class _ChallengePageState extends State<_ChallengePage> {
   void initState() {
     super.initState();
     _status = zh('请在下方页面完成人机验证；通过后会自动保存并继续。');
+    final timeout = widget.timeout;
+    if (timeout != null) {
+      _timeoutTimer = Timer(timeout, () => _finish(VerifyOutcome.timedOut));
+    }
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _timeoutTimer?.cancel();
     super.dispose();
+  }
+
+  /// 非成功收尾（跳過／逾時）：冇保存任何嘢，直接帶結果收起。
+  void _finish(VerifyOutcome outcome) {
+    if (_done || !mounted) return;
+    _done = true;
+    _poll?.cancel();
+    _timeoutTimer?.cancel();
+    Navigator.of(context).pop(_ChallengeResult('', '', outcome: outcome));
   }
 
   void _setStatus(String text) {
@@ -696,7 +767,11 @@ class _ChallengePageState extends State<_ChallengePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(zh('完成人机验证')),
+        title: Text(
+          widget.progressLabel != null
+              ? zh(widget.progressLabel!)
+              : zh('完成人机验证'),
+        ),
         leading: IconButton(
           onPressed: () => Navigator.of(context).pop(),
           tooltip: zh('取消'),
@@ -760,6 +835,18 @@ class _ChallengePageState extends State<_ChallengePage> {
                       label: Text(zh('完成验证')),
                     ),
                   ),
+                  // 排隊模式（progressLabel 非 null）多一個「跳過」：
+                  // 跳過呢個模組繼續下一個；「取消」就係停成隊。
+                  if (widget.progressLabel != null) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _finish(VerifyOutcome.skipped),
+                        icon: const Icon(Icons.skip_next_rounded),
+                        label: Text(zh('跳過')),
+                      ),
+                    ),
+                  ],
                   const SizedBox(width: 12),
                   Expanded(
                     child: OutlinedButton.icon(
