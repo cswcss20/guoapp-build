@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -128,6 +129,37 @@ class _ModulesPageState extends State<ModulesPage>
   late final _tabs = TabController(length: _tabLabels.length, vsync: this)
     ..addListener(_tabChanged);
   List<SourceModule>? _modules;
+
+  /// 健康檢查結果：模組 id → (成功, 延遲毫秒)；未檢查唔喺入面。
+  final _health = <String, (bool, int)>{};
+  bool _checkingHealth = false;
+
+  Future<void> _checkHealth() async {
+    final modules = _modules;
+    if (modules == null || _checkingHealth) return;
+    setState(() => _checkingHealth = true);
+    final installed = modules.where((m) => m.installed).toList();
+    final latency = {..._store.sourceLatency};
+    for (final module in installed) {
+      if (!mounted) return;
+      final watch = Stopwatch()..start();
+      var ok = false;
+      try {
+        final categories = await _repository
+            .categories(module.id, force: true)
+            .timeout(const Duration(seconds: 15));
+        ok = categories.isNotEmpty;
+      } catch (_) {
+        ok = false;
+      }
+      watch.stop();
+      final ms = watch.elapsedMilliseconds;
+      if (ok) latency[module.id] = ms;
+      if (mounted) setState(() => _health[module.id] = (ok, ms));
+    }
+    await saveSetting(context, () => _store.setSourceLatency(latency));
+    if (mounted) setState(() => _checkingHealth = false);
+  }
   List<String>? _moving;
   String? _error;
   ModuleStore? _index;
@@ -361,6 +393,16 @@ class _ModulesPageState extends State<ModulesPage>
     }
     await _install(await _repository.prepareModule(file: location));
   });
+
+  /// 桌面拖拽導入：將模組 zip 拖入模組頁即安裝（Windows/macOS/Linux）。
+  Future<void> _installDropped(List<String> paths) async {
+    for (final dropped in paths) {
+      if (!dropped.toLowerCase().endsWith('.zip')) continue;
+      await _run(() async {
+        await _install(await _repository.prepareModule(file: dropped));
+      });
+    }
+  }
 
   Future<void> _installAddress() async {
     final address = await showDialog<String>(
@@ -605,6 +647,7 @@ class _ModulesPageState extends State<ModulesPage>
     }
     Widget card(SourceModule module) => _InstalledCard(
       module: module,
+      health: _health[module.id],
       update: _updateFor(module, latest[module.id]),
       enabled: _store.sourceEnabled(module.id),
       onToggle: _toggleFor(module),
@@ -990,6 +1033,30 @@ class _ModulesPageState extends State<ModulesPage>
               title: Text(zh('模块')),
               actions: [
                 IconButton(
+                  icon: _checkingHealth
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.monitor_heart_outlined),
+                  tooltip: zh('健康检查'),
+                  onPressed: _checkingHealth ? null : _checkHealth,
+                ),
+                IconButton(
+                  icon: Icon(
+                    _store.sortSourcesByLatency
+                        ? Icons.sort_rounded
+                        : Icons.sort_outlined,
+                  ),
+                  tooltip: zh('按延迟排序站源'),
+                  onPressed: () => saveSetting(
+                    context,
+                    () => _store.setSortSourcesByLatency(
+                      !_store.sortSourcesByLatency,
+                    ),
+                  ),
+                ),
+                IconButton(
                   icon: const Icon(Icons.key_outlined),
                   tooltip: zh('登入與驗證'),
                   onPressed: () => openPage<void>(
@@ -1005,7 +1072,14 @@ class _ModulesPageState extends State<ModulesPage>
                 child: _tabBar(),
               ),
             ),
-            body: _body(),
+            body: DropTarget(
+              onDragDone: (details) => unawaited(
+                _installDropped([
+                  for (final file in details.files) file.path,
+                ]),
+              ),
+              child: _body(),
+            ),
           ),
   );
 }
@@ -1225,6 +1299,7 @@ class _BrowserVerifyButton extends StatelessWidget {
 class _InstalledCard extends StatelessWidget {
   const _InstalledCard({
     required this.module,
+    this.health,
     required this.update,
     required this.enabled,
     required this.onToggle,
@@ -1235,6 +1310,7 @@ class _InstalledCard extends StatelessWidget {
     this.onLibrarySync,
   });
   final SourceModule module;
+  final (bool, int)? health;
   final LocalStore store;
   final ModuleIndexEntry? update;
   final bool enabled;
@@ -1254,6 +1330,14 @@ class _InstalledCard extends StatelessWidget {
       version: module.version,
       id: module.id,
       body: [
+        if (health case final (ok, ms)?)
+          Text(
+            zh(ok ? '健康 · ${ms}ms' : '无响应 · ${ms}ms'),
+            style: TextStyle(
+              color: ok ? colors.primary : colors.error,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         if (module.error.isNotEmpty)
           Text(module.error, style: TextStyle(color: colors.error))
         else ...[
@@ -1291,6 +1375,62 @@ class _InstalledCard extends StatelessWidget {
       actions: television
           ? const []
           : [
+              FocusRing(
+                radius: 20,
+                child: IconButton.filledTonal(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: zh(
+                    store.pinnedSources.contains(module.id)
+                        ? '取消置顶'
+                        : '置顶到源栏最前',
+                  ),
+                  onPressed: () async {
+                    final pinned = [...store.pinnedSources];
+                    if (pinned.contains(module.id)) {
+                      pinned.remove(module.id);
+                    } else {
+                      pinned.insert(0, module.id);
+                    }
+                    await saveSetting(
+                      context,
+                      () => store.setPinnedSources(pinned),
+                    );
+                  },
+                  icon: Icon(
+                    store.pinnedSources.contains(module.id)
+                        ? Icons.push_pin_rounded
+                        : Icons.push_pin_outlined,
+                  ),
+                ),
+              ),
+              FocusRing(
+                radius: 20,
+                child: IconButton.filledTonal(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: zh(
+                    store.collapsedSources.contains(module.id)
+                        ? '取消收起'
+                        : '收起（探索不显示，搜索仍可选）',
+                  ),
+                  onPressed: () async {
+                    final collapsed = [...store.collapsedSources];
+                    if (collapsed.contains(module.id)) {
+                      collapsed.remove(module.id);
+                    } else {
+                      collapsed.add(module.id);
+                    }
+                    await saveSetting(
+                      context,
+                      () => store.setCollapsedSources(collapsed),
+                    );
+                  },
+                  icon: Icon(
+                    store.collapsedSources.contains(module.id)
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_outlined,
+                  ),
+                ),
+              ),
               if (update != null) ...[
                 FocusRing(
                   radius: 20,

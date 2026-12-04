@@ -57,7 +57,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   int? _profileEpoch;
   var _television = false;
   var _phone = false;
-  (Color, bool, bool)? _themeKey;
+  (Color, bool, bool, bool)? _themeKey;
   CoverBlur? _coverBlur;
   late (ThemeData, ThemeData) _themes;
 
@@ -301,15 +301,22 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     final chineseScript = store?.chineseScript ?? 'traditional';
     ChineseScript.mode = chineseScript;
     final pureBlack = store?.pureBlack ?? false;
-    if ((seed, television, pureBlack) != _themeKey) {
-      _themeKey = (seed, television, pureBlack);
+    final bundledFont = store?.useBundledFont ?? true;
+    if ((seed, television, pureBlack, bundledFont) != _themeKey) {
+      _themeKey = (seed, television, pureBlack, bundledFont);
       _themes = (
-        AppTheme.build(seed, Brightness.light, television: television),
+        AppTheme.build(
+          seed,
+          Brightness.light,
+          television: television,
+          bundledFont: bundledFont,
+        ),
         AppTheme.build(
           seed,
           Brightness.dark,
           television: television,
           pureBlack: pureBlack,
+          bundledFont: bundledFont,
         ),
       );
     }

@@ -14,13 +14,18 @@ import '../widgets/choice_panel.dart';
 /// lands in 图片 even if it is also comic/adult; a comic source lands in
 /// 漫画 even if it is also adult. The order inside each group follows
 /// [sources].
-List<ChoiceGroup<String>> sourceGroups(List<SourceSite> sources) {
+List<ChoiceGroup<String>> sourceGroups(
+  List<SourceSite> sources, {
+  bool showAdult = true,
+}) {
   final normal = <ChoiceOption<String>>[];
   final adult = <ChoiceOption<String>>[];
   final comic = <ChoiceOption<String>>[];
   final image = <ChoiceOption<String>>[];
   final novel = <ChoiceOption<String>>[];
   for (final source in sources) {
+    // 綠色模式（顯示成人內容關閉）：adult 源一律唔入選源清單
+    if (!showAdult && source.adult) continue;
     final option = ChoiceOption(source.id, source.name);
     if (source.novel) {
       novel.add(option);
@@ -47,7 +52,10 @@ Future<void> pickSource(BuildContext anchor, LocalStore store) async {
   final value = await showChoicePanel<String>(
     context: anchor,
     title: '全部站源',
-    groups: sourceGroups(store.exploreSources),
+    groups: sourceGroups(
+      store.exploreSources,
+      showAdult: store.showAdultContent,
+    ),
     selected: store.source,
     grid: ChoiceGrid.sources,
     action: (

@@ -689,13 +689,35 @@ class LocalStore extends ChangeNotifier {
 
   bool allowsSource(String source) =>
       !locked && SourceSite.isAvailable(source) && sourceEnabled(source);
-  List<SourceSite> get sources =>
-      SourceSite.values.where((site) => allowsSource(site.id)).toList();
+  List<SourceSite> get sources {
+    final pinned = pinnedSources;
+    final latency = sortSourcesByLatency ? sourceLatency : const {};
+    final list = SourceSite.values
+        .where((site) => allowsSource(site.id))
+        .toList();
+    if (pinned.isEmpty && latency.isEmpty) return list;
+    list.sort((a, b) {
+      final ai = pinned.indexOf(a.id);
+      final bi = pinned.indexOf(b.id);
+      if (ai >= 0 && bi >= 0) return ai.compareTo(bi);
+      if (ai >= 0) return -1;
+      if (bi >= 0) return 1;
+      final al = latency[a.id];
+      final bl = latency[b.id];
+      if (al != null && bl != null) return al.compareTo(bl);
+      if (al != null) return -1;
+      if (bl != null) return 1;
+      return 0;
+    });
+    return list;
+  }
 
   /// 探索頁可選的來源：申報了 live 的直播模組改由直播區進入，
-  /// 唔喺探索頁來源清單重複出現（模組商店照舊列出）。
-  List<SourceSite> get exploreSources =>
-      sources.where((site) => !site.live).toList();
+  /// 唔喺探索頁來源清單重複出現（模組商店照舊列出）；收起嘅
+  /// 源亦唔出現（搜尋仍可揀，見 [sources]）。
+  List<SourceSite> get exploreSources => sources
+      .where((site) => !site.live && !collapsedSources.contains(site.id))
+      .toList();
   List<SourceSite> get permittedSources => [
     if (!locked) ...SourceSite.values,
   ];
@@ -721,6 +743,37 @@ class LocalStore extends ChangeNotifier {
 
   List<String> get sourceOrder =>
       _list(_settings['sourceOrder']).whereType<String>().toList();
+
+  /// 源欄置頂：排喺所有站源最前（按清單次序）。
+  List<String> get pinnedSources =>
+      _list(_settings['pinnedSources']).whereType<String>().toList();
+
+  /// 源欄收起：唔喺探索選源出現，但搜尋仍可揀。
+  List<String> get collapsedSources =>
+      _list(_settings['collapsedSources']).whereType<String>().toList();
+
+  Future<void> setPinnedSources(List<String> ids) =>
+      _setting('pinnedSources', ids);
+  Future<void> setCollapsedSources(List<String> ids) =>
+      _setting('collapsedSources', ids);
+
+  /// 健康檢查量到嘅站源延遲（毫秒）：冇量過嘅唔喺入面。
+  Map<String, int> get sourceLatency => switch (_settings['sourceLatency']) {
+    final Map raw => {
+      for (final entry in raw.entries)
+        if (entry.key is String && entry.value is num)
+          entry.key as String: (entry.value as num).round(),
+    },
+    _ => const {},
+  };
+
+  Future<void> setSourceLatency(Map<String, int> value) =>
+      _setting('sourceLatency', value);
+
+  /// 按健康檢查延遲排站源（置頂仍然最前）。
+  bool get sortSourcesByLatency => _flag('sortSourcesByLatency', false);
+  Future<void> setSortSourcesByLatency(bool value) =>
+      _setting('sortSourcesByLatency', value);
 
   Future<void> setSourceOrder(List<String> order) {
     if (order.any((id) => !validSourceId(id))) {
@@ -1002,6 +1055,25 @@ class LocalStore extends ChangeNotifier {
   bool get heroResume => _flag('heroResume', true);
   bool get heroFeatured => _flag('heroFeatured', true);
   bool get pureBlack => _flag('pureBlack', false);
+
+  /// 顯示成人內容（18+ 片源）：關閉即綠色模式——限制級站源喺
+  /// 選源/搜尋/直播入面隱藏。預設開（同舊行為一致）。
+  bool get showAdultContent => _flag('showAdultContent', true);
+
+  /// 內置思源黑體：關閉改用系統原生字體。
+  bool get useBundledFont => _flag('useBundledFont', true);
+
+  /// 漫畫閱讀模式：'single' 單頁 / 'dual' 雙頁 / 'scroll' 條漫。
+  String get comicReadMode {
+    final value = _settings['comicReadMode'];
+    return value == 'single' || value == 'dual' ? value as String : 'scroll';
+  }
+
+  /// 漫畫自動翻頁間隔（秒）。
+  int get comicAutoInterval {
+    final value = _settings['comicAutoInterval'];
+    return value is int && value >= 2 && value <= 30 ? value : 5;
+  }
   bool get blurCoversButton => _flag('blurCoversButton', false);
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
     final String mode when coverBlurLaunchModes.containsKey(mode) => mode,
@@ -1433,6 +1505,14 @@ class LocalStore extends ChangeNotifier {
   Future<void> setHeroResume(bool value) => _setting('heroResume', value);
   Future<void> setHeroFeatured(bool value) => _setting('heroFeatured', value);
   Future<void> setPureBlack(bool value) => _setting('pureBlack', value);
+  Future<void> setShowAdultContent(bool value) =>
+      _setting('showAdultContent', value);
+  Future<void> setUseBundledFont(bool value) =>
+      _setting('useBundledFont', value);
+  Future<void> setComicReadMode(String value) =>
+      _setting('comicReadMode', value);
+  Future<void> setComicAutoInterval(int value) =>
+      _setting('comicAutoInterval', value);
   Future<void> setBlurCoversButton(bool value) =>
       _setting('blurCoversButton', value);
   Future<void> setBlurCoversLaunch(String value) =>

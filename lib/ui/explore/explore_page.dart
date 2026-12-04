@@ -198,7 +198,7 @@ class ExplorePageState extends State<ExplorePage> {
         BarButton(
           icon: Icons.live_tv_rounded,
           tooltip: zh('直播'),
-          onPressed: () => unawaited(openLive(context, store: widget.store)),
+          onPressed: () => unawaited(openLive(context, store: widget.store, greenMode: !widget.store.showAdultContent)),
         ),
         if (desktop)
           BarButton(

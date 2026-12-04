@@ -31,6 +31,7 @@ abstract final class AppTheme {
     Brightness brightness, {
     required bool television,
     bool pureBlack = false,
+    bool bundledFont = true,
   }) {
     final white = seed == Colors.white;
     var seeded = ColorScheme.fromSeed(
@@ -82,7 +83,7 @@ abstract final class AppTheme {
     final theme = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      fontFamily: 'NotoSansTC',
+      fontFamily: bundledFont ? 'NotoSansTC' : null,
       fontFamilyFallback: const [
         'Noto Sans TC',
         'PingFang TC',

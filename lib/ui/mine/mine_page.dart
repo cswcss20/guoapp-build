@@ -76,7 +76,7 @@ class MinePage extends StatelessWidget {
       _Entry(
         icon: Icons.live_tv_rounded,
         title: '直播',
-        onTap: () => unawaited(openLive(context, store: store)),
+        onTap: () => unawaited(openLive(context, store: store, greenMode: !store.showAdultContent)),
       ),
       if (store.canDownload)
         _Entry(

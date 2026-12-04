@@ -8,12 +8,18 @@ class GroupCard extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainer,
-    borderRadius: BorderRadius.circular(20),
-    clipBehavior: Clip.antiAlias,
-    child: Column(children: children),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
 }
 
 class SettingsTile extends StatelessWidget {
@@ -50,10 +56,10 @@ class SettingsTile extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: colors.secondaryContainer,
+                  color: colors.primaryContainer,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon, size: 22, color: colors.onSecondaryContainer),
+                child: Icon(icon, size: 22, color: colors.onPrimaryContainer),
               ),
         title: Text(zh(title)),
         subtitle: subtitle == null ? null : Text(zh(subtitle!)),

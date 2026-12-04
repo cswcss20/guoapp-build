@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../local_store.dart';
 import '../../models.dart';
@@ -37,12 +38,24 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   final _zoomedPages = <int>{};
   String? _error;
   bool _loading = true;
-  bool _paged = false;
+
+  /// 閱讀模式：'scroll' 條漫 / 'single' 單頁 / 'dual' 雙頁，持久化
+  /// 喺設定（comicReadMode），所有漫畫模組共用。
+  late String _mode = widget.store.comicReadMode;
+  bool get _paged => _mode != 'scroll';
+  bool get _dual => _mode == 'dual';
+  bool _fullscreen = false;
+  bool _autoPlay = false;
+  late int _autoInterval = widget.store.comicAutoInterval;
+  Timer? _autoTimer;
   int _currentPage = 0;
   int _generation = 0;
   final _scrollController = ScrollController();
   PageController? _pageController;
   Timer? _saveTimer;
+
+  int get _spreadCount => (_pages.length + 1) ~/ 2;
+  int get _currentSpread => _dual ? _currentPage ~/ 2 : _currentPage;
 
   Episode get _episode => widget.episodes[_chapterIndex];
   bool get _hasPrevious => _chapterIndex > 0;
@@ -67,6 +80,12 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _autoTimer?.cancel();
+    if (_fullscreen) {
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+      );
+    }
     _saveProgress();
     _scrollController.dispose();
     _pageController?.dispose();
@@ -104,7 +123,9 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
         _currentPage = startPage;
       });
       _pageController?.dispose();
-      _pageController = PageController(initialPage: startPage);
+      _pageController = PageController(
+        initialPage: _dual ? startPage ~/ 2 : startPage,
+      );
       _ensurePage(startPage);
       _prefetch(startPage);
       _saveProgress();
@@ -224,17 +245,127 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     if (changed) setState(() {});
   }
 
-  void _toggleMode() {
+  void _setMode(String mode) {
+    if (mode == _mode) return;
     _zoomedPages.clear();
-    setState(() => _paged = !_paged);
+    setState(() => _mode = mode);
+    unawaited(widget.store.setComicReadMode(mode));
     if (_paged) {
       _pageController?.dispose();
-      _pageController = PageController(initialPage: _currentPage);
+      _pageController = PageController(
+        initialPage: _dual ? _currentPage ~/ 2 : _currentPage,
+      );
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _scrollToPage(_currentPage, animate: false);
       });
     }
+  }
+
+  void _toggleFullscreen() {
+    setState(() => _fullscreen = !_fullscreen);
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        _fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      ),
+    );
+  }
+
+  void _toggleAutoPlay() {
+    setState(() => _autoPlay = !_autoPlay);
+    _autoTimer?.cancel();
+    if (!_autoPlay) return;
+    _autoTimer = Timer.periodic(Duration(seconds: _autoInterval), (_) {
+      if (!mounted || _pages.isEmpty) return;
+      _advancePage();
+    });
+  }
+
+  void _setAutoInterval(int seconds) {
+    setState(() => _autoInterval = seconds);
+    unawaited(widget.store.setComicAutoInterval(seconds));
+    if (_autoPlay) {
+      _autoTimer?.cancel();
+      _autoTimer = Timer.periodic(Duration(seconds: seconds), (_) {
+        if (!mounted || _pages.isEmpty) return;
+        _advancePage();
+      });
+    }
+  }
+
+  void _advancePage() {
+    if (_paged) {
+      final controller = _pageController;
+      if (controller == null || !controller.hasClients) return;
+      final max = _dual ? _spreadCount - 1 : _pages.length - 1;
+      if (_currentSpread >= max) {
+        if (_hasNext) {
+          _switchChapter(_chapterIndex + 1);
+        } else {
+          _toggleAutoPlay();
+        }
+        return;
+      }
+      unawaited(
+        controller.nextPage(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        ),
+      );
+    } else {
+      if (_currentPage + 1 >= _pages.length) {
+        if (_hasNext) {
+          _switchChapter(_chapterIndex + 1);
+        } else {
+          _toggleAutoPlay();
+        }
+        return;
+      }
+      _scrollToPage(_currentPage + 1);
+    }
+  }
+
+  void _stepPage(int delta) {
+    if (_paged) {
+      final controller = _pageController;
+      if (controller == null || !controller.hasClients) return;
+      unawaited(
+        delta > 0
+            ? controller.nextPage(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOut,
+              )
+            : controller.previousPage(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOut,
+              ),
+      );
+    } else {
+      final target = (_currentPage + delta).clamp(0, _pages.length - 1);
+      _scrollToPage(target);
+    }
+  }
+
+  Future<void> _showChapterList() async {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: widget.episodes.length,
+          itemBuilder: (context, index) => ListTile(
+            title: Text(
+              zh(widget.episodes[index].title),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            selected: index == _chapterIndex,
+            onTap: () => Navigator.pop(sheetContext, index),
+          ),
+        ),
+      ),
+    );
+    if (picked != null && picked != _chapterIndex) _switchChapter(picked);
   }
 
   Widget _pageContent(int index, {required bool scrollable}) {
@@ -326,10 +457,23 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
       physics: _zoomedPages.isEmpty
           ? const PageScrollPhysics()
           : const NeverScrollableScrollPhysics(),
-      itemCount: _pages.length,
-      onPageChanged: _setCurrentPage,
+      itemCount: _dual ? _spreadCount : _pages.length,
+      onPageChanged: (index) =>
+          _setCurrentPage(_dual ? index * 2 : index),
       itemBuilder: (context, index) {
-        return _pageContent(index, scrollable: true);
+        if (!_dual) return _pageContent(index, scrollable: true);
+        final left = index * 2;
+        final right = left + 1;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _pageContent(left, scrollable: true)),
+            if (right < _pages.length)
+              Expanded(child: _pageContent(right, scrollable: true))
+            else
+              const Expanded(child: SizedBox.shrink()),
+          ],
+        );
       },
     );
   }
@@ -361,29 +505,160 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     );
   }
 
+  Widget _modeButton(String mode, String label, IconData icon) {
+    final selected = _mode == mode;
+    return TextButton.icon(
+      onPressed: _pages.isEmpty ? null : () => _setMode(mode),
+      icon: Icon(icon, size: 16),
+      label: Text(zh(label)),
+      style: TextButton.styleFrom(
+        foregroundColor: selected ? Colors.black : Colors.white70,
+        backgroundColor: selected ? Colors.white : Colors.transparent,
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+  }
+
+  Widget _bottomBar() {
+    return Material(
+      color: Colors.black,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 4,
+                children: [
+                  _modeButton('single', '单页', Icons.view_carousel_rounded),
+                  _modeButton('dual', '双页', Icons.view_column_rounded),
+                  _modeButton('scroll', '条漫', Icons.view_day_rounded),
+                ],
+              ),
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: zh('上一话'),
+                    onPressed: _hasPrevious
+                        ? () => _switchChapter(_chapterIndex - 1)
+                        : null,
+                    color: Colors.white,
+                    icon: const Icon(Icons.skip_previous_rounded),
+                  ),
+                  IconButton(
+                    tooltip: zh('上一页'),
+                    onPressed: _currentPage > 0 ? () => _stepPage(-1) : null,
+                    color: Colors.white,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${_currentPage + 1} / ${_pages.length}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                  PopupMenuButton<int>(
+                    tooltip: zh('自动播放间隔'),
+                    initialValue: _autoInterval,
+                    onSelected: _setAutoInterval,
+                    itemBuilder: (context) => [
+                      for (final seconds in const [3, 5, 8, 12])
+                        PopupMenuItem(
+                          value: seconds,
+                          child: Text(zh('$seconds 秒')),
+                        ),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        '${_autoInterval}s',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: zh(_autoPlay ? '暂停自动播放' : '自动播放'),
+                    onPressed: _toggleAutoPlay,
+                    color: _autoPlay ? Colors.amber : Colors.white,
+                    icon: Icon(
+                      _autoPlay
+                          ? Icons.pause_circle_rounded
+                          : Icons.play_circle_rounded,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: zh('下一页'),
+                    onPressed: _currentPage + 1 < _pages.length
+                        ? () => _stepPage(1)
+                        : null,
+                    color: Colors.white,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                  IconButton(
+                    tooltip: zh('下一话'),
+                    onPressed: _hasNext
+                        ? () => _switchChapter(_chapterIndex + 1)
+                        : null,
+                    color: Colors.white,
+                    icon: const Icon(Icons.skip_next_rounded),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: Text(
-          '${widget.drama.title} · ${_episode.title}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          IconButton(
-            tooltip: zh(_paged ? '上下滚动' : '左右翻页'),
-            onPressed: _pages.isEmpty ? null : _toggleMode,
-            icon: Icon(
-              _paged ? Icons.view_day_rounded : Icons.view_carousel_rounded,
+      appBar: _fullscreen
+          ? null
+          : AppBar(
+              backgroundColor: Colors.black,
+              foregroundColor: Colors.white,
+              title: Text(
+                '${widget.drama.title} · ${_episode.title}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              actions: [
+                if (_pages.isNotEmpty)
+                  Chip(
+                    label: Text('${_currentPage + 1}/${_pages.length}'),
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: Colors.white24,
+                    labelStyle: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                    ),
+                    side: BorderSide.none,
+                  ),
+                IconButton(
+                  tooltip: zh('目录'),
+                  onPressed: _showChapterList,
+                  icon: const Icon(Icons.list_rounded),
+                ),
+                IconButton(
+                  tooltip: zh('全屏'),
+                  onPressed: _toggleFullscreen,
+                  icon: const Icon(Icons.fullscreen_rounded),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -416,47 +691,15 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
           : _paged
           ? _pagedBody()
           : _scrollBody(),
-      bottomNavigationBar: _pages.isEmpty
-          ? null
-          : Material(
-              color: Colors.black,
-              child: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: zh('上一话'),
-                        onPressed: _hasPrevious
-                            ? () => _switchChapter(_chapterIndex - 1)
-                            : null,
-                        color: Colors.white,
-                        icon: const Icon(Icons.skip_previous_rounded),
-                      ),
-                      Expanded(
-                        child: Text(
-                          '${_currentPage + 1} / ${_pages.length}',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: zh('下一话'),
-                        onPressed: _hasNext
-                            ? () => _switchChapter(_chapterIndex + 1)
-                            : null,
-                        color: Colors.white,
-                        icon: const Icon(Icons.skip_next_rounded),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+      bottomNavigationBar: _pages.isEmpty || _fullscreen ? null : _bottomBar(),
+      floatingActionButton: _fullscreen
+          ? FloatingActionButton.small(
+              onPressed: _toggleFullscreen,
+              backgroundColor: Colors.white24,
+              foregroundColor: Colors.white,
+              child: const Icon(Icons.fullscreen_exit_rounded),
+            )
+          : null,
     );
   }
 }

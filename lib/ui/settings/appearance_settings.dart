@@ -270,6 +270,25 @@ class AppearanceSettings extends StatelessWidget {
         ),
         GroupCard(
           children: [
+            SwitchTile(
+              title: '内建思源黑体（推荐）',
+              subtitle: '全 app 统一思源黑体；关闭改用系统原生字体',
+              value: store.useBundledFont,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setUseBundledFont(value)),
+            ),
+            const Divider(indent: 16, endIndent: 16),
+            SwitchTile(
+              title: '显示成人内容（18+ 片源）',
+              subtitle: '关闭后限制级站源会在选源、搜索与直播中隐藏（绿色模式）',
+              value: store.showAdultContent,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setShowAdultContent(value)),
+            ),
+          ],
+        ),
+        GroupCard(
+          children: [
             SettingsTile(
               title: '界面模式',
               subtitle: displayModes[platformDisplayMode(store.displayMode)]!,

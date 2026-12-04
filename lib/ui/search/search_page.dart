@@ -274,7 +274,9 @@ class _SearchPageState extends State<SearchPage> {
   /// 已被停用唔喺清單入面，保留俾選擇器有得揀）。
   List<SourceSite> get _pickerSources => [
     if (!widget.store.sources.any((site) => site.id == _source.id)) _source,
-    ...widget.store.sources,
+    // 綠色模式（顯示成人內容關閉）：搜尋選擇器唔出 adult 源
+    for (final site in widget.store.sources)
+      if (widget.store.showAdultContent || !site.adult) site,
   ];
 
   /// 勾選咗嘅站源 id，按站源清單次序排（唔存在嘅 id 略過）。

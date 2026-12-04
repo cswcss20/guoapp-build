@@ -266,8 +266,25 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     _tapTimer = Timer(const Duration(milliseconds: 300), _toggleControls);
   }
 
+  DateTime _wheelEpisodeAt = DateTime(2000);
+
   void _wheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    // Ctrl+滾輪切集（桌面），普通滾輪調音量
+    if (HardwareKeyboard.instance.isControlPressed && !_session.locked) {
+      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+        final now = DateTime.now();
+        if (now.difference(_wheelEpisodeAt) <
+            const Duration(milliseconds: 600)) {
+          return;
+        }
+        _wheelEpisodeAt = now;
+        final target = _session.index + (event.scrollDelta.dy > 0 ? 1 : -1);
+        if (target < 0 || target >= _session.detail.episodes.length) return;
+        unawaited(_session.play(target));
+      });
+      return;
+    }
     GestureBinding.instance.pointerSignalResolver.register(
       event,
       (_) => widget.onVolume(event.scrollDelta.dy < 0 ? 5 : -5),
