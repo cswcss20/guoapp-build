@@ -281,6 +281,7 @@ class SourceSite {
     this.image = false,
     this.novel = false,
     this.shortVideo = false,
+    this.origin = '',
   });
   factory SourceSite.fromJson(Map<String, dynamic> json) => SourceSite(
     json['id'] as String? ?? '',
@@ -321,6 +322,7 @@ class SourceSite {
     image: json['image'] == true,
     novel: json['novel'] == true,
     shortVideo: json['shortVideo'] == true,
+    origin: json['origin'] as String? ?? '',
   );
   final String id;
   final String name;
@@ -396,6 +398,10 @@ class SourceSite {
   // 改開全屏豎屏 feed，唔經一般列表/詳情頁；數據仍經
   // catalogPage/resolveMedia。未申報為 false。
   final bool shortVideo;
+  // 安裝來源（核心記錄）：store / builtin / local；空字串代表
+  // 舊安裝未記錄。篩選功能只支援 store/builtin，local 模組的
+  // filters 申報會被忽略（見 SourceCatalog）。
+  final String origin;
 
   /// 實際生效的收藏種類：有申報用申報；有 library 能力但冇申報
   /// 時預設只有 favorites（向後相容舊模組）；冇 library 能力回空。

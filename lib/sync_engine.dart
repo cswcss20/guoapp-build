@@ -260,10 +260,15 @@ class SyncEngine extends ChangeNotifier {
           (pulled['serverTime'] as num?)?.toInt() ?? state.lastPullTs;
       final plan = await store.applySyncItems(remote, epoch: epoch);
       await _applyModulePlan(plan, epoch);
-      // 2) 本地模組清單 diff（有變先標 dirty）。
-      await _refreshModulePayloads();
+      // 2) 本地模組清單 diff（有變先標 dirty）。同步只支援
+      // 商店/內置模組：本機側載模組唔入 payload、唔出墓碑，
+      // 佢哋的追劇/收藏/歷史/設定記錄亦唔推送。
+      final resolved = await _resolveSyncableSources();
+      await _refreshModulePayloads(resolved);
       // 3) Push dirty（分批）。
-      final snapshot = store.syncSnapshot();
+      final snapshot = store.syncSnapshot(
+        syncableSources: resolved.syncable,
+      );
       for (final chunk in chunkSyncItems(snapshot)) {
         await _request(
           'POST',
@@ -299,22 +304,73 @@ class SyncEngine extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _refreshModulePayloads() async {
+  /// 解析可同步的模組來源集合：內置永遠可同步；有安裝來源
+  /// 記錄（本地記錄優先，其次核心記錄）按記錄；冇記錄的舊
+  /// 安裝按商店索引推斷（喺索引入面當 store，唔喺當 local）。
+  /// 商店索引攞唔到時退回記錄+內置，推斷唔到的舊安裝今輪
+  /// 當 local 排除（唔出墓碑，唔會誤刪其他裝置的模組）。
+  Future<({Set<String> syncable, Set<String> excluded, List<SourceModule> modules})>
+  _resolveSyncableSources() async {
+    var modules = const <SourceModule>[];
     try {
-      final modules = await repository.modules();
+      modules = await repository.modules();
+    } catch (_) {}
+    var storeIds = <String>{};
+    try {
+      storeIds = {
+        for (final entry in (await _gate.fetchIndex()).entries) entry.id,
+      };
+    } catch (_) {}
+    final syncable = <String>{...storeIds};
+    final excluded = <String>{};
+    for (final entry in store.moduleOrigins.entries) {
+      if (entry.value == 'local') {
+        syncable.remove(entry.key);
+      } else {
+        syncable.add(entry.key);
+      }
+    }
+    for (final module in modules) {
+      if (!module.installed || module.id.isEmpty) continue;
+      final origin = module.bundled
+          ? 'builtin'
+          : (store.moduleOriginOf(module.id) ??
+                (module.origin.isNotEmpty
+                    ? module.origin
+                    : (storeIds.contains(module.id) ? 'store' : 'local')));
+      if (origin == 'local') {
+        excluded.add(module.id);
+        syncable.remove(module.id);
+      } else {
+        syncable.add(module.id);
+      }
+    }
+    return (syncable: syncable, excluded: excluded, modules: modules);
+  }
+
+  Future<void> _refreshModulePayloads(
+    ({Set<String> syncable, Set<String> excluded, List<SourceModule> modules})
+    resolved,
+  ) async {
+    try {
+      final modules = resolved.modules;
       // 防呆：空清單唔好行 diff，瞬時空讀取唔可以 mass-tombstone。
       if (modules.isEmpty) return;
       final order = store.sourceOrder;
       final payloads = <String, String>{};
       for (final module in modules) {
         if (!module.installed || module.id.isEmpty) continue;
+        if (!resolved.syncable.contains(module.id)) continue;
         payloads[module.id] = jsonEncode({
           'version': module.version,
           'enabled': store.sourceEnabled(module.id),
           'order': order.indexOf(module.id),
         });
       }
-      await store.syncTouchModules(payloads);
+      await store.syncTouchModules(
+        payloads,
+        excludedIds: resolved.excluded,
+      );
     } catch (_) {}
   }
 
@@ -332,6 +388,11 @@ class SyncEngine extends ChangeNotifier {
         // 內置模組唔跟同步刪除：每部機都有，舊版本裝置嘅墓碑唔可以
         // 卸載咗佢（核心亦會拒絕）；停用狀態經 enabled payload 同步。
         if (installedModules[id]?.bundled ?? false) continue;
+        // 本機側載模組唔受同步管理：其他裝置（舊版）嘅墓碑唔可以
+        // 卸載咗佢。
+        final localOrigin =
+            store.moduleOriginOf(id) ?? installedModules[id]?.origin ?? '';
+        if (localOrigin == 'local') continue;
         if (!installed.contains(id)) continue;
         try {
           await repository.uninstallModule(id);
@@ -342,17 +403,23 @@ class SyncEngine extends ChangeNotifier {
       // 同步自動安裝行商店閘門（伺服器優先）：鎖定模組會失敗入
       // 日誌，唔會繞過權益；索引攞唔到就逐個退回核心公開路徑。
       Map<String, ModuleIndexEntry> gated = const {};
+      var indexFetched = false;
       try {
         gated = {
           for (final entry in (await _gate.fetchIndex()).entries)
             entry.id: entry,
         };
+        indexFetched = true;
       } catch (_) {}
       for (final item in plan.install) {
         if (store.profileEpoch != epoch || store.locked) return;
         if (installed.contains(item.id)) continue;
+        final entry = gated[item.id];
+        // 同步只支援商店/內置模組：索引入面冇的模組（其他裝置
+        // 側載的）靜默跳過，唔嘗試安裝、唔寫錯誤日誌。索引
+        // 本身攞唔到時先退回核心公開路徑（舊行為）。
+        if (entry == null && indexFetched) continue;
         try {
-          final entry = gated[item.id];
           final prepared = entry != null
               ? await _gate.prepareIndexed(entry)
               : await repository.prepareModule(indexed: item.id);
@@ -364,6 +431,7 @@ class SyncEngine extends ChangeNotifier {
             store,
             prepared,
             enable: payload['enabled'] != false,
+            origin: entry?.bundled == true ? 'builtin' : 'store',
           );
         } catch (error) {
           DiaryService.add('[同步] 安装模块 ${item.id} 失败：$error');

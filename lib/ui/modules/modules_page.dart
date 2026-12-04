@@ -350,21 +350,29 @@ class _ModulesPageState extends State<ModulesPage>
         _show(zh('已解鎖，正在下載 ${entry.name}'));
       }
     }
-    await _run(() async => _install(await _gate.prepareIndexed(entry)));
+    await _run(
+      () async => _install(
+        await _gate.prepareIndexed(entry),
+        origin: entry.bundled ? 'builtin' : 'store',
+      ),
+    );
   }
 
-  Future<void> _install(SourceModule module) async {
+  Future<void> _install(SourceModule module, {String origin = ''}) async {
     if (!mounted) return;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (_) => _ModuleDialog(module: module, install: true),
     );
     if (accepted != true) return;
-    _show(await _applyInstall(module) ?? zh('${module.name} 已安装'));
+    _show(
+      await _applyInstall(module, origin: origin) ??
+          zh('${module.name} 已安装'),
+    );
   }
 
-  Future<String?> _applyInstall(SourceModule module) =>
-      applyModuleInstall(_repository, _store, module);
+  Future<String?> _applyInstall(SourceModule module, {String origin = ''}) =>
+      applyModuleInstall(_repository, _store, module, origin: origin);
 
   Future<void> _installAll(List<ModuleIndexEntry> entries) async {
     final gate = _gate;
@@ -423,7 +431,10 @@ class _ModulesPageState extends State<ModulesPage>
       );
       await File(location).writeAsBytes(await file.readAsBytes());
     }
-    await _install(await _repository.prepareModule(file: location));
+    await _install(
+      await _repository.prepareModule(file: location),
+      origin: 'local',
+    );
   });
 
   /// 桌面拖拽導入：將模組 zip 拖入模組頁即安裝（Windows/macOS/Linux）。
@@ -431,7 +442,10 @@ class _ModulesPageState extends State<ModulesPage>
     for (final dropped in paths) {
       if (!dropped.toLowerCase().endsWith('.zip')) continue;
       await _run(() async {
-        await _install(await _repository.prepareModule(file: dropped));
+        await _install(
+          await _repository.prepareModule(file: dropped),
+          origin: 'local',
+        );
       });
     }
   }
@@ -443,7 +457,10 @@ class _ModulesPageState extends State<ModulesPage>
     );
     if (address == null || address.isEmpty) return;
     await _run(
-      () async => _install(await _repository.prepareModule(url: address)),
+      () async => _install(
+        await _repository.prepareModule(url: address),
+        origin: 'local',
+      ),
     );
   }
 

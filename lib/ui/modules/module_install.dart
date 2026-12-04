@@ -14,8 +14,14 @@ Future<String?> applyModuleInstall(
   LocalStore store,
   SourceModule module, {
   bool enable = true,
+  String origin = '',
 }) async {
-  final id = await repository.installModule(module.token);
+  final id = await repository.installModule(module.token, origin: origin);
+  // 記錄安裝來源（store/builtin/local）：同步同篩選功能只支援
+  // store/builtin，本機側載模組一律排除。核心亦會寫一份 sidecar。
+  if (origin.isNotEmpty) {
+    await store.recordModuleOrigin(id, origin);
+  }
   if (enable && !module.installed) {
     await store.setSourceEnabled(id, true);
   }
@@ -52,6 +58,7 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
         store,
         await gate.prepareIndexed(entry),
         enable: enable,
+        origin: entry.bundled ? 'builtin' : 'store',
       );
       succeeded++;
       if (warning != null) notices.add(warning);

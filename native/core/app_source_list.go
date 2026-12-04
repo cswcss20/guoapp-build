@@ -35,6 +35,8 @@ type nativeSourceInfo struct {
 	Image           bool                 `json:"image,omitempty"`
 	Novel           bool                 `json:"novel,omitempty"`
 	ShortVideo      bool                 `json:"shortVideo,omitempty"`
+	// Origin 是安裝來源（store/builtin/local，空=舊安裝未記錄）。
+	Origin string `json:"origin,omitempty"`
 }
 
 func (engine *nativeEngine) sourceList() []nativeSourceInfo {
@@ -54,6 +56,7 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 			BaseURL: descriptor.BaseURL, Hosts: descriptor.Hosts, Auth: descriptor.Auth, Settings: descriptor.Settings,
 			DetailActions: descriptor.DetailActions, BrowserFetch: descriptor.BrowserFetch, VerifyURL: descriptor.VerifyURL,
 			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortVideo: descriptor.ShortVideo,
+			Origin: engine.downloader.moduleOrigin(id),
 		}
 		_, search := providerAs[Searcher](p)
 		_, warningSearch := providerAs[WarningSearcher](p)

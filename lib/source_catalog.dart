@@ -23,6 +23,40 @@ class SourceCatalog {
   List<RankingBoard> _boards = const [];
   final _library = <String, Drama>{};
 
+  /// 商店索引 id 快取（全域共用，30 分鐘）：舊安裝冇來源記錄時
+  /// 用嚟推斷模組係咪商店模組。攞唔到索引唔快取失敗，下次再試。
+  static Set<String>? _storeIds;
+  static DateTime? _storeIdsAt;
+
+  /// 篩選功能只支援商店/內置模組：本機側載（local）模組的
+  /// filters 申報一律忽略（唔顯示篩選列、唔傳篩選選擇）。
+  /// 來源未記錄的舊安裝按商店索引推斷；索引攞唔到時照舊
+  /// 容許（離線唔好誤殺現有用戶），核心側另有同樣把關。
+  Future<bool> _filtersAllowed() async {
+    switch (source.origin) {
+      case 'local':
+        return false;
+      case 'store' || 'builtin':
+        return true;
+    }
+    final now = DateTime.now();
+    final cachedAt = _storeIdsAt;
+    if (_storeIds == null ||
+        cachedAt == null ||
+        now.difference(cachedAt) > const Duration(minutes: 30)) {
+      try {
+        _storeIds = {
+          for (final entry in (await repository.moduleIndex()).entries)
+            entry.id,
+        };
+        _storeIdsAt = now;
+      } catch (_) {
+        return true;
+      }
+    }
+    return _storeIds!.contains(source.id);
+  }
+
   static const recommendGenre = 'find_drama';
   static const topicPrefix = 'tag:';
 
@@ -99,20 +133,24 @@ class SourceCatalog {
       page: page,
       lane: lane,
       force: force,
-      filters: filters,
+      filters: await _filtersAllowed() ? filters : const {},
     );
     return _within(category, result);
   }
 
-  Future<List<CatalogFilterGroup>> filters(CatalogCategory category) =>
-      repository.catalogFilters(source.id, category: _request(category));
+  Future<List<CatalogFilterGroup>> filters(CatalogCategory category) async {
+    if (!await _filtersAllowed()) return const [];
+    return repository.catalogFilters(source.id, category: _request(category));
+  }
 
   /// Filter groups the source module declares for search. Search has no
   /// category, so this asks with the empty category (valid for the filters
   /// action); modules whose groups do not depend on the category — e.g.
   /// MissAV — return the same groups as on catalog tabs.
-  Future<List<CatalogFilterGroup>> searchFilters() =>
-      repository.catalogFilters(source.id);
+  Future<List<CatalogFilterGroup>> searchFilters() async {
+    if (!await _filtersAllowed()) return const [];
+    return repository.catalogFilters(source.id);
+  }
 
   Future<CatalogPage> recommendations({
     bool more = false,
@@ -133,7 +171,7 @@ class SourceCatalog {
       source.id,
       query: query,
       page: page,
-      filters: filters,
+      filters: await _filtersAllowed() ? filters : const {},
     );
     return CatalogPage(
       result.items,

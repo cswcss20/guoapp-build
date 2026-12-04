@@ -30,6 +30,7 @@ const _librarySiteFile = 'librarySite.json';
 const _userSettingsFile = 'userSettings.json';
 const _syncMetaFile = 'syncMeta.json';
 const _syncStateFile = 'syncState.json';
+const _moduleOriginsFile = 'moduleOrigins.json';
 const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
 const _themeModes = {'light', 'dark', 'system'};
 const coverBlurLaunchModes = {'off': '关闭', 'adult': '仅限制级', 'all': '全部'};
@@ -130,6 +131,13 @@ class LocalStore extends ChangeNotifier {
   SyncMeta _syncMeta = SyncMeta();
   SyncState _syncState = SyncState();
   bool _applyingSync = false;
+
+  // 模組安裝來源記錄（moduleOrigins.json，裝置本地、唔同步）：
+  // module id → store / builtin / local。安裝時由
+  // applyModuleInstall 寫入；冇記錄的舊安裝由同步引擎按核心
+  // origin 同商店索引推斷。同步只支援 store/builtin，local
+  // 模組（本機 zip/URL 側載）一律排除。
+  Map<String, String> _moduleOrigins = {};
 
   /// 同步引擎註冊的 dirty 回調：本地改動標 dirty 後通知引擎
   /// 做 debounce push。未配對時引擎會自行忽略。
@@ -559,6 +567,16 @@ class LocalStore extends ChangeNotifier {
     if (_syncState.deviceId.isEmpty) {
       _syncState.deviceId =
           DateTime.now().microsecondsSinceEpoch.toRadixString(16);
+    }
+    final originsRaw = await _readFile(_moduleOriginsFile);
+    if (originsRaw is Map) {
+      _moduleOrigins = {
+        for (final entry in originsRaw.entries)
+          if (entry.key is String &&
+              entry.value is String &&
+              const {'store', 'builtin', 'local'}.contains(entry.value))
+            entry.key as String: entry.value as String,
+      };
     }
     final metaRaw = await _readFile(_syncMetaFile);
     if (metaRaw is Map) {
@@ -2306,37 +2324,97 @@ class LocalStore extends ChangeNotifier {
     'modules': _syncMeta.items['modules']?.length ?? 0,
   };
 
+  /// 記錄模組安裝來源（安裝成功後由 applyModuleInstall 呼叫）。
+  /// 卸載唔清記錄：該源的追劇/歷史記錄之後仍可按原來源判斷
+  /// 可唔可以同步；重新安裝會覆寫。
+  Future<void> recordModuleOrigin(String id, String origin) => _queue(() async {
+    if (id.isEmpty ||
+        !const {'store', 'builtin', 'local'}.contains(origin)) {
+      return;
+    }
+    if (_moduleOrigins[id] == origin) return;
+    _moduleOrigins[id] = origin;
+    await _write(_moduleOriginsFile, _moduleOrigins);
+  });
+
+  /// 已記錄的安裝來源；冇記錄回 null（舊安裝，待推斷）。
+  String? moduleOriginOf(String id) => _moduleOrigins[id];
+
+  /// 全部安裝來源記錄（同步引擎解析可同步源集合用）。
+  Map<String, String> get moduleOrigins => Map.unmodifiable(_moduleOrigins);
+
   /// 模組清單變化時由引擎呼叫：以 payload JSON 做 diff，
   /// 有變才 touch（payload 存書記檔，下次 diff 用）。
-  Future<void> syncTouchModules(Map<String, String> payloads) =>
-      _queue(() async {
-        if (locked) return;
-        // 防呆：瞬時空讀取（例如 modules() 暫時回空）唔可以
-        // 觸發全量墓碑，否則會 mass-delete 所有模組。
-        if (payloads.isEmpty && _syncMeta.modulePayloads.isNotEmpty) {
-          return;
-        }
-        var changed = false;
-        for (final entry in payloads.entries) {
-          if (_syncMeta.modulePayloads[entry.key] != entry.value) {
-            _syncMeta.modulePayloads[entry.key] = entry.value;
-            _syncMeta.touch('modules', entry.key, nowMs: _nowMs());
-            changed = true;
-          }
-        }
-        for (final id in _syncMeta.modulePayloads.keys.toList()) {
-          if (!payloads.containsKey(id)) {
-            _syncMeta.modulePayloads.remove(id);
-            _syncMeta.tombstone('modules', id, nowMs: _nowMs());
-            changed = true;
-          }
-        }
-        if (changed) await _saveSyncMeta();
-      });
+  /// [excludedIds] 係唔同步的模組（本機側載）：唔入 payload，
+  /// 亦唔出墓碑——佢哋唔屬於同步範圍，唔可以因為排除而
+  /// 喺其他裝置被刪。
+  Future<void> syncTouchModules(
+    Map<String, String> payloads, {
+    Set<String> excludedIds = const {},
+  }) => _queue(() async {
+    if (locked) return;
+    // 防呆：瞬時空讀取（例如 modules() 暫時回空）唔可以
+    // 觸發全量墓碑，否則會 mass-delete 所有模組。
+    if (payloads.isEmpty && _syncMeta.modulePayloads.isNotEmpty) {
+      return;
+    }
+    var changed = false;
+    for (final entry in payloads.entries) {
+      if (_syncMeta.modulePayloads[entry.key] != entry.value) {
+        _syncMeta.modulePayloads[entry.key] = entry.value;
+        _syncMeta.touch('modules', entry.key, nowMs: _nowMs());
+        changed = true;
+      }
+    }
+    for (final id in _syncMeta.modulePayloads.keys.toList()) {
+      if (!payloads.containsKey(id)) {
+        if (excludedIds.contains(id)) continue;
+        _syncMeta.modulePayloads.remove(id);
+        _syncMeta.tombstone('modules', id, nowMs: _nowMs());
+        changed = true;
+      }
+    }
+    if (changed) await _saveSyncMeta();
+  });
+
+  /// 由 drama id 抽來源（核心格式 `source:sourceId`）；抽唔到
+  /// 回 null（當作無來源限制，照常同步，唔好誤殺舊格式記錄）。
+  String? _dramaSourceFromId(String id) {
+    final at = id.indexOf(':');
+    if (at <= 0) return null;
+    return id.substring(0, at);
+  }
+
+  /// 同步項目所屬來源；null 代表同模組來源無關（全域/用戶設定），
+  /// 永遠同步。
+  String? _syncItemSource(String collection, String id) {
+    switch (collection) {
+      case 'modules':
+        return id;
+      case 'tracking':
+        return _favorites[id]?.source ?? _dramaSourceFromId(id);
+      case 'history':
+        return _history[id]?.drama.source ?? _dramaSourceFromId(id);
+      case 'favorites':
+        return parseSyncFavoriteId(id)?.source;
+      case 'settings':
+        final parsed = parseSyncSettingId(id);
+        if (parsed == null) return null;
+        return switch (parsed.scope) {
+          'moduleSetting' || 'favoriteTag' => parsed.source,
+          _ => null,
+        };
+      default:
+        return null;
+    }
+  }
 
   /// 組出要推送的 dirty 項目（data 由現行資料即時生成；
-  /// 已不存在的項目轉墓碑）。
-  List<SyncItem> syncSnapshot() {
+  /// 已不存在的項目轉墓碑）。[syncableSources] 係可同步的
+  /// 模組來源集合（store/builtin）：本機側載模組的模組項目、
+  /// 追劇/收藏/歷史記錄同模組設定一律唔推送（連墓碑都唔出，
+  /// 佢哋唔屬於同步範圍）。
+  List<SyncItem> syncSnapshot({required Set<String> syncableSources}) {
     final items = <SyncItem>[];
     final tombstoned = {
       for (final item in _syncMeta.tombstones)
@@ -2345,6 +2423,10 @@ class LocalStore extends ChangeNotifier {
     for (final entry in _syncMeta.dirty.entries) {
       final collection = entry.key;
       for (final id in entry.value) {
+        final source = _syncItemSource(collection, id);
+        if (source != null && !syncableSources.contains(source)) {
+          continue;
+        }
         final ts = _syncMeta.localUpdatedAt(collection, id);
         final deleted = tombstoned.contains('$collection\u0000$id');
         Object? data;

@@ -196,7 +196,7 @@ abstract class AppRepository {
     String indexed = '',
     bool bundled = false,
   }) async => throw AppFailure('当前环境不支持安装模块');
-  Future<String> installModule(String token) async =>
+  Future<String> installModule(String token, {String origin = ''}) async =>
       throw AppFailure('当前环境不支持安装模块');
   Future<void> uninstallModule(String id) async =>
       throw AppFailure('当前环境不支持卸载模块');
@@ -1172,9 +1172,13 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<String> installModule(String token) async {
+  Future<String> installModule(String token, {String origin = ''}) async {
     _adminPermission();
-    final result = await _call({'action': 'installModule', 'token': token});
+    final result = await _call({
+      'action': 'installModule',
+      'token': token,
+      if (origin.isNotEmpty) 'origin': origin,
+    });
     _installSources(result['sources']);
     return result['source'] as String;
   }

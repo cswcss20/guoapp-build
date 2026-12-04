@@ -97,7 +97,7 @@ func TestBundledModulesInstallRespectRemovalAndVersions(t *testing.T) {
 	if err != nil || prepared.Version != "1.2.0" {
 		t.Fatalf("prepare bundled = %+v, %v", prepared, err)
 	}
-	if _, err := engine.installModule(prepared.Token); err != nil {
+	if _, err := engine.installModule(prepared.Token, ""); err != nil {
 		t.Fatal(err)
 	}
 	if d.removedBundledModules()["jsexample"] {

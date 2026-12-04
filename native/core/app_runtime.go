@@ -118,6 +118,9 @@ type nativeInput struct {
 	File            string                    `json:"file"`
 	URL             string                    `json:"url"`
 	Token           string                    `json:"token"`
+	// Origin 是 installModule 動作的安裝來源（store/builtin/local），
+	// 由 Dart 按安裝路徑傳入，核心寫入模組目錄 sidecar。
+	Origin string `json:"origin"`
 	// ModuleKey 是帳號模組密鑰（base64，setModuleKey 動作）：解密
 	// 加密派送的限制級模組檔案，空字串清除（登出）。
 	ModuleKey string `json:"moduleKey"`
@@ -450,7 +453,7 @@ func nativeDispatch(input nativeInput) (any, error) {
 	case "prepareModule":
 		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
 	case "installModule":
-		return engine.installModule(input.Token)
+		return engine.installModule(input.Token, input.Origin)
 	case "uninstallModule":
 		return engine.uninstallModule(input.Source)
 	case "setModuleKey":
@@ -604,6 +607,11 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		return nativeCatalogResult{}, errors.New("内容分类无效")
 	}
 	filters := nativeCleanFilters(input.Filters)
+	// 篩選功能只支援商店/內置模組：本機側載模組的篩選選擇一律
+	// 忽略，行返無篩選的舊行為（唔傳第三參數俾模組）。
+	if engine.downloader.moduleOrigin(source) == moduleOriginLocal {
+		filters = nil
+	}
 	cacheKey := nativeCatalogKey(source, category)
 	if len(filters) > 0 {
 		cacheKey += "|f:" + nativeFilterKeySuffix(filters)

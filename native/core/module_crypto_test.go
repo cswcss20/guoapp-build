@@ -138,7 +138,7 @@ func TestEncryptedModuleInstallFlow(t *testing.T) {
 	if err != nil || !info.Encrypted || info.ID != "jsexample" {
 		t.Fatalf("prepare = %+v, %v", info, err)
 	}
-	if _, err := engine.installModule(info.Token); err != nil {
+	if _, err := engine.installModule(info.Token, ""); err != nil {
 		t.Fatal(err)
 	}
 	// 落盤檔案必須仍然是密文。

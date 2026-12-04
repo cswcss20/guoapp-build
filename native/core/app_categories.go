@@ -35,6 +35,11 @@ func (engine *nativeEngine) nativeFilters(ctx context.Context, input nativeInput
 	if !ValidNativeCategory(source, category) {
 		return nil, errors.New("内容分类无效")
 	}
+	// 篩選功能只支援商店/內置模組：本機側載模組唔問 filters，
+	// UI 自然唔會顯示篩選列。
+	if engine.downloader.moduleOrigin(source) == moduleOriginLocal {
+		return []FilterGroup{}, nil
+	}
 	provider, ok := engine.downloader.provider(source)
 	if !ok {
 		return nil, errors.New("请选择有效站源")

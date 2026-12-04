@@ -66,14 +66,14 @@ func TestModuleInstallUpdateAndUninstall(t *testing.T) {
 	if registeredProviderSource("jsexample") {
 		t.Fatal("prepare registered the module")
 	}
-	result, err := engine.installModule(first.Token)
+	result, err := engine.installModule(first.Token, "")
 	if err != nil || result["source"] != "jsexample" || !nativeSourceAvailable("jsexample") {
 		t.Fatalf("install = %v, %v", result, err)
 	}
 	if _, err := os.Stat(filepath.Join(engine.downloader.moduleRoot(), "jsexample", "README.md")); !os.IsNotExist(err) {
 		t.Fatalf("extra file was extracted: %v", err)
 	}
-	if _, err := engine.installModule(first.Token); err == nil {
+	if _, err := engine.installModule(first.Token, ""); err == nil {
 		t.Fatal("token was reusable")
 	}
 	before, _ := engine.downloader.provider("jsexample")
@@ -83,7 +83,7 @@ func TestModuleInstallUpdateAndUninstall(t *testing.T) {
 	if err != nil || !second.Installed {
 		t.Fatalf("update prepare = %+v, %v", second, err)
 	}
-	if _, err := engine.installModule(second.Token); err != nil {
+	if _, err := engine.installModule(second.Token, ""); err != nil {
 		t.Fatal(err)
 	}
 	if after, _ := engine.downloader.provider("jsexample"); after == before || canonicalProviderSource("jsexample-old") != "jsexample" {
@@ -147,10 +147,10 @@ func TestPrepareModulePreservesConcurrentStagedTokens(t *testing.T) {
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatalf("expired staged package was not cleaned: %v", err)
 	}
-	if _, err := engine.installModule(first.Token); err != nil {
+	if _, err := engine.installModule(first.Token, ""); err != nil {
 		t.Fatalf("first token invalidated by second prepare: %v", err)
 	}
-	if _, err := engine.installModule(second.Token); err != nil {
+	if _, err := engine.installModule(second.Token, ""); err != nil {
 		t.Fatalf("second token failed: %v", err)
 	}
 }

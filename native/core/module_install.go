@@ -24,7 +24,41 @@ const (
 	moduleManifestBytes = 64 << 10
 	modulePackageFolder = "module-packages"
 	modulePackageTTL    = time.Hour
+	// moduleOriginFile 是模組目錄入面記錄安裝來源的 sidecar 檔。
+	moduleOriginFile = ".origin"
 )
+
+const (
+	moduleOriginStore   = "store"
+	moduleOriginBuiltin = "builtin"
+	moduleOriginLocal   = "local"
+)
+
+func validModuleOrigin(origin string) bool {
+	switch origin {
+	case moduleOriginStore, moduleOriginBuiltin, moduleOriginLocal:
+		return true
+	}
+	return false
+}
+
+// moduleOrigin 回傳模組的安裝來源：內置清單內的永遠係 builtin；
+// 其餘讀安裝時寫低的 sidecar；冇記錄回空字串（舊安裝，由
+// Dart 側按商店索引推斷）。
+func (d *Downloader) moduleOrigin(id string) string {
+	if isBundledModule(id) {
+		return moduleOriginBuiltin
+	}
+	raw, err := os.ReadFile(filepath.Join(d.moduleRoot(), id, moduleOriginFile))
+	if err != nil {
+		return ""
+	}
+	origin := strings.TrimSpace(string(raw))
+	if validModuleOrigin(origin) {
+		return origin
+	}
+	return ""
+}
 
 var modulePackageToken = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
@@ -54,6 +88,10 @@ type nativeModuleInfo struct {
 	BaseURL       string               `json:"baseUrl,omitempty"`
 	Installed     bool                 `json:"installed"`
 	Bundled       bool                 `json:"bundled,omitempty"`
+	// Origin 是安裝來源：store（商店）/ builtin（內置）/ local（本機
+	// zip 或 URL 側載）。空字串代表舊安裝未記錄，由 Dart 側按商店
+	// 索引推斷。同步同篩選功能只支援 store/builtin。
+	Origin string `json:"origin,omitempty"`
 	Encrypted     bool                 `json:"encrypted,omitempty"`
 	Previous      string               `json:"previous,omitempty"`
 	Token         string               `json:"token,omitempty"`
@@ -85,12 +123,13 @@ func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {
 		encrypted := isEncryptedModuleFile(manifestBytes)
 		module, err := readModule(dir)
 		if err != nil {
-			items = append(items, nativeModuleInfo{ID: entry.Name(), Name: entry.Name(), Bundled: isBundledModule(entry.Name()), Encrypted: encrypted, Error: err.Error()})
+			items = append(items, nativeModuleInfo{ID: entry.Name(), Name: entry.Name(), Bundled: isBundledModule(entry.Name()), Origin: engine.downloader.moduleOrigin(entry.Name()), Encrypted: encrypted, Error: err.Error()})
 			continue
 		}
 		info := moduleInfo(module.manifest)
 		info.Installed = true
 		info.Bundled = isBundledModule(entry.Name())
+		info.Origin = engine.downloader.moduleOrigin(entry.Name())
 		info.Encrypted = encrypted
 		if !registeredProviderSource(module.manifest.ID) {
 			info.Error = "模块未能加载，详见诊断日志"
@@ -140,6 +179,16 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	_, _ = rand.Read(token)
 	info := moduleInfo(module.manifest)
 	info.Bundled = isBundledModule(module.manifest.ID)
+	// 按 prepare 路徑俾來源提示；商店閘門經伺服器下載會行 file 路徑，
+	// 真正來源以 installModule 時 Dart 傳入的 origin 為準。
+	switch {
+	case bundled || info.Bundled:
+		info.Origin = moduleOriginBuiltin
+	case indexed != "":
+		info.Origin = moduleOriginStore
+	default:
+		info.Origin = moduleOriginLocal
+	}
 	if manifestBytes, _, err := modulePackageFiles(raw); err == nil {
 		info.Encrypted = isEncryptedModuleFile(manifestBytes)
 	}
@@ -153,7 +202,7 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	return info, nil
 }
 
-func (engine *nativeEngine) installModule(token string) (map[string]any, error) {
+func (engine *nativeEngine) installModule(token string, origin string) (map[string]any, error) {
 	if !modulePackageToken.MatchString(token) {
 		return nil, errors.New("安装包已失效，请重新选择")
 	}
@@ -184,6 +233,12 @@ func (engine *nativeEngine) installModule(token string) (map[string]any, error) 
 	id := module.manifest.ID
 	if err := d.writeModuleLocked(id, manifest, code); err != nil {
 		return nil, err
+	}
+	// 記錄安裝來源（同步同篩選功能只支援 store/builtin）。寫唔到
+	// sidecar 唔阻安裝：Dart 側有自己一份記錄，核心讀唔到會回
+	// 空字串俾 Dart 推斷。
+	if validModuleOrigin(origin) {
+		_ = os.WriteFile(filepath.Join(d.moduleRoot(), id, moduleOriginFile), []byte(origin), 0o600)
 	}
 	if err := d.markBundledRemoved(id, false); err != nil {
 		return nil, err
