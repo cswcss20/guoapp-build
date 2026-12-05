@@ -188,15 +188,35 @@ func (cache *nativeCoverCache) fetch(key string, drama LibraryDrama, referer, fa
 }
 
 func (cache *nativeCoverCache) download(ctx context.Context, address, referer string) ([]byte, error) {
+	data, err := cache.downloadOnce(ctx, address, referer, true)
+	if err == nil {
+		return data, nil
+	}
+	// Some CDNs (e.g. uploads.mangadex.org) answer browser-like
+	// requests with an edge challenge (302 to a challenge page, or
+	// 403 when Sec-Fetch metadata is present) while serving plain
+	// clients normally. Retry once without the browser fingerprint
+	// before giving up.
+	if plain, plainErr := cache.downloadOnce(ctx, address, referer, false); plainErr == nil {
+		return plain, nil
+	}
+	return nil, err
+}
+
+func (cache *nativeCoverCache) downloadOnce(ctx context.Context, address, referer string, browserHeaders bool) ([]byte, error) {
 	request, err := http.NewRequestWithContext(context.WithValue(ctx, nativeCoverNetworkKey{}, true), http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("User-Agent", UserAgent)
+	if browserHeaders {
+		request.Header.Set("User-Agent", UserAgent)
+		request.Header.Set("Sec-Fetch-Mode", "no-cors")
+		request.Header.Set("Sec-Fetch-Dest", "image")
+	} else {
+		request.Header.Set("User-Agent", "Hopeapp/1.0")
+	}
 	request.Header.Set("Referer", referer)
 	request.Header.Set("Accept", "image/webp,image/jpeg,image/png,image/gif,*/*;q=0.5")
-	request.Header.Set("Sec-Fetch-Mode", "no-cors")
-	request.Header.Set("Sec-Fetch-Dest", "image")
 	client := *cache.downloader.client
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || !ValidNativeCoverURL(request.URL) {

@@ -499,6 +499,12 @@ func nativeDispatch(input nativeInput) (any, error) {
 		// 未到，加密模組未註冊；冇呢份清單 Dart 會成個 session
 		// 用舊清單，加密模組顯示成未註冊）。
 		engine.downloader.loadModules()
+		// loadModules 尾段會註銷目錄已刪嘅模組；MacCMS 動態站源
+		// 唔係模組、唔入 loadedModules，但遷移期舊目錄未刪走時
+		// 動態註冊會被 taken 檢查跳過，之後目錄刪咗又會俾尾段
+		// 註銷，成個 session 冇咗啲源。重載後重新註冊一次
+		// （Replace 冪等），保證影視庫站源齊全。
+		engine.loadMacCmsSources()
 		return map[string]any{"ok": true, "sources": engine.sourceList()}, nil
 	case "sourceDevices":
 		return engine.sourceDevices(ctx, nativeActionSource(input), input.Command == "register")

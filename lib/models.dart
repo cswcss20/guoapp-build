@@ -1150,7 +1150,8 @@ class WatchEntry {
   final double position;
   final double duration;
   final DateTime updatedAt;
-  bool get finished => duration > 1 && position >= duration - 1;
+  bool get finished =>
+      duration > 1 && (position >= duration - 5 || position >= duration * .95);
   Map<String, dynamic> toJson() => {
     'drama': drama.toJson(),
     'episode': episode,

@@ -163,7 +163,14 @@ class PlaybackSession extends ChangeNotifier {
         _buffering(buffering);
         _sync();
       }),
-      for (final changes in [stream.duration, stream.buffer, stream.rate])
+      stream.duration.listen((duration) {
+        if (duration > Duration.zero) {
+          _lastDuration = duration.inMilliseconds / 1000;
+          _guardResumePosition(duration);
+        }
+        _sync();
+      }),
+      for (final changes in [stream.buffer, stream.rate])
         changes.listen((_) => _sync()),
       stream.tracks.listen((tracks) {
         if (!_audioDetected && audioOnly(tracks)) _audioDetected = true;
@@ -288,6 +295,8 @@ class PlaybackSession extends ChangeNotifier {
   bool _standbyOpen = false;
   DateTime _standbyAt = DateTime(2000);
   double _openedAt = 0;
+  double _lastDuration = 0;
+  bool _resumeGuardDone = true;
   double _speed = 1;
   int _quality = 0;
   bool _danmakuEnabled = true;
@@ -905,6 +914,8 @@ class PlaybackSession extends ChangeNotifier {
     }
     _resumePosition = position;
     _openedAt = position;
+    if (index != _index) _lastDuration = 0;
+    _resumeGuardDone = false;
     _index = index;
     _loading = true;
     _error = null;
@@ -1268,8 +1279,30 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> _reviveCurrent() =>
       _reopen(Duration(milliseconds: (_resumePosition * 1000).round()));
 
+  void _guardResumePosition(Duration duration) {
+    if (_resumeGuardDone || _closed || _openedIndex != _index) return;
+    _resumeGuardDone = true;
+    final seconds = duration.inMilliseconds / 1000;
+    if (_openedAt <= 0 || seconds <= 1) return;
+    if (_openedAt >= seconds - 5 || _openedAt >= seconds * .95) {
+      DiaryService.add(
+        '[Play] 续播位置 ${_openedAt.toStringAsFixed(1)}s 已接近片尾 '
+        '${seconds.toStringAsFixed(1)}s，改为从头播放',
+      );
+      _openedAt = 0;
+      _resumePosition = 0;
+      unawaited(player.seek(Duration.zero).catchError((Object _) {}));
+    }
+  }
+
   Future<void> _reopen(Duration target) async {
-    final position = target.inMilliseconds / 1000;
+    var position = target.inMilliseconds / 1000;
+    if (_lastDuration > 1 &&
+        (position >= _lastDuration - 5 || position >= _lastDuration * .95)) {
+      position = 0;
+    }
+    _openedAt = position;
+    _resumeGuardDone = false;
     final plan = _plan;
     if (plan == null || plan.local || plan.url.isEmpty) {
       if (!local) await play(_index, position: position);
@@ -1738,7 +1771,8 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> saveProgress({bool quiet = false}) async {
     if (!_engaged || _openedIndex < 0 || store.profileEpoch != _epoch) return;
     final position = player.state.position.inMilliseconds / 1000;
-    final duration = player.state.duration.inMilliseconds / 1000;
+    var duration = player.state.duration.inMilliseconds / 1000;
+    if (duration <= 0 && _lastDuration > 0) duration = _lastDuration;
     if (position < .1) return;
     final key = '${detail.drama.id}:$_openedIndex:$position:$duration';
     if (_savedProgressKey == key &&

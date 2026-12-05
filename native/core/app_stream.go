@@ -497,6 +497,12 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 			playlist = false
 		}
 	}
+	// 部分 CDN 把 fMP4 分片／init 段也標成 application/x-mpegURL
+	// （如 HentaiHaven 的 anpustream），不能只憑 Content-Type 當
+	// 播放列表處理：已知 kind 的分片類 asset 永遠按原始媒體串流。
+	if asset.kind == "segment" || asset.kind == "map" || asset.kind == "key" {
+		playlist = false
+	}
 	if playlist && request.Method == http.MethodHead {
 		writer.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 		writer.WriteHeader(http.StatusOK)
@@ -514,6 +520,13 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		}
 		text := nativeAdCleaned(session, strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff")), finalURL.String())
 		if !strings.HasPrefix(text, "#EXTM3U") {
+			if asset.kind == "child_playlist" {
+				// 字幕等附屬 rendition 可能被 CDN 誤標 mpegURL：
+				// 不是播放列表就按原始內容回傳，交播放器自行處理。
+				writer.Header().Set("Content-Type", response.Header.Get("Content-Type"))
+				_, _ = writer.Write(body)
+				return
+			}
 			stream.nativeLog(info, "playlist_invalid", finalURL.String(), "", 0, contentType)
 			http.Error(writer, "播放列表无效", http.StatusBadGateway)
 			return

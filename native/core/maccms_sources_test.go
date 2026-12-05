@@ -78,6 +78,21 @@ func TestMacCmsSourcesRegisterAndMigrate(t *testing.T) {
 		t.Fatalf("non-bundled version module dir was removed: %v", err)
 	}
 
+	// 遷移競態：舊內置模組目錄未刪走（先被當模組註冊）時，動態
+	// 註冊唔可以因為 taken 跳過，要直接接管，否則之後 loadModules
+	// 尾段註銷模組會令呢個源消失（+178 影視庫只剩量子資源）。
+	Replace(SourceDescriptor{ID: "maccms-ffzy", Name: "舊模組"}, func(host Host) Provider { return nil })
+	engine.registerMacCmsSources([]macCmsSourceSpec{
+		{ID: "maccms-ffzy", Name: "非凡资源", API: "https://cj.ffzyapi.com/api.php/provide/vod/"},
+	})
+	if !isMacCmsSource("maccms-ffzy") {
+		t.Fatal("legacy-occupied maccms source was not taken over by dynamic registration")
+	}
+	if descriptor, _ := registeredDescriptor("maccms-ffzy"); descriptor.Name != "非凡资源" {
+		t.Fatalf("dynamic takeover did not replace descriptor: %+v", descriptor)
+	}
+	engine.registerMacCmsSources(nil)
+
 	// 持久化：sync 後重讀檔案仍然註冊到。
 	engine.syncMacCmsSources(macCmsDefaultSources)
 	if !nativeSourceAvailable("maccms-lzi") {

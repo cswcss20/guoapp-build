@@ -44,6 +44,15 @@ var macCmsDefaultSources = []macCmsSourceSpec{
 // 刪除落盤目錄，改由上面嘅動態註冊接管（id 不變）。
 var legacyMacCmsModuleIDs = []string{"maccms-lzi", "maccms-ffzy", "maccms-bfzy", "maccms-jszy", "maccms-hnzy"}
 
+func isLegacyMacCmsModuleID(id string) bool {
+	for _, legacy := range legacyMacCmsModuleIDs {
+		if legacy == id {
+			return true
+		}
+	}
+	return false
+}
+
 var macCmsRegistered = struct {
 	sync.Mutex
 	ids map[string]bool
@@ -104,7 +113,9 @@ func macCmsModule(spec macCmsSourceSpec) (*jsModule, error) {
 
 // registerMacCmsSources 將清單實例化註冊：新 id 註冊、已有 id
 // 原子 Replace（地址變咗即時生效）、清單冇咗嘅舊 id Unregister。
-// id 已被真模組佔用（用戶側載同名模組）時跳過並記錄診斷，唔搶。
+// id 已被真模組佔用（用戶側載同名模組）時跳過並記錄診斷，唔搶；
+// 例外係舊內置 MacCMS 模組 id（遷移期目錄未刪走時先被當模組
+// 註冊），動態註冊直接 Replace 接管，唔跳過。
 func (engine *nativeEngine) registerMacCmsSources(specs []macCmsSourceSpec) {
 	macCmsRegistered.Lock()
 	defer macCmsRegistered.Unlock()
@@ -114,10 +125,15 @@ func (engine *nativeEngine) registerMacCmsSources(specs []macCmsSourceSpec) {
 		if !ok {
 			continue
 		}
-		if _, taken := registeredDescriptor(spec.ID); taken && !macCmsRegistered.ids[spec.ID] {
+		if _, taken := registeredDescriptor(spec.ID); taken && !macCmsRegistered.ids[spec.ID] && !isLegacyMacCmsModuleID(spec.ID) {
 			engine.downloader.recordDiagnostic(diagnosticEvent{Time: time.Now(), Level: "error", Event: "maccms_source", Source: spec.ID, Message: "站源标识已被其他模块占用，跳过注册"})
 			continue
 		}
+		// 舊內置模組 id（+175–+177 bundled 形式）：遷移刪除未成功
+		// （Windows 檔案鎖/防毒）時目錄會先被當模組註冊，唔可以
+		// 因為 taken 就跳過動態註冊，否則之後 loadModules 尾段
+		// 刪目錄註銷模組時，呢個源會成個 session 消失。動態註冊
+		// 對呢批 id 係權威，直接 Replace 接管。
 		module, err := macCmsModule(spec)
 		if err != nil {
 			engine.downloader.recordDiagnostic(diagnosticEvent{Time: time.Now(), Level: "error", Event: "maccms_source", Source: spec.ID, Message: err.Error()})
