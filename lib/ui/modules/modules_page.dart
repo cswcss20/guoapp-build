@@ -1072,6 +1072,7 @@ class _ModulesPageState extends State<ModulesPage>
                           comic: module.comic,
                           image: module.image,
                           novel: module.novel,
+                          shortDrama: module.shortDrama,
                         ) ==
                         group,
                   )
@@ -1084,6 +1085,7 @@ class _ModulesPageState extends State<ModulesPage>
                               comic: module.comic,
                               image: module.image,
                               novel: module.novel,
+                              shortDrama: module.shortDrama,
                             ) ==
                             group)
                           module,
