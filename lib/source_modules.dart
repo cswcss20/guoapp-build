@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'zh_script.dart';
 
 class SourceModule {
   const SourceModule({
@@ -33,6 +34,8 @@ class SourceModule {
     this.error = '',
     this.encrypted = false,
   });
+  String get displayName => zhContent(name);
+
   factory SourceModule.fromJson(Map<String, dynamic> json) => SourceModule(
     id: json['id'] as String? ?? '',
     name: json['name'] as String? ?? '',
