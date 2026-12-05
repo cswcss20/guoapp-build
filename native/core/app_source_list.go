@@ -51,6 +51,12 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 		if !ok {
 			continue
 		}
+		origin := engine.downloader.moduleOrigin(id)
+		// MacCMS 伺服器站源唔係模組，但屬第一方管理：來源當
+		// builtin，前端篩選等 store/builtin 限定功能照常可用。
+		if isMacCmsSource(id) {
+			origin = moduleOriginBuiltin
+		}
 		info := nativeSourceInfo{
 			ID: id, Name: descriptor.Name, Description: descriptor.Description,
 			Group: descriptor.Group, GroupName: descriptor.GroupName, EntryName: descriptor.EntryName,
@@ -60,7 +66,7 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 			DetailActions: descriptor.DetailActions, BrowserFetch: descriptor.BrowserFetch, VerifyURL: descriptor.VerifyURL,
 			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortVideo: descriptor.ShortVideo,
 			Download: !descriptor.NoDownload,
-			Origin:   engine.downloader.moduleOrigin(id),
+			Origin:   origin,
 		}
 		_, search := providerAs[Searcher](p)
 		_, warningSearch := providerAs[WarningSearcher](p)

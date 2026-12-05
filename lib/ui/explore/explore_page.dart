@@ -86,6 +86,30 @@ class ExplorePageState extends State<ExplorePage> {
   }
 
   @override
+  void didUpdateWidget(ExplorePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 站源範圍變咗（例如影視庫伺服器清單加減源）：重建 feed，
+    // 否則舊範圍會一直用到重啟。
+    if (!listEquals(oldWidget.sourceScope, widget.sourceScope) ||
+        oldWidget.scopeKey != widget.scopeKey) {
+      _explore?.dispose();
+      _explore = ExploreFeed(
+        AppScope.of(context).repository,
+        widget.store,
+        sourceScope: widget.sourceScope,
+        scopeKey: widget.scopeKey,
+      );
+      _pages.clear();
+      _pager?.dispose();
+      _pager = null;
+      _pagerSource = null;
+      _pagerTarget = null;
+      _paged = false;
+      _shown = '';
+    }
+  }
+
+  @override
   void dispose() {
     _explore?.dispose();
     _pager?.dispose();

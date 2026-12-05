@@ -1,4 +1,7 @@
-// MacCMS 通用源（非凡资源，https://cj.ffzyapi.com/api.php/provide/vod/）module for Hopeapp.
+// MacCMS 通用源 template for Hopeapp. This script is NOT an installed
+// module: the Go core embeds it and instantiates one provider per
+// server-managed source (GET /maccms/sources), substituting the
+// __MACCMS_*__ placeholders per instance (see maccms_sources.go).
 // Talks to a MacCMS V10 provide/vod JSON API （采集站）: ac=list for
 // categories/catalog/search, ac=detail&ids= for detail. Playback lines
 // come from vod_play_from / vod_play_url ($$$ lines, # episodes,
@@ -8,20 +11,14 @@
 // group; a parent tab's 全部 aggregates its children client-side
 // (MacCMS parents return nothing for t=<parent>). APIs that omit
 // type_pid fall back to flat probe-filtered tabs.
-var API = "https://cj.ffzyapi.com/api.php/provide/vod/";
-var API_ORIGIN = "https://cj.ffzyapi.com";
+var API = "__MACCMS_API__";
+var API_ORIGIN = "__MACCMS_ORIGIN__";
+var SOURCE_NAME = "__MACCMS_NAME__";
 
-// 伺服器管理地址（/maccms/sources）：app 將伺服器派落嚟嘅地址寫入
-// 模組設定 apiUrl，呢度每次請求即時讀，改地址唔使出新版 app；
-// 冇設定（未登入/未攞到清單）就用上面寫死嘅預設。
+// 地址由伺服器管理（/maccms/sources）：核心按清單逐個實例化呢個
+// 腳本並將地址寫入上面嘅 API；伺服器改地址後 app 重新同步清單、
+// 核心重新註冊，唔使出新版 app。
 function apiBase() {
-  try {
-    var s = host.settings();
-    var v = s && s.apiUrl ? String(s.apiUrl).trim() : "";
-    if (/^https?:\/\//.test(v)) {
-      return v;
-    }
-  } catch (error) {}
   return API;
 }
 
@@ -33,6 +30,28 @@ function apiOrigin() {
 var USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 var CLASS_CACHE_KEY = "maccms:tree1";
 var CLASS_CACHE_TTL = 12 * 60 * 60 * 1000;
+var PROBE_CACHE_KEY = "maccms:probe1";
+var PROBE_BUDGET_MS = 2200;
+var PROBE_TIMEOUT_MS = 900;
+
+function loadProbeTotals() {
+  try {
+    var cached = host.cacheGet(PROBE_CACHE_KEY + "@" + apiBase());
+    if (typeof cached === "string" && cached) {
+      var parsed = JSON.parse(cached);
+      if (parsed && typeof parsed === "object") {
+        return parsed;
+      }
+    }
+  } catch (error) {}
+  return {};
+}
+
+function saveProbeTotals(totals) {
+  try {
+    host.cacheSet(PROBE_CACHE_KEY + "@" + apiBase(), JSON.stringify(totals), CLASS_CACHE_TTL);
+  } catch (error) {}
+}
 
 
 function str(value) {
@@ -76,10 +95,10 @@ function apiGet(params, timeoutMs) {
     data = null;
   }
   if (!data || typeof data !== "object") {
-    throw new Error("非凡资源 接口没有返回有效数据");
+    throw new Error(SOURCE_NAME + " 接口没有返回有效数据");
   }
   if (data.code !== undefined && Number(data.code) !== 1) {
-    throw new Error("非凡资源 接口返回错误：" + str(data.msg || data.code));
+    throw new Error(SOURCE_NAME + " 接口返回错误：" + str(data.msg || data.code));
   }
   return data;
 }
@@ -102,7 +121,7 @@ var TREE = null; // { tops: [{id,name}], children: {pid: [{id,name}]}, flat: boo
 var TREE_API = ""; // TREE 係邊個 API 地址嘅分類樹，地址變咗要重建
 
 function loadTree() {
-  if (TREE && TREE_API === apiBase()) {
+  if (TREE && TREE_API === apiBase() && TREE.complete !== false) {
     return TREE;
   }
   var entries = null;
@@ -168,24 +187,52 @@ function buildTree(entries) {
     }
     return { tops: tops, children: children, flat: false };
   }
-  // No tree available: probe canonical parent names and drop the
-  // ones that return (almost) nothing for t=<id>. Probe failures
-  // keep the tab (fail-open).
-  for (i = 0; i < entries.length; i++) {
-    var keep = true;
-    if (PARENT_NAMES[entries[i].name]) {
-      try {
-        var probe = apiGet({ ac: "list", t: entries[i].id, pg: 1 }, 900);
-        if ((Number(probe.total) || 0) < 20) {
-          keep = false;
-        }
-      } catch (error) {}
+  // No tree available: probe every category once and hide the
+  // ones whose t=<id> returns total==0 or an empty list (MacCMS
+  // parents like 连续剧/综艺/动漫 return nothing flat). Probe
+  // totals are cached with the tree cache; probing is budgeted
+  // to stay inside the categories() 5s quick-call limit, and
+  // unprobed categories stay visible until a later call probes
+  // them (complete=false makes loadTree rebuild next time).
+  // Network errors keep the tab (fail-open) and are not cached.
+  var totals = loadProbeTotals();
+  var changed = false;
+  var complete = true;
+  var probeStart = Date.now();
+  var order = entries.slice().sort(function (a, b) {
+    return (PARENT_NAMES[b.name] ? 1 : 0) - (PARENT_NAMES[a.name] ? 1 : 0);
+  });
+  for (i = 0; i < order.length; i++) {
+    var oid = order[i].id;
+    if (totals[oid] !== undefined) {
+      continue;
     }
-    if (keep) {
+    if (Date.now() - probeStart > PROBE_BUDGET_MS) {
+      complete = false;
+      break;
+    }
+    try {
+      var probe = apiGet({ ac: "list", t: oid, pg: 1 }, PROBE_TIMEOUT_MS);
+      var total = Number(probe.total) || 0;
+      if (!Array.isArray(probe.list) || !probe.list.length) {
+        total = 0;
+      }
+      totals[oid] = total;
+      changed = true;
+    } catch (error) {
+      complete = false;
+    }
+  }
+  if (changed) {
+    saveProbeTotals(totals);
+  }
+  for (i = 0; i < entries.length; i++) {
+    var known = totals[entries[i].id];
+    if (known === undefined || known > 0) {
       tops.push({ id: entries[i].id, name: entries[i].name });
     }
   }
-  return { tops: tops, children: {}, flat: true };
+  return { tops: tops, children: {}, flat: true, complete: complete };
 }
 
 function childrenOf(category) {
@@ -407,7 +454,7 @@ function fetchDetail(sourceId) {
   var data = apiGet({ ac: "detail", ids: sourceId });
   var list = Array.isArray(data.list) ? data.list : [];
   if (!list.length) {
-    throw new Error("非凡资源 没有找到这一部影片");
+    throw new Error(SOURCE_NAME + " 没有找到这一部影片");
   }
   return list[0];
 }
@@ -415,7 +462,7 @@ function fetchDetail(sourceId) {
 function detail(sourceId) {
   var sid = str(sourceId).trim();
   if (!sid) {
-    throw new Error("非凡资源 剧集 ID 为空");
+    throw new Error(SOURCE_NAME + " 剧集 ID 为空");
   }
   var vod = fetchDetail(sid);
   var title = str(vod.vod_name).trim() || sid;
@@ -472,7 +519,7 @@ function detail(sourceId) {
   var lines = playLines(vod);
   var best = bestLineIndex(lines);
   if (best < 0) {
-    throw new Error("非凡资源 这一部影片暂无可播放的线路");
+    throw new Error(SOURCE_NAME + " 这一部影片暂无可播放的线路");
   }
   var line = lines[best];
   var chapters = [];
@@ -582,7 +629,7 @@ function resolveMedia(task) {
     });
   }
   if (options.length === 0) {
-    throw lastError || new Error("非凡资源 这一集缺少播放地址");
+    throw lastError || new Error(SOURCE_NAME + " 这一集缺少播放地址");
   }
   // Fresh root object (never hang variants off options[0] itself, or
   // media.variants[0] === media and host serialization fails).

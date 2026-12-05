@@ -212,6 +212,10 @@ abstract class AppRepository {
   /// 傳帳號模組密鑰（base64）俾核心解密加密派送的模組檔案；
   /// 空字串清除（登出）。預設環境唔支援時靜默忽略。
   Future<void> setModuleKey(String key) async {}
+
+  /// 將伺服器 MacCMS 站源清單同步入核心動態註冊（唔經模組安裝）。
+  /// 預設環境唔支援時靜默忽略。
+  Future<void> syncMacCmsSources(List<Map<String, dynamic>> sources) async {}
   Map<String, int> missingSourceDownloads() => const {};
   Future<List<String>> suggestions(String source, String query) async =>
       const [];
@@ -1260,6 +1264,17 @@ class NativeRepository extends AppRepository {
     _adminPermission();
     final result = await _call({'action': 'uninstallModule', 'source': id});
     _installSources(result['sources']);
+  }
+
+  @override
+  Future<void> syncMacCmsSources(List<Map<String, dynamic>> sources) async {
+    final result = await _call({
+      'action': 'macCmsSources',
+      'macCmsSources': sources,
+    });
+    // 核心按清單重新註冊後回傳最新站源清單，刷新 Dart 註冊表
+    // （新加嘅源即時可用、刪咗嘅即時消失）。
+    if (result['sources'] is List) _installSources(result['sources']);
   }
 
   @override

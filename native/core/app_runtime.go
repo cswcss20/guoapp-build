@@ -138,6 +138,9 @@ type nativeInput struct {
 	// 大於 1 時核心按橫帶倒序還原，Referer 為攞圖 Referer。
 	Bands   int    `json:"bands"`
 	Referer string `json:"referer"`
+	// MacCmsSources 是伺服器管理嘅 MacCMS 站源清單（macCmsSources
+	// 動作）：核心按清單動態註冊站源，唔經模組安裝。
+	MacCmsSources []macCmsSourceSpec `json:"macCmsSources"`
 }
 
 type nativeCatalogResult struct {
@@ -358,6 +361,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 		engine.defaultDownloads = filepath.Clean(downloads)
 	}
 	d.loadModules()
+	engine.loadMacCmsSources()
 	engine.loadResourceSettings()
 	engine.loadModuleSettings()
 	d.loadRankingCache()
@@ -508,6 +512,9 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.detailAction(ctx, input)
 	case "moduleSettings":
 		return map[string]any{"ok": true}, engine.syncModuleSettings(input.ModuleSettings)
+	case "macCmsSources":
+		engine.syncMacCmsSources(input.MacCmsSources)
+		return map[string]any{"ok": true, "sources": engine.sourceList()}, nil
 	case "webViewBridge":
 		return engine.setWebViewBridge(input.Index, input.URL, input.Source, input.Token, input.Device), nil
 	case "sourceChallengeUrl":
@@ -846,6 +853,7 @@ func (engine *nativeEngine) nativeDetail(ctx context.Context, drama LibraryDrama
 		member.Name = strings.TrimSpace(member.Name)
 		member.Avatar = strings.TrimSpace(member.Avatar)
 		member.Role = strings.TrimSpace(member.Role)
+		member.Actor = strings.TrimSpace(member.Actor)
 		if member.Name == "" {
 			continue
 		}

@@ -12,7 +12,6 @@ import 'app_update.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'local_store.dart';
-import 'maccms_sources.dart';
 import 'source_modules.dart';
 import 'sync_models.dart';
 import 'zh_script.dart';
@@ -111,11 +110,10 @@ class StoreGate {
     } catch (_) {}
   }
 
-  /// 由伺服器攞 MacCMS 預置清單（GET /maccms/sources）：存快取，
-  /// 並將地址按 id 寫入各內置模組嘅 apiUrl 設定再同步俾核心
-  /// （模組經 host.settings() 即時讀，改地址唔使出新版 app）。
-  /// 失敗靜默保留快取；從未攞到就用模組內置預設地址。清單入面
-  /// 唔係內置模組嘅 id 只存快取，唔寫設定（冇模組可用）。
+  /// 由伺服器攞 MacCMS 站源清單（GET /maccms/sources）：存快取，
+  /// 再同步入核心動態註冊（MacCMS 源唔係模組，核心按清單逐個
+  /// 實例化；加減改源即時生效，唔使出新版 app）。失敗靜默保留
+  /// 快取；從未攞到就用核心內置預設五源。
   Future<void> fetchMacCmsSources() async {
     if (!loggedIn) return;
     try {
@@ -140,18 +138,7 @@ class StoreGate {
       }
       if (sources.isEmpty) return;
       await store.setMacCmsServerSources(sources);
-      var changed = false;
-      for (final source in sources) {
-        final id = source['id'] as String;
-        if (!macCmsSourceIds.contains(id)) continue;
-        if (store.moduleSettingValues(id)['apiUrl'] != source['api']) {
-          await store.setModuleSetting(id, 'apiUrl', source['api']);
-          changed = true;
-        }
-      }
-      if (changed) {
-        await repository.syncModuleSettings(store.moduleSettingsMap);
-      }
+      await repository.syncMacCmsSources(sources);
     } catch (_) {}
   }
 

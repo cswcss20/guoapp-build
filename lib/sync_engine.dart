@@ -8,6 +8,7 @@ import 'app_http.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'local_store.dart';
+import 'maccms_sources.dart';
 import 'source_modules.dart';
 import 'store_gate.dart';
 import 'sync_models.dart';
@@ -324,6 +325,13 @@ class SyncEngine extends ChangeNotifier {
     } catch (_) {}
     final syncable = <String>{...storeIds};
     final excluded = <String>{};
+    // MacCMS 伺服器站源唔係模組：追劇/歷史照常同步（入 syncable），
+    // 但唔出模組 payload/墓碑（入 excluded，唔好將舊裝置嘅模組
+    // 記錄當刪除傳播）。
+    for (final id in macCmsSourceIds(store)) {
+      syncable.add(id);
+      excluded.add(id);
+    }
     for (final entry in store.moduleOrigins.entries) {
       if (entry.value == 'local') {
         syncable.remove(entry.key);

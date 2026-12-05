@@ -471,7 +471,7 @@ class AppShellState extends State<AppShell> {
     AppTab.maccms => ExplorePage(
       key: _maccms,
       store: widget.store,
-      sourceScope: macCmsSourceIds,
+      sourceScope: macCmsSourceIds(widget.store),
       scopeKey: macCmsScopeKey,
     ),
     AppTab.live => LiveTabPage(store: widget.store),

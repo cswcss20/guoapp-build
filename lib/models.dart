@@ -875,16 +875,25 @@ bool episodesNamed(List<Episode> episodes) =>
 
 /// detail() 可選回傳的一位演員（主演陣容）：name 必填，avatar
 /// （頭像 URL）與 role（飾演角色）可選，冇頭像時前端以首字佔位。
+/// actor 為模組自知的演員參照（例如女優 slug）：有 actor 時撳演員
+/// 開該演員作品目錄（分類 "actor:<actor>"），冇就以名搜尋。
 class CastMember {
-  const CastMember({required this.name, this.avatar = '', this.role = ''});
+  const CastMember({
+    required this.name,
+    this.avatar = '',
+    this.role = '',
+    this.actor = '',
+  });
   final String name;
   final String avatar;
   final String role;
+  final String actor;
 
   factory CastMember.fromJson(Map<String, dynamic> json) => CastMember(
     name: stringValue(json['name']).trim(),
     avatar: stringValue(json['avatar']).trim(),
     role: stringValue(json['role']).trim(),
+    actor: stringValue(json['actor']).trim(),
   );
 }
 

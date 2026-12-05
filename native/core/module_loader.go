@@ -270,6 +270,7 @@ func (d *Downloader) loadModules() {
 	// 而且冇自動重試（2026-12-04 更新後首次開 KKYS 分類頁實證）。
 	// 載入失敗或目錄已刪嘅模組留到最後先 Unregister。
 	d.installBundledModulesLocked()
+	d.removeLegacyMacCmsModules()
 	entries, err := os.ReadDir(d.moduleRoot())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		d.recordModuleFailure("", err)

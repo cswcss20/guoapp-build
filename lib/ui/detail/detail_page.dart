@@ -25,6 +25,7 @@ import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/glass.dart';
+import '../widgets/horizontal_scroll_bar.dart';
 import '../widgets/detail_actions.dart';
 import '../widgets/follow_button.dart';
 import '../theme/motion.dart';
@@ -34,6 +35,7 @@ import '../widgets/scroll_arrows.dart';
 import '../widgets/self_heal.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_view.dart';
+import 'actor_catalog_page.dart';
 import 'season_strip.dart';
 import 'television_detail.dart';
 
@@ -432,7 +434,8 @@ class _DetailPageState extends State<DetailPage> {
   /// 影視庫（MacCMS）係贊助功能：未贊助帳號只可睇海報/詳情，
   /// 播放要先解鎖（同限制級模組共用 adult 權益）。
   bool _macCmsLocked(String source) =>
-      isMacCmsSource(source) && !widget.store.syncState.adultUnlocked;
+      isMacCmsSource(widget.store, source) &&
+      !widget.store.syncState.adultUnlocked;
 
   Future<bool> _play(
     int index, {
@@ -533,8 +536,26 @@ class _DetailPageState extends State<DetailPage> {
     (_) => DownloadPickerPage(store: widget.store, detail: _detail),
   );
 
-  /// 撳演員 → 只搜該模組（同 tag 點擊一致嘅 scoped 搜尋）。
-  void _openCast(Drama drama, String name) => _openTag(drama, name);
+  /// 撳演員：cast 帶 actor 參照（模組申報）→ 開該演員作品目錄；
+  /// 冇 actor → 只搜該模組（同 tag 點擊一致嘅 scoped 搜尋）。
+  void _openCast(Drama drama, CastMember member) {
+    final ref = member.actor.trim();
+    if (ref.isEmpty) {
+      _openTag(drama, member.name);
+      return;
+    }
+    final site = SourceSite.byId(drama.source);
+    if (!widget.store.allowsSource(site.id)) return;
+    openPage<void>(
+      context,
+      (_) => ActorCatalogPage(
+        store: widget.store,
+        source: site,
+        actorRef: ref,
+        actorName: member.name,
+      ),
+    );
+  }
 
   void _openTag(Drama drama, String tag) {
     final query = tag.trim();
@@ -1611,61 +1632,67 @@ class _DetailPageState extends State<DetailPage> {
           const SizedBox(height: 12),
           SizedBox(
             height: 118,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: cast.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 16),
-              itemBuilder: (context, index) {
-                final member = cast[index];
-                return Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => _openCast(details.drama, member.name),
-                    child: SizedBox(
-                      width: 76,
-                      child: Column(
-                    children: [
-                      ClipOval(
+            child: HorizontalScrollArrows(
+              builder: (context, controller) => HorizontalScrollBar(
+                controller: controller,
+                child: ListView.separated(
+                  controller: controller,
+                  scrollDirection: Axis.horizontal,
+                  itemCount: cast.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 16),
+                  itemBuilder: (context, index) {
+                    final member = cast[index];
+                    return Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _openCast(details.drama, member),
                         child: SizedBox(
-                          width: 60,
-                          height: 60,
-                          child: _CastAvatar(
-                            key: ValueKey(member.name),
-                            member: member,
-                            store: widget.store,
-                            adult: adult,
+                          width: 76,
+                          child: Column(
+                            children: [
+                              ClipOval(
+                                child: SizedBox(
+                                  width: 60,
+                                  height: 60,
+                                  child: _CastAvatar(
+                                    key: ValueKey(member.name),
+                                    member: member,
+                                    store: widget.store,
+                                    adult: adult,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                zhContent(member.name),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: m.meta,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (member.role.isNotEmpty)
+                                Text(
+                                  '${zh('饰')} ${zhContent(member.role)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: m.meta - 1,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        zhContent(member.name),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: m.meta,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (member.role.isNotEmpty)
-                        Text(
-                          '${zh('饰')} ${zhContent(member.role)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: m.meta - 1,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ],

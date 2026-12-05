@@ -74,10 +74,14 @@ type Drama struct {
 
 // CastMember 是 detail() 可選回傳的一位演員：name 必填，avatar
 // （頭像 URL）與 role（飾演角色）可選；前端冇頭像時以首字佔位。
+// actor 為模組自知的演員參照（例如女優 slug）：前端撳演員時，
+// 有 actor 就以特殊分類 "actor:<actor>" 開該演員作品目錄
+// （模組 catalogPage 須認得呢個前綴），冇就退回以名搜尋。
 type CastMember struct {
 	Name   string `json:"name"`
 	Avatar string `json:"avatar,omitempty"`
 	Role   string `json:"role,omitempty"`
+	Actor  string `json:"actor,omitempty"`
 }
 
 func (d Drama) DisplayTitle() string {

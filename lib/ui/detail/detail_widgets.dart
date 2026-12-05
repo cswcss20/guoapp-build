@@ -302,7 +302,9 @@ class _CastAvatarState extends State<_CastAvatar> {
         )
         .then((url) {
           if (mounted && url != null) setState(() => _url = url);
-        });
+        })
+        // 查詢出錯就維持 placeholder，唔好變 unhandled error。
+        .catchError((_) {});
   }
 
   @override

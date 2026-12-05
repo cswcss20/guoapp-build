@@ -78,7 +78,14 @@ class CastAvatarResolver {
         (_) => Future<void>.delayed(const Duration(milliseconds: 120)),
         onError: (_) {},
       );
-      return task.whenComplete(() => _inFlight.remove(key));
+      // whenComplete 嘅 callback 唔可以 return Future：之前寫
+      // `() => _inFlight.remove(key)`，remove 回傳嘅正正係呢個
+      // future 本身，結果 future 自己等自己、永遠唔完成——
+      // 查詢照行、快取照寫，但 widget 嘅 .then 永遠唔觸發，
+      // 要重載先見到相。用 block body 令 callback 回 void。
+      return task.whenComplete(() {
+        _inFlight.remove(key);
+      });
     });
   }
 
@@ -96,7 +103,11 @@ class CastAvatarResolver {
       if (tmdbKey.isNotEmpty) url = await _tmdb(name, tmdbKey);
       url ??= await _wikipedia(name);
     }
-    await store.cacheCastAvatar(name, url ?? '');
+    // 快取寫入失敗唔好丟失已經查到嘅相（亦唔好令成個
+    // task 出錯，連累佇列同 widget 嘅 future）。
+    try {
+      await store.cacheCastAvatar(name, url ?? '');
+    } catch (_) {}
     return url;
   }
 
