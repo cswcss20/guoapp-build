@@ -73,6 +73,7 @@ type nativeModuleInfo struct {
 	Comic         bool                 `json:"comic,omitempty"`
 	Image         bool                 `json:"image,omitempty"`
 	Novel         bool                 `json:"novel,omitempty"`
+	ShortDrama    bool                 `json:"shortDrama,omitempty"`
 	ShortVideo    bool                 `json:"shortVideo,omitempty"`
 	CoverAlign    string               `json:"coverAlign,omitempty"`
 	AuthURL       string               `json:"authUrl,omitempty"`
