@@ -40,6 +40,10 @@ type nativeSourceInfo struct {
 	Download bool `json:"download"`
 	// Origin 是安裝來源（store/builtin/local，空=舊安裝未記錄）。
 	Origin string `json:"origin,omitempty"`
+	// MacCms 標記伺服器管理嘅 MacCMS 通用源（影視庫）：前端用嚟
+	// 同伺服器清單快取取聯集做影視庫範圍，快取過時/部分都唔會
+	// 令已註冊嘅源喺選擇器消失。
+	MacCms bool `json:"maccms,omitempty"`
 }
 
 func (engine *nativeEngine) sourceList() []nativeSourceInfo {
@@ -67,6 +71,7 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortVideo: descriptor.ShortVideo,
 			Download: !descriptor.NoDownload,
 			Origin:   origin,
+			MacCms:   isMacCmsSource(id),
 		}
 		_, search := providerAs[Searcher](p)
 		_, warningSearch := providerAs[WarningSearcher](p)

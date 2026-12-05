@@ -800,22 +800,34 @@ class _AnchoredLayout extends SingleChildLayoutDelegate {
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    final top = anchor.bottom + 6;
+    // 錨點下方唔夠位（例如錨點貼近畫面底、甚至誤傳成頁
+    // RenderBox）時改用上方空間，唔好俾面板高度變 0 隱形：
+    // 隱形面板嘅 barrier 會食晒之後嘅點擊，成頁撳唔到。
+    final below = constraints.maxHeight - anchor.bottom - 6 - _margin;
+    final above = anchor.top - 6 - _margin;
+    final available = math.max(below, above);
     return BoxConstraints(
       maxWidth: math.min(width, constraints.maxWidth - _margin * 2),
       minWidth: math.min(width, constraints.maxWidth - _margin * 2),
-      maxHeight: math.max(0, constraints.maxHeight - top - _margin),
+      maxHeight: available > 0
+          ? available
+          : math.max(0, constraints.maxHeight - _margin * 2),
     );
   }
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) => Offset(
-    (anchor.right - childSize.width).clamp(
-      _margin,
-      math.max(_margin, size.width - childSize.width - _margin),
-    ),
-    anchor.bottom + 6,
-  );
+  Offset getPositionForChild(Size size, Size childSize) {
+    final belowTop = anchor.bottom + 6;
+    final fitsBelow = belowTop + childSize.height <= size.height - _margin;
+    final y = fitsBelow ? belowTop : anchor.top - 6 - childSize.height;
+    return Offset(
+      (anchor.right - childSize.width).clamp(
+        _margin,
+        math.max(_margin, size.width - childSize.width - _margin),
+      ),
+      y.clamp(_margin, math.max(_margin, size.height - childSize.height - _margin)),
+    );
+  }
 
   @override
   bool shouldRelayout(_AnchoredLayout oldDelegate) =>

@@ -191,6 +191,7 @@ class AppShellState extends State<AppShell> {
   var _tab = AppTab.explore;
   var _headerFocused = false;
   var _wasPaired = false;
+  var _lastMacCmsKey = '';
   FocusNode? _lastFocus;
   Timer? _exitWindow;
   DownloadOverview? _downloads;
@@ -246,7 +247,15 @@ class AppShellState extends State<AppShell> {
   /// 一次伺服器預置清單。
   void _onStoreChanged() {
     final paired = widget.store.syncState.paired;
-    if (paired == _wasPaired) return;
+    // 影視庫清單快取更新（開 app/登入 fetch 完成）都要重建，
+    // 否則 ExplorePage 嘅 sourceScope 成個 session 都係舊清單。
+    final macKey = macCmsSourceIds(widget.store).join(',');
+    final macChanged = macKey != _lastMacCmsKey;
+    _lastMacCmsKey = macKey;
+    if (paired == _wasPaired) {
+      if (macChanged && mounted) setState(() {});
+      return;
+    }
     _wasPaired = paired;
     if (!mounted) return;
     setState(() {});
@@ -365,7 +374,16 @@ class AppShellState extends State<AppShell> {
     _barsShown.value = true;
     setState(() => _tab = tab);
     if (tab == AppTab.explore) _explore.currentState?.ensureCategories();
-    if (tab == AppTab.maccms) _maccms.currentState?.ensureCategories();
+    if (tab == AppTab.maccms) {
+      _maccms.currentState?.ensureCategories();
+      // 入影視庫即刻向伺服器刷新清單（加減源即時跟上，唔使重開 app）。
+      unawaited(
+        StoreGate(
+          widget.store,
+          AppScope.of(context).repository,
+        ).fetchMacCmsSources(),
+      );
+    }
   }
 
   bool _scrolled(ScrollNotification notification) {

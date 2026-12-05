@@ -283,6 +283,7 @@ class SourceSite {
     this.shortVideo = false,
     this.download = true,
     this.origin = '',
+    this.macCms = false,
   });
   factory SourceSite.fromJson(Map<String, dynamic> json) => SourceSite(
     stringValue(json['id']),
@@ -327,6 +328,7 @@ class SourceSite {
     // 伺服器會封下載者）；未申報預設容許。
     download: json['download'] != false,
     origin: stringValue(json['origin']),
+    macCms: json['maccms'] == true,
   );
   final String id;
   final String name;
@@ -410,6 +412,9 @@ class SourceSite {
   // 舊安裝未記錄。篩選功能只支援 store/builtin，local 模組的
   // filters 申報會被忽略（見 SourceCatalog）。
   final String origin;
+  // 核心標記嘅 MacCMS 通用源（影視庫，伺服器管理、唔係模組）：
+  // 影視庫範圍用嚟同伺服器清單快取取聯集。
+  final bool macCms;
 
   /// 實際生效的收藏種類：有申報用申報；有 library 能力但冇申報
   /// 時預設只有 favorites（向後相容舊模組）；冇 library 能力回空。

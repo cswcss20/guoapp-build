@@ -106,7 +106,11 @@ class DramaSliverGrid extends StatelessWidget {
   final String coverAspect;
   final double width;
   final List<Drama> items;
-  final ValueChanged<Drama> onOpen;
+
+  /// 撳卡回調，帶埋卡片自己嘅 [BuildContext]：呼叫方要開
+  /// 錨定面板（如跨源選源）時用卡片做錨點，唔好用成頁
+  /// context——成頁 RenderBox 會令面板定位到畫面外變隱形。
+  final void Function(BuildContext context, Drama drama) onOpen;
   final ValueChanged<Drama>? onMore;
   final int? Function(Drama drama)? rankOf;
 
@@ -152,7 +156,7 @@ class DramaSliverGrid extends StatelessWidget {
             autofocus: autofocus && index == 0,
             showScore: showScore,
             exploreBlur: exploreBlur,
-            onTap: () => onOpen(drama),
+            onTap: () => onOpen(context, drama),
             onMore: onMore == null ? null : () => onMore!(drama),
           ),
           ),

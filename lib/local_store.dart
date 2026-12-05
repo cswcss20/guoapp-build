@@ -742,10 +742,14 @@ class LocalStore extends ChangeNotifier {
   }
 
   /// 探索頁可選的來源：申報了 live 的直播模組改由直播區進入，
-  /// 唔喺探索頁來源清單重複出現（模組商店照舊列出）；收起嘅
-  /// 源亦唔出現（搜尋仍可揀，見 [sources]）。
+  /// 唔喺探索頁來源清單重複出現（模組商店照舊列出）；MacCMS
+  /// 通用源只喺影視庫分頁出現，唔入發現頁；收起嘅源亦唔出現
+  /// （搜尋仍可揀，見 [sources]）。
   List<SourceSite> get exploreSources => sources
-      .where((site) => !site.live && !collapsedSources.contains(site.id))
+      .where(
+        (site) =>
+            !site.live && !site.macCms && !collapsedSources.contains(site.id),
+      )
       .toList();
   List<SourceSite> get permittedSources => [
     if (!locked) ...SourceSite.values,
@@ -1361,8 +1365,9 @@ class LocalStore extends ChangeNotifier {
   String get source {
     if (locked) return '';
     final value = _userSettings['source'];
-    // 探索頁當前來源唔可以係直播模組（改由直播區入）：舊設定
-    // 指住直播模組時退回第一個探索來源。
+    // 探索頁當前來源唔可以係直播模組（改由直播區入）或 MacCMS
+    // 通用源（只喺影視庫入）：舊設定指住呢啲源時退回第一個
+    // 探索來源。
     return exploreSources.any((site) => site.id == value)
         ? value as String
         : exploreSources.firstOrNull?.id ?? '';

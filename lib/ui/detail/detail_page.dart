@@ -539,6 +539,9 @@ class _DetailPageState extends State<DetailPage> {
   /// 撳演員：cast 帶 actor 參照（模組申報）→ 開該演員作品目錄；
   /// 冇 actor → 只搜該模組（同 tag 點擊一致嘅 scoped 搜尋）。
   void _openCast(Drama drama, CastMember member) {
+    // MacCMS 搜唔到演員，演員列只顯示（_castSection 已唔包撳壓，
+    // 呢度再兜底一次）。
+    if (isMacCmsSource(widget.store, drama.source)) return;
     final ref = member.actor.trim();
     if (ref.isEmpty) {
       _openTag(drama, member.name);
@@ -1605,6 +1608,8 @@ class _DetailPageState extends State<DetailPage> {
     final cast = details.cast;
     // 頭像查詢鏈按站源 adult 旗標分流（限制級／正常影視）。
     final adult = SourceSite.isAdult(details.drama.source);
+    // 影視庫（MacCMS）API 搜唔到演員，演員列只顯示、唔可撳。
+    final macCms = isMacCmsSource(widget.store, details.drama.source);
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
@@ -1642,52 +1647,55 @@ class _DetailPageState extends State<DetailPage> {
                   separatorBuilder: (_, _) => const SizedBox(width: 16),
                   itemBuilder: (context, index) {
                     final member = cast[index];
+                    final content = SizedBox(
+                      width: 76,
+                      child: Column(
+                        children: [
+                          ClipOval(
+                            child: SizedBox(
+                              width: 60,
+                              height: 60,
+                              child: _CastAvatar(
+                                key: ValueKey(member.name),
+                                member: member,
+                                store: widget.store,
+                                adult: adult,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            zhContent(member.name),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: m.meta,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (member.role.isNotEmpty)
+                            Text(
+                              '${zh('饰')} ${zhContent(member.role)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: m.meta - 1,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                    // MacCMS 演員只顯示，唔包 InkWell（冇撳壓效果）。
+                    if (macCms) return content;
                     return Material(
                       type: MaterialType.transparency,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () => _openCast(details.drama, member),
-                        child: SizedBox(
-                          width: 76,
-                          child: Column(
-                            children: [
-                              ClipOval(
-                                child: SizedBox(
-                                  width: 60,
-                                  height: 60,
-                                  child: _CastAvatar(
-                                    key: ValueKey(member.name),
-                                    member: member,
-                                    store: widget.store,
-                                    adult: adult,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                zhContent(member.name),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: m.meta,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (member.role.isNotEmpty)
-                                Text(
-                                  '${zh('饰')} ${zhContent(member.role)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: m.meta - 1,
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
+                        child: content,
                       ),
                     );
                   },

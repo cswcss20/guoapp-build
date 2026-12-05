@@ -121,7 +121,7 @@ class _ActorCatalogPageState extends State<ActorCatalogPage> {
                 items: _feed.items,
                 coverAspect: widget.store.coverCardAspectSearch,
                 autofocus: television,
-                onOpen: _open,
+                onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),
               ),
             ),

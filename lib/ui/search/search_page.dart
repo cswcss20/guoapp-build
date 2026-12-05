@@ -91,9 +91,20 @@ class _SearchPageState extends State<SearchPage> {
     _catalog = SourceCatalog(_repository, _source);
     _picked = widget.scoped
         ? {widget.source.id}
+        : _source.macCms
+        ? {
+            // MacCMS 家族嘅非範圍入口（MacCMS 詳情「換其他站源」）：
+            // 唔讀全域持久化選擇（嗰份係模組源 id），預設勾晒
+            // 全部 MacCMS 源，等同喺影視庫入面搵同一部片。
+            for (final site in _pickerSources) site.id,
+          }
         : {
-            ...(widget.store.searchSources ??
-                [for (final site in _pickerSources) site.id]),
+            // 持久化選擇入面唔再喺可勾選清單嘅 id（例如舊版存落
+            // 嘅 MacCMS 源）直接丟棄，唔好令勾選數同清單對唔上。
+            for (final id
+                in widget.store.searchSources ??
+                    [for (final site in _pickerSources) site.id])
+              if (_pickerSources.any((site) => site.id == id)) id,
           };
     if (_picked.length == 1) _adoptSingle(_picked.single);
     if (widget.query.trim().isNotEmpty) _submit(widget.query);
@@ -281,12 +292,20 @@ class _SearchPageState extends State<SearchPage> {
 
   /// 可勾選嘅站源清單：本機已開啟站源，加埋開頁嗰個源（可能
   /// 已被停用唔喺清單入面，保留俾選擇器有得揀）。
-  List<SourceSite> get _pickerSources => [
-    if (!widget.store.sources.any((site) => site.id == _source.id)) _source,
-    // 綠色模式（顯示成人內容關閉）：搜尋選擇器唔出 adult 源
-    for (final site in widget.store.sources)
-      if (widget.store.showAdultContent || !site.adult) site,
-  ];
+  /// 家族跟開頁源鎖死：開頁源係 MacCMS 通用源（影視庫入口、
+  /// MacCMS 詳情嘅標籤／換其他站源）就只列 MacCMS 源；開頁源
+  /// 係模組源（發現／全域搜尋）就只列模組源，兩邊唔互通。
+  List<SourceSite> get _pickerSources {
+    final macOnly = _source.macCms;
+    return [
+      if (!widget.store.sources.any((site) => site.id == _source.id)) _source,
+      // 綠色模式（顯示成人內容關閉）：搜尋選擇器唔出 adult 源
+      for (final site in widget.store.sources)
+        if ((widget.store.showAdultContent || !site.adult) &&
+            site.macCms == macOnly)
+          site,
+    ];
+  }
 
   /// 勾選咗嘅站源 id，按站源清單次序排（唔存在嘅 id 略過）。
   List<String> get _pickedOrdered => [
@@ -327,8 +346,10 @@ class _SearchPageState extends State<SearchPage> {
   /// 避免畫面顯示舊選擇嘅結果。
   void _applyPicked(Set<String> next) {
     _picked = next;
-    // 模組範圍會話唔寫全域站源選擇，離開即棄。
-    if (!widget.scoped) {
+    // 模組範圍會話同 MacCMS 家族會話唔寫全域站源選擇，離開即棄：
+    // 全域選擇只存模組源，MacCMS id 寫入去會令下次全域搜尋
+    // 過濾後變空勾選。
+    if (!widget.scoped && !_source.macCms) {
       unawaited(
         widget.store.setSearchSources(_pickedOrdered).catchError((Object _) {}),
       );
@@ -488,13 +509,16 @@ class _SearchPageState extends State<SearchPage> {
 
   /// Opens a merged cross-source result. When other sources carry the
   /// same title (peers), let the user pick which copy to open first.
-  Future<void> _openCross(Drama drama) async {
+  /// [anchor] 必須係撳中嗰張卡嘅 context：桌面版選源面板係錨定
+  /// 面板，錨點用成頁 context 會令面板定位到畫面外（高度 0），
+  /// 撳卡只會開一個隱形面板，永遠入唔到詳情頁。
+  Future<void> _openCross(BuildContext anchor, Drama drama) async {
     if (drama.peers.isEmpty) {
       _open(drama);
       return;
     }
     final picked = await showChoicePanel<Drama>(
-      context: context,
+      context: anchor,
       title: zhContent(drama.title),
       options: [
         for (final copy in [drama, ...drama.peers])
@@ -513,7 +537,9 @@ class _SearchPageState extends State<SearchPage> {
   String get _hintText => _single
       ? '在 ${_source.displayName} 中搜索'
       : _pickedOrdered.length >= _pickerSources.length
-      ? '在全部来源中搜索'
+      ? _source.macCms
+            ? '在全部影视库来源中搜索'
+            : '在全部来源中搜索'
       : '在 ${_pickedOrdered.length} 个来源中搜索';
 
   @override
@@ -827,7 +853,7 @@ class _SearchPageState extends State<SearchPage> {
                 items: mergeSeriesItems(results.items),
                 coverAspect: widget.store.coverCardAspectSearch,
                 autofocus: television,
-                onOpen: _open,
+                onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),
                 subtitleOf: (drama) => drama.seriesSeasons > 1
                     ? zh('共${drama.seriesSeasons}季')

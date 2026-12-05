@@ -48,9 +48,11 @@ Future<void> pickSource(
   String? scopeKey,
 }) async {
   final scoped = sourceScope != null && scopeKey != null;
+  // 分頁專用範圍（例如影視庫 MacCMS 源）唔喺 exploreSources 入面，
+  // 改由全域已開啟清單按範圍篩，唔好用探索頁清單。
   final sources = scoped
       ? [
-          for (final site in store.exploreSources)
+          for (final site in store.sources)
             if (sourceScope.contains(site.id)) site,
         ]
       : store.exploreSources;

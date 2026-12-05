@@ -1,4 +1,5 @@
 import 'local_store.dart';
+import 'models.dart';
 
 /// MacCMS 通用源（影視庫）：伺服器管理嘅站源，唔係模組。核心按
 /// 伺服器清單（GET /maccms/sources）動態註冊，Dart 側清單存喺
@@ -17,12 +18,23 @@ const macCmsDefaultSourceIds = <String>[
 /// 全域 `source` 分開，兩個分頁互不干擾）。
 const macCmsScopeKey = 'maccms';
 
-/// 現行 MacCMS 站源 id 清單（伺服器快取優先，冇快取用預設）。
+/// 現行 MacCMS 站源 id 清單：伺服器快取同核心已註冊嘅 MacCMS
+/// 源取聯集（快取過時/部分、同步傳播舊清單都唔會令已註冊嘅源
+/// 消失；伺服器刪源時核心會註銷，聯集自動跟住收窄）。兩邊都冇
+/// 先用內置預設。
 List<String> macCmsSourceIds(LocalStore store) {
-  final ids = <String>[
-    for (final source in store.macCmsServerSources)
-      if ((source['id'] as String? ?? '').isNotEmpty) source['id'] as String,
-  ];
+  final ids = <String>[];
+  final seen = <String>{};
+  void add(String id) {
+    if (id.isNotEmpty && seen.add(id)) ids.add(id);
+  }
+
+  for (final source in store.macCmsServerSources) {
+    add(source['id'] as String? ?? '');
+  }
+  for (final site in SourceSite.values) {
+    if (site.macCms) add(site.id);
+  }
   return ids.isEmpty ? macCmsDefaultSourceIds : ids;
 }
 

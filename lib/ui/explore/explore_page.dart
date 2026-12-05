@@ -789,7 +789,7 @@ class ExplorePageState extends State<ExplorePage> {
                     television && hero == null && ShellForeground.of(context),
                 showScore: true,
                 exploreBlur: true,
-                onOpen: _open,
+                onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),
               ),
             ),
