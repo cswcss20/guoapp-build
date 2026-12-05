@@ -104,7 +104,7 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
   String get _authUrl => _auth?.url ?? '';
 
   String get _title =>
-      _autoSave ? '${_site.name} 浏览器验证' : '${_site.name} 登录验证';
+      _autoSave ? '${_site.displayName} 浏览器验证' : '${_site.displayName} 登录验证';
 
   String get _initialStatus => _autoSave
       ? '请在下方页面完成 Cloudflare 验证；通过后会自动保存。'

@@ -257,7 +257,7 @@ class _InstalledCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final television = AppScope.of(context).television;
     final card = _ModuleCard(
-      name: module.name,
+      name: module.displayName,
       adult: module.adult,
       bundled: module.bundled,
       version: module.version,
@@ -452,7 +452,7 @@ class _IndexCard extends StatelessWidget {
     final locked = entry.locked;
     final installed = installedVersion;
     return _ModuleCard(
-      name: entry.name,
+      name: zhContent(entry.name),
       adult: entry.adult,
       bundled: entry.bundled,
       locked: locked,

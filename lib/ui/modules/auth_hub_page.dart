@@ -111,7 +111,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
           outcome = await repository.verifySourceDetailed(
             module.id,
             timeout: _verifyTimeout,
-            progressLabel: '正在驗證 ${i + 1}/${queue.length} · ${module.name}',
+            progressLabel: '正在驗證 ${i + 1}/${queue.length} · ${module.displayName}',
           );
         } catch (_) {
           outcome = VerifyOutcome.unavailable;
@@ -371,7 +371,7 @@ class _LoginCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              zh('${module.name} 登入'),
+                              zh('${module.displayName} 登入'),
                               style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -434,7 +434,7 @@ class _VerifyCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    zh('${module.name} 驗證'),
+                    zh('${module.displayName} 驗證'),
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),

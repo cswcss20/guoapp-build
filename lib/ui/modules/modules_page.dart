@@ -352,7 +352,7 @@ class _ModulesPageState extends State<ModulesPage>
         await _loadIndex();
         if (!mounted) return;
         entry = _freshEntry(entry) ?? entry.copyWith(locked: false);
-        _show(zh('已解鎖，正在下載 ${entry.name}'));
+        _show(zh('已解鎖，正在下載 ${zhContent(entry.name)}'));
       }
     }
     await _run(
@@ -372,7 +372,7 @@ class _ModulesPageState extends State<ModulesPage>
     if (accepted != true) return;
     _show(
       await _applyInstall(module, origin: origin) ??
-          zh('${module.name} 已安装'),
+          zh('${module.displayName} 已安装'),
     );
   }
 
@@ -513,7 +513,7 @@ class _ModulesPageState extends State<ModulesPage>
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(zh('卸载 ${module.name}？')),
+        title: Text(zh('卸载 ${module.displayName}？')),
         content: Text(zh('该站源的追剧、观看记录和已下载视频会保留，但在重新安装前不再显示，正在下载的集会暂停。')),
         actions: [
           FocusRing(
@@ -543,7 +543,7 @@ class _ModulesPageState extends State<ModulesPage>
       await _repository.controlDownloads('pauseSource', id: module.id);
     }
     await _repository.uninstallModule(module.id);
-    _show(zh('${module.name} 已卸载'));
+    _show(zh('${module.displayName} 已卸载'));
   });
 
   Future<void> _toggle(SourceModule module, bool value) {

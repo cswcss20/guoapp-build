@@ -303,7 +303,7 @@ class _HistoryPageState extends State<HistoryPage> {
     if (view.sources.length < 2) return null;
     final chips = [
       _sourceChip('', '全部', view),
-      for (final site in view.sources) _sourceChip(site.id, site.name, view),
+      for (final site in view.sources) _sourceChip(site.id, site.displayName, view),
     ];
     if (scroll) {
       return HorizontalScrollArrows(

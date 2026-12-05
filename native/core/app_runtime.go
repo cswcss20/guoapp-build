@@ -65,6 +65,10 @@ type LibraryDrama struct {
 	Tags           []string `json:"tags,omitempty"`
 	ReleaseStatus  string   `json:"releaseStatus,omitempty"`
 	Badge          string   `json:"badge,omitempty"`
+	// Badges 是模組在目錄/搜尋項目上申報的版本標籤（例如中文字幕、
+	// 無碼流出），前端在封面左上角以小 pill 顯示；內容完全由模組
+	// 決定，核心只做清洗（去空白、去重、上限）。
+	Badges []string `json:"badges,omitempty"`
 	// Remark 是模組在目錄項目上申報的附加文字（例如女優項目的
 	// 「N 條影片 · YYYY 出道」）；前端只在需要時顯示，不影響
 	// 既有封面/列表行為。
@@ -256,9 +260,31 @@ func NativeNormalize(drama Drama) LibraryDrama {
 		Description: FirstNonEmpty(drama.Desc, drama.Intro), Cover: cover, Episodes: episodes,
 		Category: nativeDramaCategory(drama), VIP: drama.VIP,
 		Heat: drama.Heat, Views: drama.Views, OnlineDate: ProviderReleaseDate(drama.OnlineDate), Score: NativeDramaScore(drama.Score),
-		Tags: append([]string(nil), drama.Tags...), ReleaseStatus: drama.ReleaseStatus, Badge: drama.Badge,
+		Tags: append([]string(nil), drama.Tags...), ReleaseStatus: drama.ReleaseStatus, Badge: drama.Badge, Badges: NativeBadges(drama.Badges),
 		Remark: drama.Remark, OpenAsSearch: drama.OpenAsSearch,
 		SeriesID: drama.SeriesID, SeriesTitle: drama.SeriesTitle}
+}
+
+// NativeBadges 清洗模組申報的版本標籤：去空白、去重、每項上限
+// 16 字、總數上限 4。前端顯示時再自行截取頭 2 個。
+func NativeBadges(badges []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, badge := range badges {
+		badge = strings.TrimSpace(badge)
+		if badge == "" || seen[badge] {
+			continue
+		}
+		if runes := []rune(badge); len(runes) > 16 {
+			badge = string(runes[:16])
+		}
+		seen[badge] = true
+		out = append(out, badge)
+		if len(out) >= 4 {
+			break
+		}
+	}
+	return out
 }
 
 func NativeDramaScore(score string) string {

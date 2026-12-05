@@ -190,7 +190,7 @@ class _ModuleFormLoginDialogState extends State<_ModuleFormLoginDialog> {
   Widget build(BuildContext context) {
     final site = SourceSite.byId(widget.source);
     return AlertDialog(
-      title: Text(zh('登录 ${site.name}')),
+      title: Text(zh('登录 ${site.displayName}')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

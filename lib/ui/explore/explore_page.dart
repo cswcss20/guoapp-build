@@ -147,8 +147,8 @@ class ExplorePageState extends State<ExplorePage> {
         return StatusView(
           title: '需要登入',
           message: explore.categoriesError.isNotEmpty
-              ? '「${source.name}」${explore.categoriesError}'
-              : '「${source.name}」需登入後才可查看內容。',
+              ? '「${source.displayName}」${explore.categoriesError}'
+              : '「${source.displayName}」需登入後才可查看內容。',
           icon: Icons.lock_outline_rounded,
           action: '刷新',
           onAction: () => unawaited(explore.refresh()),
@@ -162,8 +162,8 @@ class ExplorePageState extends State<ExplorePage> {
       StatusView(
         title: '暂无分类',
         message: explore.categoriesError.isNotEmpty
-            ? '「${source.name}」${explore.categoriesError}'
-            : '「${source.name}」暂未返回内容分类，请稍后重试。',
+            ? '「${source.displayName}」${explore.categoriesError}'
+            : '「${source.displayName}」暂未返回内容分类，请稍后重试。',
         icon: Icons.category_outlined,
         action: '刷新',
         onAction: () => unawaited(explore.refresh()),
@@ -287,7 +287,7 @@ class ExplorePageState extends State<ExplorePage> {
     bool full = true,
   }) {
     return SourceBar(
-      source: source.name,
+      source: source.displayName,
       searchController: _search,
       recentSearches: widget.store.recentSearches,
       onForgetSearch: (query) =>

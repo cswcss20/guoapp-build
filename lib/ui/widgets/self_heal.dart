@@ -90,7 +90,7 @@ class SelfHealGuide {
     if (login && site.account && auth != null) {
       guides.add(
         SelfHealGuide(
-          label: zh('登录${site.name}账号'),
+          label: zh('登录${site.displayName}账号'),
           icon: Icons.person_outline_rounded,
           onPressed: () async {
             if (!context.mounted) return;

@@ -484,7 +484,7 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
   }
 
   Future<void> _share(Drama drama) async {
-    final text = '${drama.title} · ${widget.source.name}';
+    final text = '${drama.title} · ${widget.source.displayName}';
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -804,8 +804,8 @@ class _ShortVideoFeedPageState extends State<ShortVideoFeedPage>
                 Expanded(
                   child: Text(
                     widget.categoryName.isEmpty
-                        ? widget.source.name
-                        : '${widget.source.name} · ${widget.categoryName}',
+                        ? widget.source.displayName
+                        : '${widget.source.displayName} · ${widget.categoryName}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

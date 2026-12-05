@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core_bridge.dart';
 import '../../cover_loader.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../cover_blur.dart';
 import 'motion/motion_widgets.dart';
@@ -24,6 +25,44 @@ Alignment _coverAlignment(String source) {
     default:
       return Alignment.center;
   }
+}
+
+/// 模組申報的版本標籤（例如中文字幕、無碼流出）：封面左上角小 pill，
+/// 最多顯示 2 個，文字跟用戶繁簡設定轉換。內容完全由模組決定，
+/// app 不寫死任何關鍵字。
+class VersionBadges extends StatelessWidget {
+  const VersionBadges({super.key, required this.badges});
+  final List<String> badges;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final badge in badges.take(2))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xB3000000),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              zhContent(badge),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
 }
 
 class VipBadge extends StatelessWidget {
@@ -156,6 +195,14 @@ class DramaCover extends StatelessWidget {
             ),
           if (rank case final rank?)
             Positioned(left: 0, top: 0, child: RankBadge(rank: rank)),
+          if (details && drama.badges.isNotEmpty)
+            Positioned(
+              left: 8,
+              // 左上角已有 RankBadge（左上）或 VipBadge（無 rank 時左上）
+              // 就向下讓位，避免重疊。
+              top: (rank != null || drama.vip) ? 34 : 8,
+              child: VersionBadges(badges: drama.badges),
+            ),
           IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(

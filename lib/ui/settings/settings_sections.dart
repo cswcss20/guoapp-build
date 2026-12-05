@@ -598,7 +598,7 @@ class SettingsSection extends StatelessWidget {
     bool editable,
   ) {
     final groups = <String, String>{
-      for (final site in SourceSite.allValues) site.groupId: site.groupName,
+      for (final site in SourceSite.allValues) site.groupId: site.displayGroupName,
     };
     if (groups.isEmpty) return const [];
     return [

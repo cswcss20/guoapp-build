@@ -19,7 +19,7 @@ List<ChoiceGroup<String>> sourceGroups(
   final novel = <ChoiceOption<String>>[];
   for (final source in sources) {
     if (!showAdult && source.adult) continue;
-    final option = ChoiceOption(source.id, source.name);
+    final option = ChoiceOption(source.id, source.displayName);
     if (source.novel) {
       novel.add(option);
     } else if (source.image) {

@@ -75,8 +75,8 @@ Future<void> checkModuleUpdatesAtStartup(
             for (final update in updates)
               Text(
                 update.module.version.isEmpty
-                    ? '${update.module.name}  → ${update.latest.version}'
-                    : '${update.module.name}  ${update.module.version} → ${update.latest.version}',
+                    ? '${update.module.displayName}  → ${update.latest.version}'
+                    : '${update.module.displayName}  ${update.module.version} → ${update.latest.version}',
               ),
           ],
         ),

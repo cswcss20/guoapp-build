@@ -46,6 +46,11 @@ type Drama struct {
 	SortNameSnake     string             `json:"sort_name"`
 	Remark            string             `json:"remark,omitempty"`
 	Badge             string             `json:"badge,omitempty"`
+	// Badges 由模組在目錄/搜尋項目上申報（可選）：版本標籤短字串
+	// （例如中文字幕、無碼流出），前端喺封面左上角以小 pill 顯示，
+	// 方便用戶唔入詳情頁就分辨同一部片嘅唔同版本。邊啲 tag 算
+	// 版本標籤完全由模組決定，app 唔寫死任何關鍵字。未申報時為空。
+	Badges []string `json:"badges,omitempty"`
 	Score             string             `json:"score,omitempty"`
 	Views             string             `json:"views,omitempty"`
 	Heat              string             `json:"heat,omitempty"`

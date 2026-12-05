@@ -195,7 +195,7 @@ class _FollowPageState extends State<FollowPage> {
   }
 
   String _liveErrorMessage(String source, LibraryKind kind, Object error) {
-    final name = SourceSite.byId(source).name;
+    final name = SourceSite.byId(source).displayName;
     final code = error is AppFailure ? error.code : '';
     final message = '$error';
     final unsupported =
@@ -712,7 +712,7 @@ class _FollowPageState extends State<FollowPage> {
           added += result.added;
           removed += result.removed;
         } else {
-          failure ??= '${site.name}：${result.error}';
+          failure ??= '${site.displayName}：${result.error}';
         }
         if (!mounted) return;
       }
@@ -810,7 +810,7 @@ class _FollowPageState extends State<FollowPage> {
               radius: 999,
               child: GlassChip(
                 key: ValueKey('follow-tab-library-${site.id}'),
-                label: zh('${site.name} 收藏'),
+                label: zh('${site.displayName} 收藏'),
                 selected:
                     _tab == _FollowTab.library && _librarySource == site.id,
                 onTap: () => _switchLibraryTab(site.id),
@@ -917,7 +917,7 @@ class _FollowPageState extends State<FollowPage> {
     if (view.sources.length < 2) return null;
     final chips = [
       _sourceChip('', '全部', view),
-      for (final site in view.sources) _sourceChip(site.id, site.name, view),
+      for (final site in view.sources) _sourceChip(site.id, site.displayName, view),
     ];
     if (scroll) {
       return HorizontalScrollArrows(

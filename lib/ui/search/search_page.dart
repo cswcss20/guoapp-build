@@ -511,7 +511,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   String get _hintText => _single
-      ? '在 ${_source.name} 中搜索'
+      ? '在 ${_source.displayName} 中搜索'
       : _pickedOrdered.length >= _pickerSources.length
       ? '在全部来源中搜索'
       : '在 ${_pickedOrdered.length} 个来源中搜索';
@@ -766,7 +766,7 @@ class _SearchPageState extends State<SearchPage> {
                   children: [
                     for (final site in groups[group]!)
                       FilterChip(
-                        label: Text(site.name),
+                        label: Text(site.displayName),
                         visualDensity: VisualDensity.compact,
                         selected: _picked.contains(site.id),
                         onSelected: (_) => _toggleSource(site.id),

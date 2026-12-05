@@ -145,7 +145,7 @@ class _ModuleSettingsPageState extends State<ModuleSettingsPage> {
   Widget build(BuildContext context) {
     final site = SourceSite.byId(widget.source);
     return Scaffold(
-      appBar: AppBar(title: Text(zh('${site.name} 设置'))),
+      appBar: AppBar(title: Text(zh('${site.displayName} 设置'))),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.symmetric(vertical: 8),

@@ -453,6 +453,13 @@ class SourceSite {
   String get groupName => groupLabel.isEmpty ? name : groupLabel;
   String get entryName => entryLabel.isEmpty ? name : entryLabel;
 
+  /// Display-only script-converted names (module-authored text may be
+  /// Simplified or Traditional; follow the user's 繁簡 setting).
+  /// Never use for ids, keys, matching or stored data.
+  String get displayName => zhContent(name);
+  String get displayGroupName => zhContent(groupName);
+  String get displayEntryName => zhContent(entryName);
+
   static List<SourceSite> _installed = const [];
   static List<String> _order = const [];
   static List<SourceSite> _all = const [];
@@ -590,6 +597,7 @@ class Drama {
     this.tags = const [],
     this.releaseStatus = '',
     this.badge = '',
+    this.badges = const [],
     this.remark = '',
     this.openAsSearch = false,
     this.seriesId = '',
@@ -614,6 +622,10 @@ class Drama {
   final List<String> tags;
   final String releaseStatus;
   final String badge;
+  // 模組在目錄/搜尋項目上申報的版本標籤（例如中文字幕、無碼流出）：
+  // 封面左上角小 pill 顯示，方便分辨同一部片的不同版本。邊啲 tag
+  // 算版本標籤完全由模組決定，app 不寫死任何關鍵字。未申報時為空。
+  final List<String> badges;
   // 模組在目錄項目上申報的附加文字（例如女優項目的影片數/出道年份）；
   // 只供有需要的介面顯示（如追劇頁女優格），不影響其他列表行為。
   final String remark;
@@ -665,6 +677,10 @@ class Drama {
     ],
     releaseStatus: stringValue(json['releaseStatus']),
     badge: stringValue(json['badge']),
+    badges: [
+      for (final badge in listValue(json['badges']))
+        if (stringValue(badge).isNotEmpty) stringValue(badge),
+    ],
     remark: stringValue(json['remark']),
     openAsSearch: json['openAsSearch'] == true,
     seriesId: stringValue(json['seriesId']),
@@ -692,6 +708,7 @@ class Drama {
     'tags': tags,
     'releaseStatus': releaseStatus,
     'badge': badge,
+    if (badges.isNotEmpty) 'badges': badges,
     if (remark.isNotEmpty) 'remark': remark,
     if (openAsSearch) 'openAsSearch': true,
     if (seriesId.isNotEmpty) 'seriesId': seriesId,
@@ -715,6 +732,7 @@ class Drama {
     tags: tags,
     releaseStatus: releaseStatus,
     badge: badge,
+    badges: badges,
     remark: remark,
     openAsSearch: openAsSearch,
     seriesId: seriesId,
@@ -764,6 +782,7 @@ class Drama {
           ? releaseStatus
           : fresh.releaseStatus,
       badge: fresh.badge.isEmpty ? badge : fresh.badge,
+      badges: fresh.badges.isEmpty ? badges : fresh.badges,
       remark: fresh.remark.isEmpty ? remark : fresh.remark,
       openAsSearch: fresh.openAsSearch || openAsSearch,
       seriesId: fresh.seriesId.isEmpty ? seriesId : fresh.seriesId,

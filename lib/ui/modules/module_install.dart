@@ -33,7 +33,7 @@ Future<String?> applyModuleInstall(
         throw AppFailure('设备注册未完成');
       }
     } catch (failure) {
-      return '${module.name} 已安装，但$failure；下次打开应用时会再次注册';
+      return '${module.displayName} 已安装，但$failure；下次打开应用时会再次注册';
     }
   }
   return null;
@@ -73,7 +73,7 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
       if (warning != null) notices.add(warning);
       onProgress?.call(index, IndexedInstallStatus.succeeded, null);
     } catch (failure) {
-      failures.add('${entry.name}：$failure');
+      failures.add('${zhContent(entry.name)}：$failure');
       onProgress?.call(index, IndexedInstallStatus.failed, '$failure');
     }
   }
@@ -194,7 +194,7 @@ class BatchInstallDialog extends StatelessWidget {
               Row(
                 spacing: 8,
                 children: [
-                  Expanded(child: Text(zh('${entry.name} · ${entry.version}'))),
+                  Expanded(child: Text(zh('${zhContent(entry.name)} · ${entry.version}'))),
                   if (entry.adult)
                     Text(zh('限制级'), style: TextStyle(color: colors.error)),
                 ],
@@ -342,7 +342,7 @@ class _BatchUpdateDialogState extends State<BatchUpdateDialog> {
     final failedNames = [
       for (var i = 0; i < total; i++)
         if (_statuses[i] == _BatchItemStatus.failed)
-          widget.updates[i].module.name,
+          widget.updates[i].module.displayName,
     ];
     return PopScope(
       canPop: _done,
@@ -373,7 +373,7 @@ class _BatchUpdateDialogState extends State<BatchUpdateDialog> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(zh(widget.updates[i].module.name)),
+                            Text(zh(widget.updates[i].module.displayName)),
                             Text(
                               zh(
                                 widget.updates[i].module.version.isEmpty

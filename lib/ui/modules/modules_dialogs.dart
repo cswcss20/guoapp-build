@@ -176,10 +176,10 @@ class _ModuleDialog extends StatelessWidget {
     title: Text(
       zh(
         !install
-            ? module.name
+            ? module.displayName
             : module.installed
-            ? '更新 ${module.name}？'
-            : '安装 ${module.name}？',
+            ? '更新 ${module.displayName}？'
+            : '安装 ${module.displayName}？',
       ),
     ),
     content: _ModuleDetails(module: module, install: install),
@@ -238,7 +238,7 @@ class _ModuleMenu extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final toggle = onToggle;
     return AlertDialog(
-      title: Text(zh(module.name)),
+      title: Text(zh(module.displayName)),
       content: _ModuleDetails(
         module: module,
         install: false,
