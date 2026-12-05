@@ -149,8 +149,9 @@ class ModuleAuthField {
 
 /// 模組在 manifest 申報的一個設定項（settings）：id 是
 /// host.settings() 回傳物件的 key，label 是顯示名，type 只認
-/// 'text'/'toggle'/'select'，defaultValue 是未設定時的預設值，
-/// options 是 select 的選項清單。
+/// 'text'/'toggle'/'select'/'list'（list 是字串清單，逐行
+/// 輸入、逐行刪除，值以 JSON 陣列存），defaultValue 是
+/// 未設定時的預設值，options 是 select 的選項清單。
 class ModuleSetting {
   const ModuleSetting({
     required this.id,
@@ -164,7 +165,7 @@ class ModuleSetting {
     final id = (json['id'] as String? ?? '').trim();
     final label = (json['label'] as String? ?? '').trim();
     var type = (json['type'] as String? ?? '').trim();
-    if (type != 'toggle' && type != 'select') type = 'text';
+    if (type != 'toggle' && type != 'select' && type != 'list') type = 'text';
     final options = ModuleSettingOption.listFromJson(json['options']);
     if (type == 'select' && options.isEmpty) type = 'text';
     return ModuleSetting(
@@ -184,6 +185,7 @@ class ModuleSetting {
 
   bool get isToggle => type == 'toggle';
   bool get isSelect => type == 'select';
+  bool get isList => type == 'list';
 
   static List<ModuleSetting> listFromJson(Object? value) {
     final seen = <String>{};
@@ -959,8 +961,9 @@ class ComicPage {
   );
 }
 
-/// 小說一章的正文（novel 能力）：模組回傳明文段落，app 原樣
-/// 按次序渲染。nextId/prevId 為模組自知的相鄰章 id，可選。
+/// 小說一章的正文（novel 能力）：模組回傳明文段落，app 按次序
+/// 渲染，顯示時跟全域繁簡設定轉換（zhContent，原文不改）。
+/// nextId/prevId 為模組自知的相鄰章 id，可選。
 class NovelChapter {
   const NovelChapter({
     required this.title,

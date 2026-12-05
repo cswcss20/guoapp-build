@@ -2,7 +2,11 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"testing"
 )
 
@@ -40,5 +44,32 @@ func TestMediaCredentialsOmitFetchMetadata(t *testing.T) {
 	}
 	if !moduleMedia(media.providerMedia()).Credentials.OmitFetchMetadata {
 		t.Fatal("回传给模块时丢失 omitFetchMetadata")
+	}
+}
+
+type timeoutNetError struct{}
+
+func (timeoutNetError) Error() string   { return "i/o timeout" }
+func (timeoutNetError) Timeout() bool   { return true }
+func (timeoutNetError) Temporary() bool { return true }
+
+func TestIsTransientMediaError(t *testing.T) {
+	dnsErr := &net.DNSError{Err: "no such host", Name: "pul-tenm.example.invalid", IsNotFound: true}
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"dns", dnsErr, true},
+		{"wrapped dns", fmt.Errorf("dial: %w", dnsErr), true},
+		{"url dns", &url.Error{Op: "Get", URL: "https://pul-tenm.example.invalid/live.m3u8", Err: dnsErr}, true},
+		{"timeout", timeoutNetError{}, true},
+		{"plain", errors.New("boom"), false},
+		{"nil-ish", fmt.Errorf("other: %w", errors.New("x")), false},
+	}
+	for _, tc := range cases {
+		if got := isTransientMediaError(tc.err); got != tc.want {
+			t.Fatalf("%s: isTransientMediaError = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

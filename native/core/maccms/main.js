@@ -80,13 +80,39 @@ function apiGet(params, timeoutMs) {
       query.push(encodeURIComponent(key) + "=" + encodeURIComponent(String(params[key])));
     }
   }
-  var res = host.fetch({
-    url: apiBase() + "?" + query.join("&"),
-    headers: { Referer: apiOrigin() + "/", "User-Agent": USER_AGENT },
-    timeoutMs: timeoutMs || 25000,
-    limit: 6 * 1024 * 1024,
-    acceptStatus: [400, 403, 404, 500]
-  });
+  // Some collection APIs rate-limit bursts with HTTP 418 (e.g.
+  // aosikazy: ~5 rapid requests, ~5s cooldown; 1 req/s is fine).
+  // The parent-tab merge in catalogPage fires one request per
+  // child back-to-back, which trips such limits. Retry 418/429
+  // after a pause — but only on long-budget calls: categories()
+  // quick calls (timeoutMs < 10000) must stay inside their 5s
+  // host budget, so they fail fast as before.
+  var allowRetry = !(timeoutMs && timeoutMs < 10000);
+  var res = null;
+  for (var attempt = 0; ; attempt++) {
+    try {
+      res = host.fetch({
+        url: apiBase() + "?" + query.join("&"),
+        headers: { Referer: apiOrigin() + "/", "User-Agent": USER_AGENT },
+        timeoutMs: timeoutMs || 25000,
+        limit: 6 * 1024 * 1024,
+        acceptStatus: [400, 403, 404, 500]
+      });
+      break;
+    } catch (error) {
+      var status = error && error.status ? Number(error.status) : 0;
+      if (!status) {
+        var matched = /HTTP (\d{3})/.exec(String((error && error.message) || error || ""));
+        status = matched ? Number(matched[1]) : 0;
+      }
+      if (!allowRetry || (status !== 418 && status !== 429) || attempt >= 2) {
+        throw error;
+      }
+      try {
+        host.sleep(attempt === 0 ? 3000 : 5000);
+      } catch (sleepError) {}
+    }
+  }
   var body = String(res.body || "");
   var data = null;
   try {

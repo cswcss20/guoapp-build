@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 func mediaRequestHeaders(request *http.Request, referer string) {
@@ -37,7 +39,9 @@ func (d *Downloader) doMediaRequestWithClient(request *http.Request, client *htt
 	}
 	authorizer := d.mediaAuthorizer(request.URL)
 	authorization := ""
-	for attempt := 0; attempt < 2; attempt++ {
+	authRetried := false
+	transportRetries := 0
+	for {
 		if authorizer != nil {
 			header, value, err := authorizer.MediaAuthorization(request.Context(), request.URL, request.Header.Get("Referer"))
 			if err != nil {
@@ -48,9 +52,29 @@ func (d *Downloader) doMediaRequestWithClient(request *http.Request, client *htt
 		}
 		response, err := client.Do(request)
 		if err != nil {
+			// 直播 CDN 主機名常見 15 秒級短 TTL（如咖啡體育的
+			// pul-tenm.gkykp.com），播放中不斷重解析，Windows
+			// getaddrinfow 偶發暫時失敗就會整條請求報廢。傳輸層
+			// 暫時錯誤（DNS／逾時）退避重試兩次；媒體請求全為
+			// 無 body 的 GET，重發安全；上下文已取消時不重試。
+			if transportRetries < 2 && isTransientMediaError(err) && request.Context().Err() == nil {
+				transportRetries++
+				delay := 600 * time.Millisecond
+				if transportRetries > 1 {
+					delay = 1500 * time.Millisecond
+				}
+				select {
+				case <-request.Context().Done():
+					return nil, err
+				case <-time.After(delay):
+				}
+				request = request.Clone(request.Context())
+				continue
+			}
 			return nil, err
 		}
-		if authorizer != nil && attempt == 0 && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
+		if authorizer != nil && !authRetried && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
+			authRetried = true
 			body, readErr := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 			response.Body.Close()
 			if readErr == nil && catalogResponseBlockReason(response, body) == "" {
@@ -64,7 +88,21 @@ func (d *Downloader) doMediaRequestWithClient(request *http.Request, client *htt
 		}
 		return response, nil
 	}
-	return nil, errors.New("播放凭证刷新失败")
+}
+
+// isTransientMediaError 判断媒体请求的传输层错误是否值得退避重试：
+// DNS 解析失败（含 Windows getaddrinfow 的暂时失败）与网络逾时／
+// 暂时错误都算；上下文取消、证书等确定性错误不重试。
+func isTransientMediaError(err error) bool {
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && (netErr.Timeout() || netErr.Temporary()) {
+		return true
+	}
+	return false
 }
 
 func (d *Downloader) fetchMediaPlaylist(ctx context.Context, address, referer string) (string, string, error) {

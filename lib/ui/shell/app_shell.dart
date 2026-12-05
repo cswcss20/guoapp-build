@@ -289,7 +289,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final paired = widget.store.syncState.paired;
     // 影視庫清單快取更新（開 app/登入 fetch 完成）都要重建，
     // 否則 ExplorePage 嘅 sourceScope 成個 session 都係舊清單。
-    final macKey = macCmsSourceIds(widget.store).join(',');
+    final macKey = macCmsVisibleSourceIds(widget.store).join(',');
     final macChanged = macKey != _lastMacCmsKey;
     _lastMacCmsKey = macKey;
     if (paired == _wasPaired) {
@@ -531,7 +531,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     AppTab.maccms => ExplorePage(
       key: _maccms,
       store: widget.store,
-      sourceScope: macCmsSourceIds(widget.store),
+      sourceScope: macCmsVisibleSourceIds(widget.store),
       scopeKey: macCmsScopeKey,
     ),
     AppTab.live => LiveTabPage(store: widget.store),

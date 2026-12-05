@@ -286,12 +286,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     );
   }
 
-  String _chapterLabel(Episode episode) =>
-      episode.named ? episode.title.trim() : '第 ${episode.number} 章';
+  String _chapterLabel(Episode episode) => episode.named
+      ? zhContent(episode.title.trim())
+      : '第 ${episode.number} 章';
 
   String get _chapterTitle {
     final title = _chapter?.title.trim() ?? '';
-    return title.isNotEmpty ? title : _chapterLabel(_episode);
+    return title.isNotEmpty ? zhContent(title) : _chapterLabel(_episode);
   }
 
   void _openDrawer() {
@@ -684,8 +685,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
           child: Padding(
             padding: EdgeInsets.fromLTRB(22, 0, 22, _fontSize),
             child: Text(
-              // 首行縮進兩字（全形空格）。
-              '　　${paragraphs[paragraph]}',
+              // 首行縮進兩字（全形空格）。正文跟全域繁簡設定顯示轉換，
+              // 原文不改（zhContent 僅顯示層）。
+              '　　${zhContent(paragraphs[paragraph])}',
               style: TextStyle(
                 fontSize: _fontSize,
                 height: _lineHeight,

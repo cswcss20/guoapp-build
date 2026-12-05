@@ -41,3 +41,27 @@ List<String> macCmsSourceIds(LocalStore store) {
 /// 呢個站源係咪 MacCMS 通用源（贊助播放閘門用）。
 bool isMacCmsSource(LocalStore store, String sourceId) =>
     macCmsSourceIds(store).contains(sourceId);
+
+/// 限制級 MacCMS 站源 id（伺服器清單 adult=true，或核心註冊表
+/// 標咗 adult 嘅 MacCMS 源）：影視庫選擇器分「限制級」組、
+/// 綠色模式成源隱藏用。
+Set<String> macCmsAdultSourceIds(LocalStore store) => {
+  for (final source in store.macCmsServerSources)
+    if (source['adult'] == true) source['id'] as String? ?? '',
+  for (final site in SourceSite.values)
+    if (site.macCms && site.adult) site.id,
+}..remove('');
+
+/// 影視庫分頁實際可用嘅 MacCMS 站源 id：綠色模式（顯示成人
+/// 內容關閉）剔走限制級源，當前揀咗嘅源係限制級時 scopedSource
+/// 會自動退回第一個正常源。閘門/同步用嘅 [macCmsSourceIds]
+/// 維持全清單，唔受綠色模式影響。
+List<String> macCmsVisibleSourceIds(LocalStore store) {
+  final ids = macCmsSourceIds(store);
+  if (store.showAdultContent) return ids;
+  final adult = macCmsAdultSourceIds(store);
+  return [
+    for (final id in ids)
+      if (!adult.contains(id)) id,
+  ];
+}

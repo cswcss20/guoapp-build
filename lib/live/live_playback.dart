@@ -223,6 +223,10 @@ class LivePlaybackController extends ChangeNotifier {
       _loading = false;
       _error = '$error';
       notifyListeners();
+      // 重連中的解析失敗（如短 TTL 直播主機的暫時 DNS 失敗）不要
+      // 立刻放棄剩餘重試次數：與 mpv 錯誤走同一條退避重連路徑，
+      // 次數用完才停在錯誤畫面等用戶手動重試。
+      if (reconnect) _scheduleReconnect();
     }
   }
 

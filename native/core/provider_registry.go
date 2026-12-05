@@ -194,8 +194,9 @@ func normalizeModuleAuth(in *ModuleAuth) *ModuleAuth {
 
 // ModuleSetting 是模組申報的一個設定項：ID 是 host.settings()
 // 回傳物件的 key，Label 是前端顯示名，Type 只認
-// "text"/"toggle"/"select"，Default 是未設定時的預設值（text/
-// select 為字串、toggle 為布林），Options 是 select 的選項清單。
+// "text"/"toggle"/"select"/"list"，Default 是未設定時的預設值
+// （text/select 為字串、toggle 為布林、list 為字串陣列），
+// Options 是 select 的選項清單。
 type ModuleSetting struct {
 	ID      string                `json:"id"`
 	Label   string                `json:"label"`
@@ -212,7 +213,7 @@ type ModuleSettingOption struct {
 }
 
 // normalizeModuleSettings 清理模組申報的設定項：去空白、丟空
-// id、按 id 去重、Label 缺省用 ID、Type 只認 toggle/select，
+// id、按 id 去重、Label 缺省用 ID、Type 只認 toggle/select/list，
 // 其餘一律 text；select 冇有效選項時降級做 text。
 func normalizeModuleSettings(in []ModuleSetting) []ModuleSetting {
 	seen := map[string]bool{}
@@ -233,6 +234,8 @@ func normalizeModuleSettings(in []ModuleSetting) []ModuleSetting {
 			settingType = "toggle"
 		case "select":
 			settingType = "select"
+		case "list":
+			settingType = "list"
 		}
 		var options []ModuleSettingOption
 		if settingType == "select" {
