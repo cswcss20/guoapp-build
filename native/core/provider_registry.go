@@ -91,6 +91,10 @@ type SourceDescriptor struct {
 	// 閱讀器，章節用 novelText() 攞正文，唔入播放器。未申報
 	// 時為 false。
 	Novel bool
+	// ShortDrama 是模組申報「呢個係短劇源」：前端來源分組歸入
+	// 「短劇」組（優先於限制級組，adult 仍控制權益把關）。
+	// 未申報時為 false。
+	ShortDrama bool
 	// ShortVideo 是模組申報「呢個係豎屏短視頻源」：前端探索
 	// 頁改開全屏豎屏 feed，數據沿用 catalogPage/resolveMedia。
 	// 未申報時為 false。

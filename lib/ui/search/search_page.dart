@@ -316,7 +316,7 @@ class _SearchPageState extends State<SearchPage> {
   bool get _single => _pickedOrdered.length == 1;
 
   /// 站源分組（同模組頁一致）：小說優先，其次圖片，其次漫畫，
-  /// 其次限制級，其餘正常影視。回傳 0/1/2/3/4 對應
+  /// 其次短劇，其次限制級，其餘正常影視。回傳 0/1/2/3/4/5 對應
   /// [_groupTitles] 次序。
   static int _groupOf(SourceSite site) => site.novel
       ? 4
@@ -324,11 +324,13 @@ class _SearchPageState extends State<SearchPage> {
       ? 3
       : site.comic
       ? 2
+      : site.shortDrama
+      ? 5
       : site.adult
       ? 1
       : 0;
 
-  static const _groupTitles = ['正常影视', '限制级', '漫画', '图片', '小说'];
+  static const _groupTitles = ['正常影视', '限制级', '漫画', '图片', '小说', '短剧'];
 
   void _adoptSingle(String id) {
     final site = _pickerSources.firstWhere(

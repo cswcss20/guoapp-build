@@ -90,6 +90,7 @@ type ModuleManifest struct {
 	Comic              bool                 `json:"comic"`
 	Image              bool                 `json:"image"`
 	Novel              bool                 `json:"novel"`
+	ShortDrama         bool                 `json:"shortDrama"`
 	ShortVideo         bool                 `json:"shortVideo"`
 	// Download 是模組申報「呢個源可唔可以下載」：false 表示唔准
 	// 下載（例如 Emby 伺服器會封下載者）；未申報（nil）預設
@@ -231,6 +232,7 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		Comic:              module.manifest.Comic,
 		Image:              module.manifest.Image,
 		Novel:              module.manifest.Novel,
+		ShortDrama:         module.manifest.ShortDrama,
 		ShortVideo:         module.manifest.ShortVideo,
 		NoDownload:         !module.manifest.downloadAllowed(),
 	}

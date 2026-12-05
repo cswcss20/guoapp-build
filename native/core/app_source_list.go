@@ -34,6 +34,7 @@ type nativeSourceInfo struct {
 	Comic           bool                 `json:"comic,omitempty"`
 	Image           bool                 `json:"image,omitempty"`
 	Novel           bool                 `json:"novel,omitempty"`
+	ShortDrama      bool                 `json:"shortDrama,omitempty"`
 	ShortVideo      bool                 `json:"shortVideo,omitempty"`
 	// Download 是模組申報可唔可以下載（manifest download，
 	// 未申報預設 true）；false 時前端隱藏下載入口。
@@ -68,7 +69,7 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 			CoverAlign: descriptor.CoverAlign, AuthURL: descriptor.AuthURL, LibraryKinds: descriptor.LibraryKinds,
 			BaseURL: descriptor.BaseURL, Hosts: descriptor.Hosts, Auth: descriptor.Auth, Settings: descriptor.Settings,
 			DetailActions: descriptor.DetailActions, BrowserFetch: descriptor.BrowserFetch, VerifyURL: descriptor.VerifyURL,
-			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortVideo: descriptor.ShortVideo,
+			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortDrama: descriptor.ShortDrama, ShortVideo: descriptor.ShortVideo,
 			Download: !descriptor.NoDownload,
 			Origin:   origin,
 			MacCms:   isMacCmsSource(id),

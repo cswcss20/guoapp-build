@@ -19,6 +19,7 @@ import '../explore/explore_page.dart';
 import '../explore/source_actions.dart';
 import '../follow/follow_page.dart';
 import '../../live/live_page.dart';
+import '../../live/live_sources.dart';
 import '../mine/mine_page.dart';
 import '../../maccms_sources.dart';
 import '../update_prompt.dart';
@@ -172,7 +173,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell> {
+class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _navigators = [
     for (final _ in AppTab.values) GlobalKey<NavigatorState>(),
   ];
@@ -192,6 +193,12 @@ class AppShellState extends State<AppShell> {
   var _headerFocused = false;
   var _wasPaired = false;
   var _lastMacCmsKey = '';
+  // 直播分頁可見性：探測到至少一個直播源有內容先顯示，全部冇
+  // 內容就成個分頁隱藏，唔好俾用戶入去見到空狀態。探測完成
+  // 之前預設顯示，避免有內容嘅用戶開 app 見到分頁彈入彈出。
+  var _liveAvailable = true;
+  var _liveProbeGeneration = 0;
+  var _liveSourcesKey = '';
   FocusNode? _lastFocus;
   Timer? _exitWindow;
   DownloadOverview? _downloads;
@@ -212,6 +219,7 @@ class AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     FocusManager.instance.addListener(_followFocus);
     _wasPaired = widget.store.syncState.paired;
     widget.store.addListener(_onStoreChanged);
@@ -225,6 +233,7 @@ class AppShellState extends State<AppShell> {
       } catch (_) {}
       if (mounted) await runStartupChecks(context, widget.store);
       if (!mounted) return;
+      unawaited(_probeLive());
       unawaited(_checkAutoCleanCache());
       final engine = AppScope.of(context).syncEngine;
       engine?.start();
@@ -243,9 +252,40 @@ class AppShellState extends State<AppShell> {
     });
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 返到前台重新探測直播源：之前冇內容而隱藏咗嘅分頁，
+    // 源恢復咗就自動出返嚟。
+    if (state == AppLifecycleState.resumed) unawaited(_probeLive());
+  }
+
+  /// 探測直播源有冇內容，決定直播分頁顯示定隱藏。用戶有收藏
+  /// 頻道就直接當有內容（收藏唔應該因為源暫時冇內容而入唔到）。
+  Future<void> _probeLive() async {
+    final generation = ++_liveProbeGeneration;
+    final repository = sharedLiveRepository()
+      ..appRepository = AppScope.of(context).repository;
+    final sources = LiveSource.visibleAll(!widget.store.showAdultContent);
+    _liveSourcesKey = sources.map((source) => source.id).join(',');
+    var available = liveStoreFor(widget.store).favourites.isNotEmpty;
+    if (!available) {
+      available = await repository.hasAnyContent(sources);
+    }
+    if (!mounted || generation != _liveProbeGeneration) return;
+    if (available != _liveAvailable) {
+      setState(() => _liveAvailable = available);
+    }
+  }
+
   /// 登入狀態變化：影視庫分頁跟住顯示/隱藏；啱啱登入就即刻攞
   /// 一次伺服器預置清單。
   void _onStoreChanged() {
+    // 可見直播源清單變咗（裝/刪直播模組、切換成人內容開關）
+    // 就重新探測，直播分頁即時跟返。
+    final liveKey = LiveSource.visibleAll(!widget.store.showAdultContent)
+        .map((source) => source.id)
+        .join(',');
+    if (liveKey != _liveSourcesKey) unawaited(_probeLive());
     final paired = widget.store.syncState.paired;
     // 影視庫清單快取更新（開 app/登入 fetch 完成）都要重建，
     // 否則 ExplorePage 嘅 sourceScope 成個 session 都係舊清單。
@@ -336,6 +376,7 @@ class AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_followFocus);
     widget.store.removeListener(_onStoreChanged);
     if (desktopPlatform) {
@@ -359,18 +400,19 @@ class AppShellState extends State<AppShell> {
     super.dispose();
   }
 
-  /// 顯示中嘅分頁：影視庫（MacCMS）係贊助功能，未登入唔顯示。
+  /// 顯示中嘅分頁：影視庫（MacCMS）係贊助功能，未登入唔顯示；
+  /// 直播源全部冇內容時直播分頁都唔顯示。
   /// IndexedStack 仍按 AppTab.values 全數掛載（index 對齊），
   /// 呢度只影響導覽列同 build 入面嘅 _tab 兜底。
-  List<AppTab> get _tabs => widget.store.syncState.paired
-      ? AppTab.values
-      : [
-          for (final tab in AppTab.values)
-            if (tab != AppTab.maccms) tab,
-        ];
+  List<AppTab> get _tabs => [
+    for (final tab in AppTab.values)
+      if (tab != AppTab.maccms || widget.store.syncState.paired)
+        if (tab != AppTab.live || _liveAvailable) tab,
+  ];
 
   void _select(AppTab tab) {
     if (tab == AppTab.maccms && !widget.store.syncState.paired) return;
+    if (tab == AppTab.live && !_liveAvailable) return;
     _barsShown.value = true;
     setState(() => _tab = tab);
     if (tab == AppTab.explore) _explore.currentState?.ensureCategories();

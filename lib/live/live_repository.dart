@@ -51,6 +51,36 @@ class LiveRepository {
     _moduleDramas.clear();
   }
 
+  /// 探測清單入面有冇至少一個源真係有內容（有分類、第一個分類
+  /// 第一頁有頻道）。俾殼層決定顯示定隱藏直播分頁：全部源都
+  /// 冇內容就唔好出個空分頁。個別源失敗／逾時只當冇內容，
+  /// 唔會令成個探測失敗。探測順便暖埋分類同頻道快取，
+  /// 之後入直播頁唔使再等一次。
+  Future<bool> hasAnyContent(
+    List<LiveSource> sources, {
+    Duration perSourceTimeout = const Duration(seconds: 10),
+  }) async {
+    if (sources.isEmpty) return false;
+    final results = await Future.wait([
+      for (final source in sources)
+        _probeSource(
+          source,
+        ).timeout(perSourceTimeout, onTimeout: () => false),
+    ]);
+    return results.any((ok) => ok);
+  }
+
+  Future<bool> _probeSource(LiveSource source) async {
+    try {
+      final platforms = await this.platforms(source);
+      if (platforms.isEmpty) return false;
+      final channels = await this.channels(source, platforms.first);
+      return channels.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<List<LivePlatform>> platforms(
     LiveSource source, {
     bool force = false,

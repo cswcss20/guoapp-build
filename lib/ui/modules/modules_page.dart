@@ -77,25 +77,28 @@ List<SourceModule> _arranged(List<SourceModule> modules, List<String> order) {
 }
 
 /// 模組分組（同探索頁來源選擇器一致）：小說優先，其次圖片，
-/// 其次漫畫，其次限制級，其餘正常影視。回傳 0/1/2/3/4 對應
-/// [_groupTitles] 次序。adult 仍控制權益把關，只係分組唔入
-/// 限制級組。
+/// 其次漫畫，其次短劇，其次限制級，其餘正常影視。回傳
+/// 0/1/2/3/4/5 對應 [_groupTitles] 次序。adult 仍控制權益把關，
+/// 只係分組唔入限制級組。
 int _moduleGroup({
   required bool adult,
   required bool comic,
   required bool image,
   required bool novel,
+  required bool shortDrama,
 }) => novel
     ? 4
     : image
     ? 3
     : comic
     ? 2
+    : shortDrama
+    ? 5
     : adult
     ? 1
     : 0;
 
-const _groupTitles = ['正常影视', '限制级', '漫画', '图片', '小说'];
+const _groupTitles = ['正常影视', '限制级', '漫画', '图片', '小说', '短剧'];
 
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
@@ -894,7 +897,7 @@ class _ModulesPageState extends State<ModulesPage>
   List<SourceModule> _grouped(List<SourceModule> modules) => [
     for (var group = 0; group < _groupTitles.length; group++)
       for (final module in modules)
-        if (_moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel) == group)
+        if (_moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel, shortDrama: module.shortDrama) == group)
           module,
   ];
 
@@ -911,7 +914,7 @@ class _ModulesPageState extends State<ModulesPage>
     for (var group = 0; group < _groupTitles.length; group++) {
       final members = [
         for (final module in display)
-          if (_moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel) == group)
+          if (_moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel, shortDrama: module.shortDrama) == group)
             module,
       ];
       if (members.isEmpty) continue;
@@ -1057,7 +1060,7 @@ class _ModulesPageState extends State<ModulesPage>
         for (var group = 0; group < _groupTitles.length; group++)
           if (visible.any(
             (module) =>
-                _moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel) == group,
+                _moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel, shortDrama: module.shortDrama) == group,
           )) ...[
             _SectionHeader(
               title: _groupTitles[group],
@@ -1088,7 +1091,7 @@ class _ModulesPageState extends State<ModulesPage>
                   : null,
             ),
             for (final module in visible)
-              if (_moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel) ==
+              if (_moduleGroup(adult: module.adult, comic: module.comic, image: module.image, novel: module.novel, shortDrama: module.shortDrama) ==
                   group)
                 card(module),
           ],
@@ -1126,7 +1129,7 @@ class _ModulesPageState extends State<ModulesPage>
       for (var group = 0; group < _groupTitles.length; group++)
         ...([
               for (final (index, entry) in unordered.indexed)
-                if (_moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel) ==
+                if (_moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel, shortDrama: entry.shortDrama) ==
                     group)
                   (index, entry),
             ]..sort((a, b) {
@@ -1171,20 +1174,20 @@ class _ModulesPageState extends State<ModulesPage>
         for (var group = 0; group < _groupTitles.length; group++)
           if (visible.any(
             (entry) =>
-                _moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel) == group,
+                _moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel, shortDrama: entry.shortDrama) == group,
           )) ...[
             _SectionHeader(
               title: _groupTitles[group],
               count: visible
                   .where(
                     (entry) =>
-                        _moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel) ==
+                        _moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel, shortDrama: entry.shortDrama) ==
                         group,
                   )
                   .length,
             ),
             for (final entry in visible)
-              if (_moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel) == group)
+              if (_moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel, shortDrama: entry.shortDrama) == group)
                 _IndexCard(
                   entry: entry,
                   records: missing[entry.id],

@@ -17,6 +17,7 @@ List<ChoiceGroup<String>> sourceGroups(
   final comic = <ChoiceOption<String>>[];
   final image = <ChoiceOption<String>>[];
   final novel = <ChoiceOption<String>>[];
+  final shortDrama = <ChoiceOption<String>>[];
   for (final source in sources) {
     if (!showAdult && source.adult) continue;
     final option = ChoiceOption(source.id, source.displayName);
@@ -26,6 +27,8 @@ List<ChoiceGroup<String>> sourceGroups(
       image.add(option);
     } else if (source.comic) {
       comic.add(option);
+    } else if (source.shortDrama) {
+      shortDrama.add(option);
     } else if (source.adult) {
       adult.add(option);
     } else {
@@ -38,6 +41,7 @@ List<ChoiceGroup<String>> sourceGroups(
     if (comic.isNotEmpty) ChoiceGroup(zh('漫画'), comic),
     if (image.isNotEmpty) ChoiceGroup(zh('图片'), image),
     if (novel.isNotEmpty) ChoiceGroup(zh('小说'), novel),
+    if (shortDrama.isNotEmpty) ChoiceGroup(zh('短剧'), shortDrama),
   ];
 }
 

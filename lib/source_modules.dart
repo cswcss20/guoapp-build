@@ -24,6 +24,7 @@ class SourceModule {
     this.comic = false,
     this.image = false,
     this.novel = false,
+    this.shortDrama = false,
     this.shortVideo = false,
     this.baseUrl = '',
     this.installed = false,
@@ -64,6 +65,7 @@ class SourceModule {
     comic: json['comic'] == true,
     image: json['image'] == true,
     novel: json['novel'] == true,
+    shortDrama: json['shortDrama'] == true,
     shortVideo: json['shortVideo'] == true,
     baseUrl: json['baseUrl'] as String? ?? '',
     installed: json['installed'] == true,
@@ -101,6 +103,9 @@ class SourceModule {
   // 小說源申報（novel）：分組歸入「小說」組，語意同
   // SourceSite.novel。
   final bool novel;
+  // 短劇源申報（shortDrama）：分組歸入「短劇」組，語意同
+  // SourceSite.shortDrama。
+  final bool shortDrama;
   // 豎屏短視頻源申報（shortVideo）：入源開豎屏 feed，語意同
   // SourceSite.shortVideo。
   final bool shortVideo;
@@ -160,6 +165,7 @@ class ModuleIndexEntry {
     this.comic = false,
     this.image = false,
     this.novel = false,
+    this.shortDrama = false,
     this.shortVideo = false,
     this.bundled = false,
     this.locked = false,
@@ -185,6 +191,7 @@ class ModuleIndexEntry {
         comic: json['comic'] == true,
         image: json['image'] == true,
         novel: json['novel'] == true,
+        shortDrama: json['shortDrama'] == true,
         shortVideo: json['shortVideo'] == true,
         bundled: json['bundled'] == true,
         locked: json['locked'] == true,
@@ -214,6 +221,10 @@ class ModuleIndexEntry {
   /// 於圖片/漫畫/限制級組。舊索引冇此欄位時為 false。
   final bool novel;
 
+  /// 短劇源申報（索引 shortDrama 欄位）：模組頁分組用，短劇組
+  /// 優先於限制級組。舊索引冇此欄位時為 false。
+  final bool shortDrama;
+
   /// 豎屏短視頻源申報（索引 shortVideo 欄位）：入源開豎屏
   /// feed。舊索引冇此欄位時為 false。
   final bool shortVideo;
@@ -241,6 +252,7 @@ class ModuleIndexEntry {
     comic: comic,
     image: image,
     novel: novel,
+    shortDrama: shortDrama,
     shortVideo: shortVideo,
     bundled: bundled,
     locked: locked ?? this.locked,

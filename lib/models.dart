@@ -280,6 +280,7 @@ class SourceSite {
     this.comic = false,
     this.image = false,
     this.novel = false,
+    this.shortDrama = false,
     this.shortVideo = false,
     this.download = true,
     this.origin = '',
@@ -323,6 +324,7 @@ class SourceSite {
     comic: json['comic'] == true,
     image: json['image'] == true,
     novel: json['novel'] == true,
+    shortDrama: json['shortDrama'] == true,
     shortVideo: json['shortVideo'] == true,
     // 模組 manifest 申報 download=false 先唔准下載（例如 Emby
     // 伺服器會封下載者）；未申報預設容許。
@@ -400,6 +402,9 @@ class SourceSite {
   // 詳情頁改開小說閱讀器，章節用 novelText 攞正文段落。
   // 未申報為 false。
   final bool novel;
+  // 模組申報自己係短劇源（shortDrama）：來源分組歸入「短劇」組
+  // （優先於限制級組，adult 仍控制權益把關）。未申報為 false。
+  final bool shortDrama;
   // 模組申報自己係豎屏短視頻源（shortVideo）：探索/搜尋入源
   // 改開全屏豎屏 feed，唔經一般列表/詳情頁；數據仍經
   // catalogPage/resolveMedia。未申報為 false。
