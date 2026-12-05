@@ -20,6 +20,9 @@ type nativeResourceSettings struct {
 	CatalogConcurrency  int    `json:"catalogConcurrency"`
 	DownloadConcurrency int    `json:"downloadConcurrency"`
 	DownloadBySource    bool   `json:"downloadBySource"`
+	// SearchKeywordFilter 控制在線搜尋關鍵字過濾（只顯示標題含關鍵字）。
+	// 用指標區分「未設定」同「明確關閉」：未設定（舊設定檔冇呢個欄位）預設開啟。
+	SearchKeywordFilter *bool  `json:"searchKeywordFilter,omitempty"`
 	Warning             string `json:"warning,omitempty"`
 	SystemProxyStatus   string `json:"systemProxyStatus,omitempty"`
 
@@ -32,7 +35,13 @@ type nativeSourceProxy struct {
 }
 
 func defaultResourceSettings() nativeResourceSettings {
-	return nativeResourceSettings{ProxyMode: "auto", CatalogConcurrency: 3, DownloadConcurrency: 2}
+	keywordFilter := true
+	return nativeResourceSettings{ProxyMode: "auto", CatalogConcurrency: 3, DownloadConcurrency: 2, SearchKeywordFilter: &keywordFilter}
+}
+
+// searchKeywordFilterEnabled 回報關鍵字過濾開關：未設定時預設開啟。
+func (settings nativeResourceSettings) searchKeywordFilterEnabled() bool {
+	return settings.SearchKeywordFilter == nil || *settings.SearchKeywordFilter
 }
 
 func (settings nativeResourceSettings) validate() error {

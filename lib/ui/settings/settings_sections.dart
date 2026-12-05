@@ -573,6 +573,21 @@ class SettingsSection extends StatelessWidget {
             ),
         ],
       ),
+      SettingsCard(
+        children: [
+          SwitchTile(
+            title: '只显示标题含关键词',
+            subtitle: '搜索时只保留标题（连系列标题、标签）含全部关键词的结果，繁简互通；关掉则显示站源返回的全部结果',
+            value: settings?.searchKeywordFilter ?? true,
+            onChanged: editable
+                ? (value) => _saveResource(
+                    context,
+                    settings.copyWith(searchKeywordFilter: value),
+                  )
+                : null,
+          ),
+        ],
+      ),
       if (settings != null) ..._sourceProxies(context, settings, editable),
     ];
   }

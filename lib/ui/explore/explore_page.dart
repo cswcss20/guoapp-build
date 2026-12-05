@@ -38,8 +38,19 @@ import 'explore_hero.dart';
 import 'source_actions.dart';
 
 class ExplorePage extends StatefulWidget {
-  const ExplorePage({super.key, required this.store});
+  const ExplorePage({
+    super.key,
+    required this.store,
+    this.sourceScope,
+    this.scopeKey,
+  });
   final LocalStore store;
+
+  /// 分頁專用站源範圍（例如 MacCMS 分頁）：非 null 時站源選擇只列
+  /// [sourceScope] 入面嘅站源，選擇存喺 [scopeKey] 專用鍵，同探索
+  /// 頁嘅全域選擇互不干擾。
+  final List<String>? sourceScope;
+  final String? scopeKey;
 
   @override
   State<ExplorePage> createState() => ExplorePageState();
@@ -66,7 +77,12 @@ class ExplorePageState extends State<ExplorePage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _explore ??= ExploreFeed(AppScope.of(context).repository, widget.store);
+    _explore ??= ExploreFeed(
+      AppScope.of(context).repository,
+      widget.store,
+      sourceScope: widget.sourceScope,
+      scopeKey: widget.scopeKey,
+    );
   }
 
   @override
@@ -276,7 +292,12 @@ class ExplorePageState extends State<ExplorePage> {
       recentSearches: widget.store.recentSearches,
       onForgetSearch: (query) =>
           widget.store.forgetSearch(query).catchError((Object _) {}),
-      onSwitchSource: (anchor) => pickSource(anchor, widget.store),
+      onSwitchSource: (anchor) => pickSource(
+        anchor,
+        widget.store,
+        sourceScope: widget.sourceScope,
+        scopeKey: widget.scopeKey,
+      ),
       onOpenSearch: () =>
           openSearch(context, widget.store, source, scoped: true),
       onSearchSubmitted: (query) => _searchSubmitted(source, query),

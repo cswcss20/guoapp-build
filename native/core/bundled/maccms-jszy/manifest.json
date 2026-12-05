@@ -1,0 +1,16 @@
+{
+  "adult": false,
+  "api": 1,
+  "baseUrl": "https://jszyapi.com",
+  "capabilities": [
+    "search"
+  ],
+  "description": "MacCMS 通用源：极速资源（采集 API 直连，电影、电视剧、动漫、综艺等）",
+  "hosts": [
+    "*"
+  ],
+  "id": "maccms-jszy",
+  "name": "极速资源",
+  "runtime": "js",
+  "version": "1.0.0"
+}

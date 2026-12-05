@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../widgets/glass.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../../playback_preferences.dart';
@@ -407,11 +409,12 @@ class _Choice extends StatelessWidget {
   final VoidCallback? onSelected;
 
   @override
-  Widget build(BuildContext context) => ChoiceChip(
-    label: Text(label),
-    selected: selected,
-    showCheckmark: false,
-    shape: const StadiumBorder(),
-    onSelected: onSelected == null ? null : (_) => onSelected!(),
+  Widget build(BuildContext context) => Opacity(
+    opacity: onSelected == null ? 0.45 : 1,
+    child: GlassChip(
+      label: label,
+      selected: selected,
+      onTap: onSelected ?? () {},
+    ),
   );
 }

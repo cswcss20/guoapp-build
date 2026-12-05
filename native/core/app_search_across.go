@@ -106,6 +106,7 @@ func (engine *nativeEngine) nativeSearchSource(ctx context.Context, source, quer
 		}
 		result.Items = append(result.Items, NativeNormalize(drama))
 	}
+	result.Items = engine.nativeFilterSearchKeywords(result.Items, query)
 	result.HasMore = more
 	return result, nil
 }

@@ -19,7 +19,7 @@ import '../explore/source_actions.dart';
 import '../follow/follow_page.dart';
 import '../../live/live_page.dart';
 import '../mine/mine_page.dart';
-import '../recommend/recommend_page.dart';
+import '../../maccms_sources.dart';
 import '../update_prompt.dart';
 import '../modules/module_install.dart';
 import '../widgets/bar_button.dart';
@@ -32,7 +32,9 @@ import 'floating_tab_bar.dart';
 
 enum AppTab {
   explore('发现', Icons.explore_outlined, Icons.explore),
-  recommend('推荐', Icons.play_circle_outline_rounded, Icons.play_circle_rounded),
+  // 2026-12-05：原「推荐」分頁換成 MacCMS 分頁（預置采集站源）；
+  // RecommendPage 代碼保留休眠，唔再掛入分頁。
+  maccms('MacCMS', Icons.video_library_outlined, Icons.video_library_rounded),
   live('直播', Icons.live_tv_outlined, Icons.live_tv_rounded),
   follow('追剧', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
   mine('我的', Icons.person_outline_rounded, Icons.person_rounded);
@@ -179,6 +181,7 @@ class AppShellState extends State<AppShell> {
   final _header = FocusNode();
   final _televisionTabs = GlobalKey();
   final _explore = GlobalKey<ExplorePageState>();
+  final _maccms = GlobalKey<ExplorePageState>();
   static const _revealVelocity = 400.0;
   final _barsShown = ValueNotifier(true);
   final _scrollClock = Stopwatch()..start();
@@ -320,6 +323,7 @@ class AppShellState extends State<AppShell> {
     _barsShown.value = true;
     setState(() => _tab = tab);
     if (tab == AppTab.explore) _explore.currentState?.ensureCategories();
+    if (tab == AppTab.maccms) _maccms.currentState?.ensureCategories();
   }
 
   bool _scrolled(ScrollNotification notification) {
@@ -422,7 +426,12 @@ class AppShellState extends State<AppShell> {
 
   Widget _root(AppTab tab) => switch (tab) {
     AppTab.explore => ExplorePage(key: _explore, store: widget.store),
-    AppTab.recommend => RecommendPage(store: widget.store),
+    AppTab.maccms => ExplorePage(
+      key: _maccms,
+      store: widget.store,
+      sourceScope: macCmsSourceIds,
+      scopeKey: macCmsScopeKey,
+    ),
     AppTab.live => LiveTabPage(store: widget.store),
     AppTab.follow => FollowPage(
       store: widget.store,
@@ -564,7 +573,7 @@ class AppShellState extends State<AppShell> {
                           AppTab.follow => _followEntry,
                           AppTab.mine => _mineEntry,
                           AppTab.explore ||
-                          AppTab.recommend ||
+                          AppTab.maccms ||
                           AppTab.live => null,
                         };
                         if (event is KeyUpEvent ||

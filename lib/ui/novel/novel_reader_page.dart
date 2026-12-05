@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../zh_script.dart';
+import '../widgets/glass.dart';
 import '../app_scope.dart';
 
 /// 小說閱讀器背景主題（紙白／護眼／羊皮／夜間）：bg/fg 成對，
@@ -457,74 +458,123 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   Widget _drawer() {
     final theme = _theme;
     final foreground = theme.foreground;
+    final accent = Theme.of(context).colorScheme.primary;
     return Drawer(
-      backgroundColor: theme.background,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-              child: Text(
-                '${zh('目录')} · ${widget.drama.title}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: foreground,
-                ),
-              ),
-            ),
-            Divider(height: 1, color: foreground.withValues(alpha: .15)),
-            Expanded(
-              child: ListView.builder(
-                controller: _drawerController,
-                itemExtent: 52,
-                itemCount: widget.episodes.length,
-                itemBuilder: (context, index) {
-                  final episode = widget.episodes[index];
-                  final current = index == _chapterIndex;
-                  return ListTile(
-                    dense: true,
-                    title: Text(
-                      _chapterLabel(episode),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: current
-                            ? FontWeight.w700
-                            : FontWeight.w400,
-                        color: foreground,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      child: GlassSurface(
+        borderRadius: const BorderRadius.horizontal(right: Radius.circular(24)),
+        blurSigma: 24,
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 16, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${zh('目录')} · ${zhContent(widget.drama.title)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: foreground,
+                        ),
                       ),
-                    ),
-                    trailing: index < _chapterIndex
-                        ? Text(
-                            zh('已读'),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: foreground.withValues(alpha: .55),
+                      Text(
+                        zh('共 ${widget.episodes.length} 章'),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: foreground.withValues(alpha: .6),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    controller: _drawerController,
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 16),
+                    itemExtent: 48,
+                    itemCount: widget.episodes.length,
+                    itemBuilder: (context, index) {
+                      final episode = widget.episodes[index];
+                      final current = index == _chapterIndex;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: current
+                                ? accent.withValues(alpha: 0.22)
+                                : foreground.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: current
+                                  ? accent.withValues(alpha: 0.55)
+                                  : foreground.withValues(alpha: 0.10),
+                              width: 0.8,
                             ),
-                          )
-                        : current
-                        ? Text(
-                            zh('阅读中'),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFFE8833A),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              _switchChapter(index);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      _chapterLabel(episode),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: current
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: foreground,
+                                      ),
+                                    ),
+                                  ),
+                                  if (current)
+                                    Text(
+                                      zh('阅读中'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: accent,
+                                      ),
+                                    )
+                                  else if (index < _chapterIndex)
+                                    Text(
+                                      zh('已读'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: foreground.withValues(alpha: .5),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          )
-                        : null,
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      _switchChapter(index);
+                          ),
+                        ),
+                      );
                     },
-                  );
-                },
-              ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -533,7 +583,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   Widget _chapterFooter() {
     final theme = _theme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 40),
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 108),
       child: Row(
         spacing: 12,
         children: [
@@ -609,6 +659,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     final paragraphs = _chapter?.paragraphs ?? const <String>[];
     return ListView.builder(
       controller: _scrollController,
+      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 58),
       itemCount: paragraphs.length + 2,
       itemBuilder: (context, index) {
         if (index == 0) {
@@ -647,50 +698,196 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     );
   }
 
-  Widget? _bottomBar() {
-    if (_chapter == null) return null;
-    final theme = _theme;
-    final foreground = theme.foreground;
-    final buttonStyle = TextButton.styleFrom(
-      foregroundColor: foreground,
-      textStyle: const TextStyle(fontSize: 13),
+  Widget _glassPillButton({
+    required Widget child,
+    required VoidCallback? onPressed,
+    String? tooltip,
+    double? width,
+  }) => GlassSurface(
+    borderRadius: BorderRadius.circular(999),
+    blurSigma: 20,
+    showShadow: false,
+    child: Material(
+      type: MaterialType.transparency,
+      child: Tooltip(
+        message: tooltip ?? '',
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(999),
+          child: SizedBox(
+            width: width,
+            height: 38,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: width == null ? 13 : 0),
+              child: Center(child: child),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _topHud() {
+    final foreground = _theme.foreground;
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(
+            spacing: 8,
+            children: [
+              _glassPillButton(
+                width: 38,
+                tooltip: zh('返回'),
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: Icon(
+                  Icons.arrow_back_rounded,
+                  size: 20,
+                  color: foreground,
+                ),
+              ),
+              Expanded(
+                child: GlassSurface(
+                  borderRadius: BorderRadius.circular(999),
+                  blurSigma: 20,
+                  showShadow: false,
+                  child: SizedBox(
+                    height: 38,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              zhContent(widget.drama.title),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: foreground,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${_chapterIndex + 1}/${widget.episodes.length}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: foreground.withValues(alpha: 0.68),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _glassPillButton(
+                width: 38,
+                tooltip: zh('目录'),
+                onPressed: _openDrawer,
+                child: Icon(Icons.list_rounded, size: 20, color: foreground),
+              ),
+              _glassPillButton(
+                tooltip: zh('阅读设置'),
+                onPressed: _openSettings,
+                child: Text(
+                  'Aa',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
-    return Material(
-      color: theme.background,
+  }
+
+  Widget _bottomHud() {
+    final foreground = _theme.foreground;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-          child: Row(
-            children: [
-              TextButton(
-                onPressed: _hasPrevious
-                    ? () => _switchChapter(_chapterIndex - 1)
-                    : null,
-                style: buttonStyle,
-                child: Text(zh('上一章')),
-              ),
-              Expanded(
-                child: LinearProgressIndicator(
-                  value: _bookProgress,
-                  minHeight: 3,
-                  backgroundColor: foreground.withValues(alpha: .2),
-                  valueColor: const AlwaysStoppedAnimation(Color(0xFFE8833A)),
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: GlassSurface(
+                borderRadius: BorderRadius.circular(999),
+                blurSigma: 22,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: SizedBox(
+                    height: 46,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Row(
+                        spacing: 6,
+                        children: [
+                          TextButton(
+                            onPressed: _hasPrevious
+                                ? () => _switchChapter(_chapterIndex - 1)
+                                : null,
+                            style: TextButton.styleFrom(
+                              foregroundColor: foreground,
+                              textStyle: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            child: Text(zh('上一章')),
+                          ),
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                value: _bookProgress,
+                                minHeight: 4,
+                                backgroundColor: foreground.withValues(
+                                  alpha: .18,
+                                ),
+                                valueColor: AlwaysStoppedAnimation(primary),
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _hasNext
+                                ? () => _switchChapter(_chapterIndex + 1)
+                                : null,
+                            style: TextButton.styleFrom(
+                              foregroundColor: foreground,
+                              textStyle: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            child: Text(zh('下一章')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: 10),
-              Text(
-                '${_chapterIndex + 1}/${widget.episodes.length}',
-                style: TextStyle(fontSize: 12, color: foreground),
-              ),
-              TextButton(
-                onPressed: _hasNext
-                    ? () => _switchChapter(_chapterIndex + 1)
-                    : null,
-                style: buttonStyle,
-                child: Text(zh('下一章')),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -707,11 +904,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
           backgroundColor: theme.background,
           foregroundColor: theme.foreground,
           surfaceTintColor: Colors.transparent,
-          // 標題色跟閱讀主題，唔畀 app 主題 appBarTheme.titleTextStyle
-          // 嘅 onSurface 色漏入（夜間主題會變深字深底）。
           titleTextStyle: TextStyle(
             color: theme.foreground,
-            fontSize: 20,
+            fontSize: 18,
             fontWeight: FontWeight.w700,
           ),
           title: Text(
@@ -732,43 +927,14 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       key: _scaffoldKey,
       backgroundColor: theme.background,
       drawer: _drawer(),
-      appBar: AppBar(
-        backgroundColor: theme.background,
-        foregroundColor: theme.foreground,
-        surfaceTintColor: Colors.transparent,
-        // 標題色跟閱讀主題，唔畀 app 主題 appBarTheme.titleTextStyle
-        // 嘅 onSurface 色漏入（夜間主題會變深字深底）。
-        titleTextStyle: TextStyle(
-          color: theme.foreground,
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-        ),
-        // 有 drawer 時 AppBar 自動掣會變漢堡掣頂走返回掣，明確指定返
-        // 返回掣；目錄照樣經右邊「目录」掣開 drawer。
-        leading: BackButton(color: theme.foreground),
-        title: Text(
-          zhContent(widget.drama.title),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          TextButton(
-            onPressed: _openDrawer,
-            style: TextButton.styleFrom(foregroundColor: theme.foreground),
-            child: Text(zh('目录')),
-          ),
-          TextButton(
-            onPressed: _openSettings,
-            style: TextButton.styleFrom(foregroundColor: theme.foreground),
-            child: const Text(
-              'Aa',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-          ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          _body(),
+          _topHud(),
+          if (_chapter != null) _bottomHud(),
         ],
       ),
-      body: _body(),
-      bottomNavigationBar: _bottomBar(),
     );
   }
 }

@@ -696,17 +696,16 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
                 scale: session.ready && session.paused ? 1 : .8,
                 duration: Motion.of(context, Motion.short),
                 curve: Motion.enter,
-                child: Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: .35),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.play_arrow_rounded,
-                    size: 44,
-                    color: Colors.white.withValues(alpha: .9),
+                child: SizedBox.square(
+                  dimension: 68,
+                  child: PlayerGlassPill(
+                    height: 68,
+                    padding: EdgeInsets.zero,
+                    child: Icon(
+                      Icons.play_arrow_rounded,
+                      size: 40,
+                      color: Colors.white.withValues(alpha: .95),
+                    ),
                   ),
                 ),
               ),

@@ -57,9 +57,11 @@ class _RecommendPageState extends State<RecommendPage> {
   bool _detailOpen = false;
 
   /// 推荐页是否在前台。单独挂在 [AppShell] 之外的测试场景按可见处理。
+  /// 2026-12-05：推荐分頁已換成 MacCMS 分頁，本頁休眠保留（唔再
+  /// 掛入 AppShell）；如日後恢復分頁，呢度要改返對應 AppTab。
   static bool _visible(BuildContext context) {
     final tab = ShellVisibleTab.maybeOf(context);
-    return tab == null || tab == AppTab.recommend;
+    return tab == null;
   }
 
   @override

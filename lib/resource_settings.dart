@@ -13,6 +13,7 @@ class ResourceSettings {
     this.catalogConcurrency = 3,
     this.downloadConcurrency = 2,
     this.downloadBySource = false,
+    this.searchKeywordFilter = true,
     this.warning = '',
     this.systemProxyStatus = '',
     this.sourceProxies = const {},
@@ -20,6 +21,10 @@ class ResourceSettings {
   final String proxyMode, proxyUrl, warning, systemProxyStatus;
   final int catalogConcurrency, downloadConcurrency;
   final bool downloadBySource;
+
+  /// 只顯示標題含關鍵字：開啟時核心會過濾在線搜尋結果，
+  /// 標題（連系列標題、標籤）冇含晒全部關鍵字詞嘅項目唔顯示。
+  final bool searchKeywordFilter;
   final Map<String, SourceProxy> sourceProxies;
 
   factory ResourceSettings.fromJson(Map<String, dynamic> data) =>
@@ -29,6 +34,8 @@ class ResourceSettings {
         catalogConcurrency: intValue(data['catalogConcurrency']),
         downloadConcurrency: intValue(data['downloadConcurrency']),
         downloadBySource: data['downloadBySource'] == true,
+        // 核心未設定時唔回傳呢個欄位，預設開啟。
+        searchKeywordFilter: data['searchKeywordFilter'] != false,
         warning: data['warning'] as String? ?? '',
         systemProxyStatus: data['systemProxyStatus'] as String? ?? '',
         sourceProxies: {
@@ -48,6 +55,7 @@ class ResourceSettings {
     int? catalogConcurrency,
     int? downloadConcurrency,
     bool? downloadBySource,
+    bool? searchKeywordFilter,
     Map<String, SourceProxy>? sourceProxies,
   }) => ResourceSettings(
     proxyMode: proxyMode ?? this.proxyMode,
@@ -55,6 +63,7 @@ class ResourceSettings {
     catalogConcurrency: catalogConcurrency ?? this.catalogConcurrency,
     downloadConcurrency: downloadConcurrency ?? this.downloadConcurrency,
     downloadBySource: downloadBySource ?? this.downloadBySource,
+    searchKeywordFilter: searchKeywordFilter ?? this.searchKeywordFilter,
     warning: warning,
     systemProxyStatus: systemProxyStatus,
     sourceProxies: sourceProxies ?? this.sourceProxies,
@@ -75,6 +84,7 @@ class ResourceSettings {
     'catalogConcurrency': catalogConcurrency,
     'downloadConcurrency': downloadConcurrency,
     'downloadBySource': downloadBySource,
+    'searchKeywordFilter': searchKeywordFilter,
     'sourceProxies': {
       for (final MapEntry(:key, :value) in sourceProxies.entries)
         key: {'mode': value.mode, if (value.mode == 'manual') 'url': value.url},

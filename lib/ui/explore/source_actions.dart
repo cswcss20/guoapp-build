@@ -41,30 +41,49 @@ List<ChoiceGroup<String>> sourceGroups(
   ];
 }
 
-Future<void> pickSource(BuildContext anchor, LocalStore store) async {
+Future<void> pickSource(
+  BuildContext anchor,
+  LocalStore store, {
+  List<String>? sourceScope,
+  String? scopeKey,
+}) async {
+  final scoped = sourceScope != null && scopeKey != null;
+  final sources = scoped
+      ? [
+          for (final site in store.exploreSources)
+            if (sourceScope.contains(site.id)) site,
+        ]
+      : store.exploreSources;
+  final current =
+      scoped ? store.scopedSource(scopeKey, sourceScope) : store.source;
   final value = await showChoicePanel<String>(
     context: anchor,
     title: '全部站源',
     groups: sourceGroups(
-      store.exploreSources,
+      sources,
       showAdult: store.showAdultContent,
     ),
-    selected: store.source,
+    selected: current,
     grid: ChoiceGrid.sources,
     searchable: true,
     pinnedValues: store.pinnedSources.toSet(),
     onTogglePin: store.togglePinnedSource,
-    onReorder: (orderedIds) async {
-      final seen = orderedIds.toSet();
-      final merged = [
-        ...orderedIds,
-        for (final site in SourceSite.allValues)
-          if (!seen.contains(site.id)) site.id,
-      ];
-      try {
-        await store.setSourceOrder(merged);
-      } catch (_) {}
-    },
+    // Scoped panels (MacCMS tab) don't reorder: the order is global
+    // and a scoped drag would shove the scoped sources to the front
+    // of the explore list.
+    onReorder: scoped
+        ? null
+        : (orderedIds) async {
+            final seen = orderedIds.toSet();
+            final merged = [
+              ...orderedIds,
+              for (final site in SourceSite.allValues)
+                if (!seen.contains(site.id)) site.id,
+            ];
+            try {
+              await store.setSourceOrder(merged);
+            } catch (_) {}
+          },
     action: (
       label: '管理站源',
       icon: Icons.tune_rounded,
@@ -72,9 +91,13 @@ Future<void> pickSource(BuildContext anchor, LocalStore store) async {
           openPage<void>(anchor, (_) => ModulesPage(store: store)),
     ),
   );
-  if (value == null || value == store.source) return;
+  if (value == null || value == current) return;
   try {
-    await store.setSource(value);
+    if (scoped) {
+      await store.setScopedSource(scopeKey, value);
+    } else {
+      await store.setSource(value);
+    }
   } catch (_) {
     if (!anchor.mounted) return;
     ScaffoldMessenger.maybeOf(

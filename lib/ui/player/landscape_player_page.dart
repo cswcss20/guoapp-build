@@ -27,6 +27,7 @@ import 'playback_handle.dart';
 import 'playback_sheets.dart';
 import 'player_home_button.dart';
 import 'player_lock.dart';
+import '../widgets/glass.dart';
 import 'player_glass_controls.dart';
 import 'player_overlays.dart';
 import 'player_status.dart';
@@ -1237,11 +1238,13 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     );
   }
 
-  Widget _saveWarning(String warning) => Material(
-    color: const Color(0xE6322424),
-    borderRadius: BorderRadius.circular(10),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+  Widget _saveWarning(String warning) => PlayerGlassPill(
+    radius: 14,
+    padding: EdgeInsets.zero,
+    child: Material(
+      type: MaterialType.transparency,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
       child: Row(
         children: [
           Expanded(
@@ -1257,6 +1260,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
         ],
       ),
     ),
+    ),
   );
 
   Widget _panelBody(BuildContext context, _Panel panel) {
@@ -1264,10 +1268,13 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final right = MediaQuery.viewPaddingOf(context).right;
     final session = _session;
     final episodes = panel == _Panel.episodes;
-    return Material(
-      color: colors.surfaceContainerLow.withValues(alpha: .85),
-      child: Padding(
-        padding: EdgeInsets.only(right: right, top: 8),
+    return GlassSurface(
+      borderRadius: const BorderRadius.horizontal(left: Radius.circular(24)),
+      blurSigma: 24,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: EdgeInsets.only(right: right, top: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1320,16 +1327,19 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
           ],
         ),
       ),
+      ),
     );
   }
 
   Widget _popup(BuildContext context, _Panel panel) {
     final session = _session;
-    return Material(
-      color: const Color(0xE0141414),
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.all(6),
+    return PlayerGlassPill(
+      radius: 16,
+      padding: const EdgeInsets.all(6),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: EdgeInsets.zero,
         child: switch (panel) {
           _Panel.speed => _options<double>(
             values: playbackSpeeds.reversed.toList(),
@@ -1350,6 +1360,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
             onSelected: (value) => _change(() => session.setQuality(value)),
           ),
         },
+      ),
       ),
     );
   }

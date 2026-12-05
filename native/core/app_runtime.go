@@ -678,6 +678,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		for _, drama := range items {
 			result.Items = append(result.Items, NativeNormalize(drama))
 		}
+		result.Items = engine.nativeFilterSearchKeywords(result.Items, query)
 		result.Warning, result.HasMore = warning, more
 		return result, nil
 	}
@@ -705,6 +706,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		for _, drama := range items {
 			result.Items = append(result.Items, NativeNormalize(drama))
 		}
+		result.Items = engine.nativeFilterSearchKeywords(result.Items, query)
 		result.HasMore = more
 		return result, nil
 	}
@@ -712,11 +714,12 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		engine.mu.Lock()
 		items := append([]LibraryDrama{}, engine.catalogs[source]...)
 		engine.mu.Unlock()
+		tokens := nativeSearchKeywordTokens(query)
 		for _, item := range items {
-			text := NativeSearchText(item.Title + " " + item.Description + " " + strings.Join(item.Tags, " "))
+			text := NativeSearchText(nativeZhCanonical(item.Title + " " + item.Description + " " + strings.Join(item.Tags, " ")))
 			matches := true
-			for _, word := range strings.Fields(query) {
-				matches = matches && strings.Contains(text, NativeSearchText(word))
+			for _, token := range tokens {
+				matches = matches && strings.Contains(text, token)
 			}
 			if matches {
 				result.Items = append(result.Items, item)

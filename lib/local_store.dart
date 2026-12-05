@@ -1647,6 +1647,23 @@ class LocalStore extends ChangeNotifier {
     return _userSetting('source', value);
   }
 
+  /// 分頁專用站源選擇（例如 MacCMS 分頁）：同探索頁嘅全域 [source]
+  /// 分開存（鍵 `source:<key>`），只喺 [scope] 入面揀；存咗嘅值唔喺
+  /// scope 或者站源唔可用時退回 scope 入面第一個可用站源。
+  String scopedSource(String key, List<String> scope) {
+    if (locked) return '';
+    final value = _userSettings['source:$key'];
+    if (value is String && scope.contains(value) && allowsSource(value)) {
+      return value;
+    }
+    return scope.where(allowsSource).firstOrNull ?? '';
+  }
+
+  Future<void> setScopedSource(String key, String value) {
+    if (!allowsSource(value)) return Future.error(StateError('站源不可用'));
+    return _userSetting('source:$key', value);
+  }
+
   Future<void> setDisplayMode(String value) => _displayModes.contains(value)
       ? _setting('displayMode', value)
       : Future.value();

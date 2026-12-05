@@ -342,7 +342,8 @@ class _FollowPageState extends State<FollowPage> {
   @override
   Widget build(BuildContext context) {
     final form = AppScope.formFactorOf(context);
-    final phone = form == FormFactor.phone;
+    final television = form == FormFactor.television;
+    final wide = form == FormFactor.pad || form == FormFactor.window;
     final body = _section == 0
         ? _followBody(context)
         : HistoryPage(
@@ -358,20 +359,18 @@ class _FollowPageState extends State<FollowPage> {
       child: Scaffold(
         body: SafeArea(
           bottom: false,
-          child: phone
-              ? Column(
+          child: television
+              ? Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _phoneSectionSwitch(),
+                    _rail(wide: false),
                     Expanded(child: body),
                   ],
                 )
-              : Row(
+              : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _rail(
-                      wide: form == FormFactor.pad || form == FormFactor.window,
-                    ),
+                    _sectionSwitch(wide: wide),
                     Expanded(child: body),
                   ],
                 ),
@@ -380,7 +379,7 @@ class _FollowPageState extends State<FollowPage> {
     );
   }
 
-  Widget _phoneSectionSwitch() {
+  Widget _sectionSwitch({required bool wide}) {
     final colors = Theme.of(context).colorScheme;
     Widget item(int index, IconData icon, String label) {
       final selected = _section == index;
@@ -430,23 +429,29 @@ class _FollowPageState extends State<FollowPage> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-      child: DecoratedBox(
-        decoration: glassCellDecoration(
-          context,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(3),
-          child: Row(
-            children: [
-              item(0, Icons.bookmark_border_rounded, '追剧'),
-              item(1, Icons.history_rounded, '历史记录'),
-            ],
-          ),
+    final pill = DecoratedBox(
+      decoration: glassCellDecoration(
+        context,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          children: [
+            item(0, Icons.bookmark_border_rounded, '追剧'),
+            item(1, Icons.history_rounded, '历史记录'),
+          ],
         ),
       ),
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(wide ? 24 : 16, wide ? 10 : 6, wide ? 24 : 16, 2),
+      child: wide
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(width: 240, child: pill),
+            )
+          : pill,
     );
   }
 
@@ -998,6 +1003,7 @@ class _FollowPageState extends State<FollowPage> {
 
   Widget _wide(BuildContext context, _View view) => Scaffold(
     body: SafeArea(
+      top: false,
       bottom: false,
       child: _content(
         context,
@@ -1024,7 +1030,7 @@ class _FollowPageState extends State<FollowPage> {
                                       : _tab == _FollowTab.library
                                       ? _libraryTitle(view)
                                       : '追剧',
-                                  28,
+                                  24,
                                 ),
                               ),
                               if (!_inLiveKind)

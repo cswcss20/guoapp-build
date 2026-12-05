@@ -19,7 +19,12 @@ CatalogCategory rankingTab(RankingBoard board) =>
     CatalogCategory('app:rank:${board.id}', board.name);
 
 class ExploreFeed extends ChangeNotifier {
-  ExploreFeed(this.repository, this.store) {
+  ExploreFeed(
+    this.repository,
+    this.store, {
+    this.sourceScope,
+    this.scopeKey,
+  }) {
     store.addListener(_storeChanged);
     repository.catalogUpdates.addListener(_metadataChanged);
     repository.sourcesRevision.addListener(_sourcesChanged);
@@ -27,6 +32,21 @@ class ExploreFeed extends ChangeNotifier {
   }
   final AppRepository repository;
   final LocalStore store;
+
+  /// 分頁專用站源範圍（例如 MacCMS 分頁）：非 null 時呢個 feed 只用
+  /// [sourceScope] 入面嘅站源，選擇存喺 [LocalStore.scopedSource]
+  /// （鍵 [scopeKey]），同探索頁嘅全域選擇互不干擾。
+  final List<String>? sourceScope;
+  final String? scopeKey;
+
+  String get _sourceId {
+    final scope = sourceScope;
+    final key = scopeKey;
+    if (scope != null && key != null) {
+      return store.scopedSource(key, scope);
+    }
+    return store.source;
+  }
   SourceCatalog? _catalog;
   CatalogCategory _tab = noCategoryTab;
   bool _categoriesLoaded = false;
@@ -189,10 +209,16 @@ class ExploreFeed extends ChangeNotifier {
   }
 
   void _open() {
-    final id = store.source;
+    final id = _sourceId;
     if (id == _catalog?.source.id) return;
-    unawaited(repository.cancelCatalog());
-    unawaited(repository.cancelRecommendations());
+    // Scoped feeds (MacCMS tab) share the global catalog lane with
+    // the explore tab: cancelling here would kill the other tab's
+    // in-flight loads. Their own stale reads are already dropped by
+    // the catalog-identity guards, so only the primary feed cancels.
+    if (sourceScope == null) {
+      unawaited(repository.cancelCatalog());
+      unawaited(repository.cancelRecommendations());
+    }
     _dropFeeds();
     if (id.isEmpty) {
       _catalog = null;
@@ -489,8 +515,10 @@ class ExploreFeed extends ChangeNotifier {
     repository.catalogUpdates.removeListener(_metadataChanged);
     repository.sourcesRevision.removeListener(_sourcesChanged);
     _dropFeeds();
-    unawaited(repository.cancelCatalog());
-    unawaited(repository.cancelRecommendations());
+    if (sourceScope == null) {
+      unawaited(repository.cancelCatalog());
+      unawaited(repository.cancelRecommendations());
+    }
     super.dispose();
   }
 }

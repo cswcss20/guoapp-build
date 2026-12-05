@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../zh_script.dart';
+import '../player/player_glass_controls.dart';
+import '../widgets/glass.dart';
 import '../app_scope.dart';
 
 class ComicReaderPage extends StatefulWidget {
@@ -304,6 +306,25 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     }
   }
 
+  void _seekToPage(int target) {
+    if (_pages.isEmpty) return;
+    final page = target.clamp(0, _pages.length - 1);
+    if (_paged) {
+      final controller = _pageController;
+      if (controller != null && controller.hasClients) {
+        controller.jumpToPage(_dual ? page ~/ 2 : page);
+      }
+      _setCurrentPage(page);
+      return;
+    }
+    _setCurrentPage(page);
+    if (_scrollController.hasClients && _pages.length > 1) {
+      final ratio = page / (_pages.length - 1);
+      final max = _scrollController.position.maxScrollExtent;
+      _scrollController.jumpTo((max * ratio).clamp(0.0, max));
+    }
+  }
+
   void _stepPage(int delta) {
     if (_paged) {
       final controller = _pageController;
@@ -380,74 +401,123 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   }
 
   Widget _chapterDrawer() {
+    final primary = Theme.of(context).colorScheme.primary;
     return Drawer(
       width: 320,
-      backgroundColor: const Color(0xFF141414),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      zh('目录'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      child: GlassSurface(
+        borderRadius: const BorderRadius.horizontal(left: Radius.circular(24)),
+        blurSigma: 24,
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 10, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              zh('目录'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              zh('共 ${widget.episodes.length} 话'),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.62),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: zh('关闭'),
-                    onPressed: () =>
-                        _scaffoldKey.currentState?.closeEndDrawer(),
-                    color: Colors.white70,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                controller: _drawerScrollController,
-                itemExtent: 52,
-                itemCount: widget.episodes.length,
-                itemBuilder: (context, index) {
-                  final current = index == _chapterIndex;
-                  return ListTile(
-                    title: Text(
-                      zhContent(widget.episodes[index].title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: current ? Colors.white : Colors.white70,
-                        fontWeight: current
-                            ? FontWeight.w700
-                            : FontWeight.normal,
+                      IconButton(
+                        tooltip: zh('关闭'),
+                        onPressed: () =>
+                            _scaffoldKey.currentState?.closeEndDrawer(),
+                        color: Colors.white70,
+                        icon: const Icon(Icons.close_rounded),
                       ),
-                    ),
-                    trailing: current
-                        ? const Icon(
-                            Icons.check_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          )
-                        : null,
-                    selected: current,
-                    selectedTileColor: Colors.white24,
-                    onTap: () {
-                      _scaffoldKey.currentState?.closeEndDrawer();
-                      if (index != _chapterIndex) _switchChapter(index);
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    controller: _drawerScrollController,
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 16),
+                    itemExtent: 48,
+                    itemCount: widget.episodes.length,
+                    itemBuilder: (context, index) {
+                      final current = index == _chapterIndex;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: current
+                                ? primary.withValues(alpha: 0.28)
+                                : Colors.white.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: current
+                                  ? primary.withValues(alpha: 0.65)
+                                  : Colors.white.withValues(alpha: 0.10),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              _scaffoldKey.currentState?.closeEndDrawer();
+                              if (index != _chapterIndex) _switchChapter(index);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      zhContent(widget.episodes[index].title),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: current
+                                            ? Colors.white
+                                            : Colors.white70,
+                                        fontSize: 13.5,
+                                        fontWeight: current
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  if (current)
+                                    Icon(
+                                      Icons.check_rounded,
+                                      color: primary,
+                                      size: 18,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
                     },
-                  );
-                },
-              ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -573,69 +643,115 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
 
   Widget _chapterFooter() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 40),
-      child: Row(
-        spacing: 12,
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: _hasPrevious
-                  ? () => _switchChapter(_chapterIndex - 1)
-                  : null,
-              // 黑底上主題色（橄欖綠）字太暗，固定淺色。
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white70,
-                side: const BorderSide(color: Colors.white38),
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 132),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Row(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _hasPrevious
+                      ? () => _switchChapter(_chapterIndex - 1)
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: Colors.white.withValues(alpha: 0.08),
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.24),
+                    ),
+                    minimumSize: const Size(0, 44),
+                  ),
+                  icon: const Icon(Icons.skip_previous_rounded, size: 18),
+                  label: Text(zh('上一话')),
+                ),
               ),
-              child: Text(zh('上一话')),
-            ),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _hasNext
+                      ? () => _switchChapter(_chapterIndex + 1)
+                      : null,
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                  icon: const Icon(Icons.skip_next_rounded, size: 18),
+                  label: Text(zh('下一话')),
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: FilledButton(
-              onPressed: _hasNext
-                  ? () => _switchChapter(_chapterIndex + 1)
-                  : null,
-              child: Text(zh('下一话')),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _modeButton(
+  Widget _hudCircleButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) => PlayerGlassPill(
+    height: 38,
+    padding: EdgeInsets.zero,
+    child: Material(
+      type: MaterialType.transparency,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        padding: EdgeInsets.zero,
+        icon: Icon(icon, size: 20),
+        style: IconButton.styleFrom(
+          fixedSize: const Size.square(38),
+          minimumSize: const Size.square(38),
+          foregroundColor: onPressed == null ? Colors.white38 : Colors.white,
+        ),
+      ),
+    ),
+  );
+
+  Widget _modeSegment(
     String mode,
     String label,
     IconData icon, {
     bool compact = false,
   }) {
     final selected = _mode == mode;
-    if (compact) {
-      return IconButton(
-        tooltip: zh(label),
-        onPressed: _pages.isEmpty ? null : () => _setMode(mode),
-        icon: Icon(icon, size: 18),
-        color: selected ? Colors.black : Colors.white70,
-        style: IconButton.styleFrom(
-          backgroundColor: selected ? Colors.white : Colors.transparent,
-          shape: const StadiumBorder(),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          minimumSize: Size.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    final primary = Theme.of(context).colorScheme.primary;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _pages.isEmpty ? null : () => _setMode(mode),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        height: 30,
+        padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
+        decoration: BoxDecoration(
+          color: selected
+              ? primary.withValues(alpha: 0.34)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+          border: selected
+              ? Border.all(color: primary.withValues(alpha: 0.72), width: 0.9)
+              : null,
         ),
-      );
-    }
-    return TextButton.icon(
-      onPressed: _pages.isEmpty ? null : () => _setMode(mode),
-      icon: Icon(icon, size: 16),
-      label: Text(zh(label)),
-      style: TextButton.styleFrom(
-        foregroundColor: selected ? Colors.black : Colors.white70,
-        backgroundColor: selected ? Colors.white : Colors.transparent,
-        shape: const StadiumBorder(),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        minimumSize: Size.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: selected ? Colors.white : Colors.white60,
+            ),
+            if (!compact)
+              Text(
+                zh(label),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? Colors.white : Colors.white70,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -656,90 +772,274 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
             child: Text('${(ratio * 100).round()}%'),
           ),
       ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-        child: Text(
-          label,
-          style: const TextStyle(color: Colors.white70, fontSize: 13),
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.18),
+            width: 0.8,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 2,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Icon(
+              Icons.expand_more_rounded,
+              size: 15,
+              color: Colors.white70,
+            ),
+          ],
         ),
       ),
     );
   }
 
+  Widget _topHud() => Positioned(
+    top: 0,
+    left: 0,
+    right: 0,
+    child: SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: Row(
+          spacing: 8,
+          children: [
+            _hudCircleButton(
+              icon: Icons.arrow_back_rounded,
+              tooltip: zh('返回'),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            Expanded(
+              child: PlayerGlassPill(
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${zhContent(widget.drama.title)} · ${zhContent(_episode.title)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (_pages.isNotEmpty)
+                      Text(
+                        '${_currentPage + 1}/${_pages.length}',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            _hudCircleButton(
+              icon: Icons.list_rounded,
+              tooltip: zh('目录'),
+              onPressed: _showChapterList,
+            ),
+            _hudCircleButton(
+              icon: Icons.fullscreen_rounded,
+              tooltip: zh('全屏'),
+              onPressed: _toggleFullscreen,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _bottomBar() {
-    return Material(
-      color: Colors.black.withValues(alpha: .78),
+    final primary = Theme.of(context).colorScheme.primary;
+    final total = _pages.length;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 640;
-              return Row(
-                children: [
-                  IconButton(
-                    tooltip: zh('上一话'),
-                    onPressed: _hasPrevious
-                        ? () => _switchChapter(_chapterIndex - 1)
-                        : null,
-                    color: Colors.white,
-                    icon: const Icon(Icons.skip_previous_rounded),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: PlayerGlassPill(
+                radius: 22,
+                padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final compact = constraints.maxWidth < 400;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 4,
+                        children: [
+                          Row(
+                            children: [
+                              IconButton(
+                                tooltip: zh('上一话'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: _hasPrevious
+                                    ? () => _switchChapter(_chapterIndex - 1)
+                                    : null,
+                                color: Colors.white,
+                                disabledColor: Colors.white30,
+                                icon: const Icon(
+                                  Icons.skip_previous_rounded,
+                                  size: 20,
+                                ),
+                              ),
+                              Expanded(
+                                child: total > 1
+                                    ? SliderTheme(
+                                        data: SliderTheme.of(context).copyWith(
+                                          trackHeight: 3,
+                                          thumbShape:
+                                              const RoundSliderThumbShape(
+                                                enabledThumbRadius: 6,
+                                              ),
+                                          overlayShape:
+                                              const RoundSliderOverlayShape(
+                                                overlayRadius: 14,
+                                              ),
+                                          activeTrackColor: primary,
+                                          inactiveTrackColor: Colors.white24,
+                                          thumbColor: Colors.white,
+                                        ),
+                                        child: Slider(
+                                          value: _currentPage
+                                              .clamp(0, total - 1)
+                                              .toDouble(),
+                                          min: 0,
+                                          max: (total - 1).toDouble(),
+                                          onChanged: (v) =>
+                                              _seekToPage(v.round()),
+                                        ),
+                                      )
+                                    : Center(
+                                        child: Text(
+                                          '${_currentPage + 1} / $total',
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                              IconButton(
+                                tooltip: zh('下一话'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: _hasNext
+                                    ? () => _switchChapter(_chapterIndex + 1)
+                                    : null,
+                                color: Colors.white,
+                                disabledColor: Colors.white30,
+                                icon: const Icon(
+                                  Icons.skip_next_rounded,
+                                  size: 20,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            children: [
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.06),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _modeSegment(
+                                        'single',
+                                        '单页',
+                                        Icons.view_carousel_rounded,
+                                        compact: compact,
+                                      ),
+                                      _modeSegment(
+                                        'dual',
+                                        '双页',
+                                        Icons.view_column_rounded,
+                                        compact: compact,
+                                      ),
+                                      _modeSegment(
+                                        'scroll',
+                                        '条漫',
+                                        Icons.view_day_rounded,
+                                        compact: compact,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                tooltip: zh('上一页'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: _currentPage > 0
+                                    ? () => _stepPage(-1)
+                                    : null,
+                                color: Colors.white,
+                                disabledColor: Colors.white30,
+                                icon: const Icon(
+                                  Icons.chevron_left_rounded,
+                                  size: 20,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: zh('下一页'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: _currentPage + 1 < total
+                                    ? () => _stepPage(1)
+                                    : null,
+                                color: Colors.white,
+                                disabledColor: Colors.white30,
+                                icon: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              _zoomRatioMenu(),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
                   ),
-                  IconButton(
-                    tooltip: zh('上一页'),
-                    onPressed: _currentPage > 0 ? () => _stepPage(-1) : null,
-                    color: Colors.white,
-                    icon: const Icon(Icons.chevron_left_rounded),
-                  ),
-                  _modeButton(
-                    'single',
-                    '单页',
-                    Icons.view_carousel_rounded,
-                    compact: compact,
-                  ),
-                  _modeButton(
-                    'dual',
-                    '双页',
-                    Icons.view_column_rounded,
-                    compact: compact,
-                  ),
-                  _modeButton(
-                    'scroll',
-                    '条漫',
-                    Icons.view_day_rounded,
-                    compact: compact,
-                  ),
-                  Expanded(
-                    child: Text(
-                      '${_currentPage + 1} / ${_pages.length}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                  _zoomRatioMenu(),
-                  IconButton(
-                    tooltip: zh('下一页'),
-                    onPressed: _currentPage + 1 < _pages.length
-                        ? () => _stepPage(1)
-                        : null,
-                    color: Colors.white,
-                    icon: const Icon(Icons.chevron_right_rounded),
-                  ),
-                  IconButton(
-                    tooltip: zh('下一话'),
-                    onPressed: _hasNext
-                        ? () => _switchChapter(_chapterIndex + 1)
-                        : null,
-                    color: Colors.white,
-                    icon: const Icon(Icons.skip_next_rounded),
-                  ),
-                ],
-              );
-            },
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -748,87 +1048,69 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: Colors.black,
-      endDrawer: _chapterDrawer(),
-      appBar: _fullscreen
-          ? null
-          : AppBar(
-              backgroundColor: Colors.black.withValues(alpha: .78),
-              foregroundColor: Colors.white,
-              // 閱讀器頂欄固定黑底白字，唔跟 app 主題：主題嘅
-              // appBarTheme.titleTextStyle 帶住 onSurface 色，會蓋過
-              // foregroundColor，令標題喺黑底變深灰睇唔到，要喺度
-              // 明確指定白色。
-              titleTextStyle: const TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
+    final content = _loading
+        ? const Center(
+            child: CircularProgressIndicator(color: Colors.white70),
+          )
+        : _error != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    size: 44,
+                    color: Colors.white70,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: () => _loadChapter(),
+                    child: Text(zh('重试')),
+                  ),
+                ],
               ),
-              systemOverlayStyle: SystemUiOverlayStyle.light,
-              title: Text(
-                '${zhContent(widget.drama.title)} · ${zhContent(_episode.title)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              actions: [
-                // 頁數只喺底欄顯示，頂欄唔再放 pill（避免主題色漏入）。
-                IconButton(
-                  tooltip: zh('目录'),
-                  onPressed: _showChapterList,
-                  icon: const Icon(Icons.list_rounded),
-                ),
-                IconButton(
-                  tooltip: zh('全屏'),
-                  onPressed: _toggleFullscreen,
-                  icon: const Icon(Icons.fullscreen_rounded),
-                ),
-              ],
             ),
-      body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(color: Colors.white70),
-            )
-          : _error != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.error_outline_rounded,
-                      size: 44,
-                      color: Colors.white70,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      _error!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white70),
-                    ),
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: () => _loadChapter(),
-                      child: Text(zh('重试')),
-                    ),
-                  ],
+          )
+        : _paged
+        ? _pagedBody()
+        : _scrollBody();
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        key: _scaffoldKey,
+        backgroundColor: Colors.black,
+        endDrawer: _chapterDrawer(),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            content,
+            if (!_fullscreen) _topHud(),
+            if (_pages.isNotEmpty && !_fullscreen) _bottomBar(),
+            if (_fullscreen)
+              Positioned(
+                right: 14,
+                bottom: 14,
+                child: SafeArea(
+                  top: false,
+                  child: _hudCircleButton(
+                    icon: Icons.fullscreen_exit_rounded,
+                    tooltip: zh('退出全屏'),
+                    onPressed: _toggleFullscreen,
+                  ),
                 ),
               ),
-            )
-          : _paged
-          ? _pagedBody()
-          : _scrollBody(),
-      bottomNavigationBar: _pages.isEmpty || _fullscreen ? null : _bottomBar(),
-      floatingActionButton: _fullscreen
-          ? FloatingActionButton.small(
-              onPressed: _toggleFullscreen,
-              backgroundColor: Colors.white24,
-              foregroundColor: Colors.white,
-              child: const Icon(Icons.fullscreen_exit_rounded),
-            )
-          : null,
+          ],
+        ),
+      ),
     );
   }
 }
