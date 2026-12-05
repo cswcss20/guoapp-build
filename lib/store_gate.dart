@@ -12,6 +12,7 @@ import 'app_update.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'local_store.dart';
+import 'maccms_sources.dart';
 import 'source_modules.dart';
 import 'sync_models.dart';
 import 'zh_script.dart';
@@ -36,6 +37,8 @@ import 'zh_script.dart';
 ///   GET  /store/key               -> {key: base64} 帳號模組密鑰
 ///   GET  /store/release/latest    -> {tag, assets:[{id,name,size}]}
 ///   GET  /store/release/asset/<id> -> {url}
+///   GET  /maccms/sources          -> {sources: [{id, name, api, adult}]}
+///                                    （伺服器管理嘅 MacCMS 預置清單）
 /// /store/file 額外帶 repo 參數俾伺服器定位倉庫（伺服器可忽略，
 /// 只用 tag+path 都得）。
 enum StoreGateFailure {
@@ -105,6 +108,50 @@ class StoreGate {
       final result = await _getJson('/entitlements');
       final adult = result['adult'] == true;
       if (adult != adultUnlocked) await _saveAdult(adult);
+    } catch (_) {}
+  }
+
+  /// 由伺服器攞 MacCMS 預置清單（GET /maccms/sources）：存快取，
+  /// 並將地址按 id 寫入各內置模組嘅 apiUrl 設定再同步俾核心
+  /// （模組經 host.settings() 即時讀，改地址唔使出新版 app）。
+  /// 失敗靜默保留快取；從未攞到就用模組內置預設地址。清單入面
+  /// 唔係內置模組嘅 id 只存快取，唔寫設定（冇模組可用）。
+  Future<void> fetchMacCmsSources() async {
+    if (!loggedIn) return;
+    try {
+      final result = await _getJson('/maccms/sources');
+      final rows = result['sources'];
+      if (rows is! List) return;
+      final sources = <Map<String, dynamic>>[];
+      for (final row in rows) {
+        if (row is! Map) continue;
+        final id = row['id'] as String? ?? '';
+        final api = (row['api'] as String? ?? '').trim();
+        if (!_moduleIdPattern.hasMatch(id) ||
+            !(api.startsWith('http://') || api.startsWith('https://'))) {
+          continue;
+        }
+        sources.add({
+          'id': id,
+          'name': row['name'] as String? ?? '',
+          'api': api,
+          'adult': row['adult'] == true,
+        });
+      }
+      if (sources.isEmpty) return;
+      await store.setMacCmsServerSources(sources);
+      var changed = false;
+      for (final source in sources) {
+        final id = source['id'] as String;
+        if (!macCmsSourceIds.contains(id)) continue;
+        if (store.moduleSettingValues(id)['apiUrl'] != source['api']) {
+          await store.setModuleSetting(id, 'apiUrl', source['api']);
+          changed = true;
+        }
+      }
+      if (changed) {
+        await repository.syncModuleSettings(store.moduleSettingsMap);
+      }
     } catch (_) {}
   }
 

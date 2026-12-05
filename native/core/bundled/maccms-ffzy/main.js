@@ -4,15 +4,36 @@
 // come from vod_play_from / vod_play_url ($$$ lines, # episodes,
 // name$url); lines whose episode URLs are direct .m3u8 links are
 // playable as-is, share-page lines are skipped for playback.
-// Categories: the API's parent types do not aggregate children, so
-// only leaf types (type_pid != 0) are exposed.
+// Categories: top-level types are tabs, children are a filter
+// group; a parent tab's 全部 aggregates its children client-side
+// (MacCMS parents return nothing for t=<parent>). APIs that omit
+// type_pid fall back to flat probe-filtered tabs.
 var API = "https://cj.ffzyapi.com/api.php/provide/vod/";
 var API_ORIGIN = "https://cj.ffzyapi.com";
+
+// 伺服器管理地址（/maccms/sources）：app 將伺服器派落嚟嘅地址寫入
+// 模組設定 apiUrl，呢度每次請求即時讀，改地址唔使出新版 app；
+// 冇設定（未登入/未攞到清單）就用上面寫死嘅預設。
+function apiBase() {
+  try {
+    var s = host.settings();
+    var v = s && s.apiUrl ? String(s.apiUrl).trim() : "";
+    if (/^https?:\/\//.test(v)) {
+      return v;
+    }
+  } catch (error) {}
+  return API;
+}
+
+function apiOrigin() {
+  var match = /^(https?:\/\/[^\/]+)/.exec(apiBase());
+  return match ? match[1] : API_ORIGIN;
+}
+
 var USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
-var CLASS_CACHE_KEY = "maccms:class";
+var CLASS_CACHE_KEY = "maccms:tree1";
 var CLASS_CACHE_TTL = 12 * 60 * 60 * 1000;
 
-var CATEGORIES = null;
 
 function str(value) {
   return value === undefined || value === null ? "" : String(value);
@@ -41,8 +62,8 @@ function apiGet(params, timeoutMs) {
     }
   }
   var res = host.fetch({
-    url: API + "?" + query.join("&"),
-    headers: { Referer: API_ORIGIN + "/", "User-Agent": USER_AGENT },
+    url: apiBase() + "?" + query.join("&"),
+    headers: { Referer: apiOrigin() + "/", "User-Agent": USER_AGENT },
     timeoutMs: timeoutMs || 25000,
     limit: 6 * 1024 * 1024,
     acceptStatus: [400, 403, 404, 500]
@@ -63,44 +84,113 @@ function apiGet(params, timeoutMs) {
   return data;
 }
 
-function loadCategories() {
-  if (CATEGORIES) {
-    return CATEGORIES;
+// Category model (user design 2026-12-05): top-level types are the
+// tabs (categories()), their children become one filter group
+// (filters()), and a parent tab with 全部 selected aggregates its
+// children — MacCMS parents do not aggregate server-side
+// (t=<parent> returns nothing), so aggregation happens here.
+// APIs that omit type_pid entirely (e.g. hongniuzy2) have no tree:
+// they fall back to flat tabs with canonical parents probe-filtered
+// out, and no filter group.
+var PARENT_NAMES = {
+  "电影": 1, "电影片": 1, "连续剧": 1, "电视剧": 1, "综艺": 1,
+  "综艺片": 1, "动漫": 1, "动漫片": 1, "体育": 1, "体育赛事": 1,
+  "短剧": 1
+};
+
+var TREE = null; // { tops: [{id,name}], children: {pid: [{id,name}]}, flat: bool }
+var TREE_API = ""; // TREE 係邊個 API 地址嘅分類樹，地址變咗要重建
+
+function loadTree() {
+  if (TREE && TREE_API === apiBase()) {
+    return TREE;
   }
+  var entries = null;
   try {
-    var cached = host.cacheGet(CLASS_CACHE_KEY);
+    var cached = host.cacheGet(CLASS_CACHE_KEY + "@" + apiBase());
     if (typeof cached === "string" && cached) {
       var parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length) {
-        CATEGORIES = parsed;
-        return CATEGORIES;
+        entries = parsed;
       }
     }
   } catch (error) {}
-  // categories() runs under the host's 5s quick-call budget, so keep
-  // this fetch short; failures surface as an empty list and the page
-  // offers 刷新.
-  var data = apiGet({ ac: "list" }, 3500);
-  var classes = Array.isArray(data["class"]) ? data["class"] : [];
-  var leaves = [];
-  var all = [];
-  for (var i = 0; i < classes.length; i++) {
-    var entry = classes[i] || {};
-    var id = str(entry.type_id);
-    var name = str(entry.type_name).trim();
-    if (!id || !name) {
-      continue;
+  if (!entries) {
+    // categories() runs under the host's 5s quick-call budget, so
+    // keep these fetches short; failures surface as an empty list
+    // and the page offers 刷新.
+    var data = apiGet({ ac: "list" }, 3500);
+    var classes = Array.isArray(data["class"]) ? data["class"] : [];
+    entries = [];
+    for (var i = 0; i < classes.length; i++) {
+      var entry = classes[i] || {};
+      var id = str(entry.type_id);
+      var name = str(entry.type_name).trim();
+      if (!id || !name) {
+        continue;
+      }
+      var pid = entry.type_pid === undefined || entry.type_pid === null ? null : str(entry.type_pid);
+      entries.push({ id: id, name: name, pid: pid });
     }
-    all.push({ id: id, name: name });
-    if (Number(entry.type_pid) !== 0) {
-      leaves.push({ id: id, name: name });
+    try {
+      host.cacheSet(CLASS_CACHE_KEY + "@" + apiBase(), JSON.stringify(entries), CLASS_CACHE_TTL);
+    } catch (error) {}
+  }
+  TREE = buildTree(entries);
+  TREE_API = apiBase();
+  return TREE;
+}
+
+function buildTree(entries) {
+  var hasPid = false;
+  var byId = {};
+  var i;
+  for (i = 0; i < entries.length; i++) {
+    byId[entries[i].id] = entries[i];
+    if (entries[i].pid !== null && entries[i].pid !== undefined) {
+      hasPid = true;
     }
   }
-  CATEGORIES = leaves.length ? leaves : all;
-  try {
-    host.cacheSet(CLASS_CACHE_KEY, JSON.stringify(CATEGORIES), CLASS_CACHE_TTL);
-  } catch (error) {}
-  return CATEGORIES;
+  var tops = [];
+  var children = {};
+  if (hasPid) {
+    for (i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      var pid = e.pid === null || e.pid === undefined ? "0" : e.pid;
+      if (pid === "0" || pid === "" || !byId[pid]) {
+        tops.push({ id: e.id, name: e.name });
+      } else {
+        if (!children[pid]) {
+          children[pid] = [];
+        }
+        children[pid].push({ id: e.id, name: e.name });
+      }
+    }
+    return { tops: tops, children: children, flat: false };
+  }
+  // No tree available: probe canonical parent names and drop the
+  // ones that return (almost) nothing for t=<id>. Probe failures
+  // keep the tab (fail-open).
+  for (i = 0; i < entries.length; i++) {
+    var keep = true;
+    if (PARENT_NAMES[entries[i].name]) {
+      try {
+        var probe = apiGet({ ac: "list", t: entries[i].id, pg: 1 }, 900);
+        if ((Number(probe.total) || 0) < 20) {
+          keep = false;
+        }
+      } catch (error) {}
+    }
+    if (keep) {
+      tops.push({ id: entries[i].id, name: entries[i].name });
+    }
+  }
+  return { tops: tops, children: {}, flat: true };
+}
+
+function childrenOf(category) {
+  var tree = loadTree();
+  return tree.children[str(category)] || [];
 }
 
 function validCategory(category) {
@@ -108,9 +198,9 @@ function validCategory(category) {
   if (id === "") {
     return true;
   }
-  if (CATEGORIES) {
-    for (var i = 0; i < CATEGORIES.length; i++) {
-      if (CATEGORIES[i].id === id) {
+  if (TREE) {
+    for (var i = 0; i < TREE.tops.length; i++) {
+      if (TREE.tops[i].id === id) {
         return true;
       }
     }
@@ -120,7 +210,19 @@ function validCategory(category) {
 }
 
 function categories() {
-  return loadCategories().slice();
+  return loadTree().tops.slice();
+}
+
+function filters(category) {
+  var kids = childrenOf(category);
+  if (!kids.length) {
+    return [];
+  }
+  var options = [{ id: "", name: "全部" }];
+  for (var i = 0; i < kids.length; i++) {
+    options.push({ id: kids[i].id, name: kids[i].name });
+  }
+  return [{ id: "sub", name: "分類", options: options }];
 }
 
 function yearOf(vod) {
@@ -163,11 +265,38 @@ function pageOf(data, page) {
   return { items: items, hasMore: items.length > 0 && page < pageCount };
 }
 
-function catalogPage(page, category) {
+function catalogPage(page, category, filters) {
   var current = page > 0 ? page : 1;
+  var sub = filters && filters.sub ? str(filters.sub) : "";
+  if (sub) {
+    return pageOf(apiGet({ ac: "list", t: sub, pg: current }), current);
+  }
+  var cat = str(category);
+  var kids = cat ? childrenOf(cat) : [];
+  if (kids.length) {
+    // 全部 under a parent tab: merge the same page from every
+    // child (parents return nothing server-side).
+    var merged = [];
+    var seen = {};
+    var hasMore = false;
+    for (var i = 0; i < kids.length; i++) {
+      var part = pageOf(apiGet({ ac: "list", t: kids[i].id, pg: current }), current);
+      if (part.hasMore) {
+        hasMore = true;
+      }
+      for (var j = 0; j < part.items.length; j++) {
+        var item = part.items[j];
+        if (!seen[item.sourceId]) {
+          seen[item.sourceId] = true;
+          merged.push(item);
+        }
+      }
+    }
+    return { items: merged, hasMore: hasMore };
+  }
   var params = { ac: "list", pg: current };
-  if (str(category)) {
-    params.t = str(category);
+  if (cat) {
+    params.t = cat;
   }
   return pageOf(apiGet(params), current);
 }
@@ -369,7 +498,7 @@ function detail(sourceId) {
       title: episodeTitle,
       currentEpisode: number,
       pageUrl: ep.url,
-      referer: API_ORIGIN + "/",
+      referer: apiOrigin() + "/",
       vip: false
     });
   }
@@ -433,7 +562,7 @@ function resolveMedia(task) {
         seen[ep.url] = true;
         options.push({
           url: ep.url,
-          referer: API_ORIGIN + "/",
+          referer: apiOrigin() + "/",
           quality: lineQuality(line.name),
           label: line.name
         });
@@ -447,7 +576,7 @@ function resolveMedia(task) {
     // direct episode URL captured at detail time still plays.
     options.push({
       url: str(chapter.pageUrl),
-      referer: str(chapter.referer) || (API_ORIGIN + "/"),
+      referer: str(chapter.referer) || (apiOrigin() + "/"),
       quality: 0,
       label: ""
     });
@@ -466,6 +595,7 @@ function resolveMedia(task) {
 module.exports = {
   validCategory: validCategory,
   categories: categories,
+  filters: filters,
   catalogPage: catalogPage,
   search: search,
   detail: detail,

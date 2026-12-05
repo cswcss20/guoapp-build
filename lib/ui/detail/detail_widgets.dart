@@ -242,10 +242,20 @@ class _DescriptionDialogState extends State<_DescriptionDialog> {
 /// （cast_avatar.dart）按演員名查詢，未有結果前顯示首字佔位，
 /// 唔阻礙詳情頁渲染。
 class _CastAvatar extends StatefulWidget {
-  const _CastAvatar({super.key, required this.member, required this.store});
+  const _CastAvatar({
+    super.key,
+    required this.member,
+    required this.store,
+    this.adult = false,
+  });
 
   final CastMember member;
   final LocalStore store;
+
+  /// 內容係限制級（站源 adult 旗標）：決定頭像查詢鏈
+  /// （限制級行 gfriends → DMM → ThePornDB，正常行
+  /// TMDB → Wikipedia）。
+  final bool adult;
 
   @override
   State<_CastAvatar> createState() => _CastAvatarState();
@@ -264,7 +274,8 @@ class _CastAvatarState extends State<_CastAvatar> {
   void didUpdateWidget(_CastAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.member.name != widget.member.name ||
-        oldWidget.member.avatar != widget.member.avatar) {
+        oldWidget.member.avatar != widget.member.avatar ||
+        oldWidget.adult != widget.adult) {
       _load();
     }
   }
@@ -276,14 +287,22 @@ class _CastAvatarState extends State<_CastAvatar> {
       return;
     }
     final cached = widget.store.castAvatarCached(member.name);
-    if (cached != null) {
-      _url = cached.isEmpty ? null : cached;
+    if (cached != null && cached.isNotEmpty) {
+      _url = cached;
       return;
     }
+    // 冇快取或只有負快取：詳情頁載入即重查一次（負快取唔再
+    // 鎖死 7 日），查到先換相，未查到維持 placeholder。
     _url = null;
-    castAvatarResolver(widget.store).resolve(member.name).then((url) {
-      if (mounted && url != null) setState(() => _url = url);
-    });
+    castAvatarResolver(widget.store)
+        .resolve(
+          member.name,
+          forceRefreshNegative: true,
+          adult: widget.adult,
+        )
+        .then((url) {
+          if (mounted && url != null) setState(() => _url = url);
+        });
   }
 
   @override

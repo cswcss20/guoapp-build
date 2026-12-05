@@ -30,11 +30,16 @@ Future<void> openSponsorBot(BuildContext context) async {
 }
 
 /// 輸入贊助碼解鎖限制級模組。成功回 true（呼叫方刷新索引/頁面），
-/// 取消或失敗回 false。商店鎖定卡同帳號同步頁共用。
-Future<bool> showRedeemDialog(BuildContext context, LocalStore store) async {
+/// 取消或失敗回 false。商店鎖定卡同帳號同步頁共用。[intro] 可
+/// 覆蓋說明文字（例如影視庫播放閘門用自己嘅講法）。
+Future<bool> showRedeemDialog(
+  BuildContext context,
+  LocalStore store, {
+  String? intro,
+}) async {
   final accepted = await showDialog<bool>(
     context: context,
-    builder: (_) => _RedeemDialog(store: store),
+    builder: (_) => _RedeemDialog(store: store, intro: intro),
   );
   return accepted == true;
 }
@@ -74,8 +79,9 @@ Future<void> showLoginPromptDialog(
 }
 
 class _RedeemDialog extends StatefulWidget {
-  const _RedeemDialog({required this.store});
+  const _RedeemDialog({required this.store, this.intro});
   final LocalStore store;
+  final String? intro;
 
   @override
   State<_RedeemDialog> createState() => _RedeemDialogState();
@@ -124,7 +130,12 @@ class _RedeemDialogState extends State<_RedeemDialog> {
         mainAxisSize: MainAxisSize.min,
         spacing: 8,
         children: [
-          Text(zh('限制級站源需以贊助碼解鎖。兌換成功後，此同步帳號在所有裝置上都可下載。')),
+          Text(
+            zh(
+              widget.intro ??
+                  '限制級站源需以贊助碼解鎖。兌換成功後，此同步帳號在所有裝置上都可下載。',
+            ),
+          ),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(

@@ -8,8 +8,11 @@ import 'package:flutter/services.dart';
 import '../../cast_avatar.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
+import '../../maccms_sources.dart';
 import '../../models.dart';
+import '../../store_gate.dart';
 import '../app_scope.dart';
+import '../redeem_dialog.dart';
 import '../comic/comic_reader_page.dart';
 import '../novel/novel_reader_page.dart';
 import '../downloads/download_picker_page.dart';
@@ -318,7 +321,11 @@ class _DetailPageState extends State<DetailPage> {
     if (_ready && details.allowed) {
       if (_direct) await _awaitVideoSize();
       if (!mounted) return;
-      final watched = await _play(details.resumeIndex, resume: true);
+      final watched = await _play(
+        details.resumeIndex,
+        resume: true,
+        fromAutoplay: true,
+      );
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       if (_direct && watched) {
         Navigator.pop(context);
@@ -374,7 +381,8 @@ class _DetailPageState extends State<DetailPage> {
         _watching ||
         !mounted ||
         !_ready ||
-        !details.allowed) {
+        !details.allowed ||
+        _macCmsLocked(details.drama.source)) {
       return;
     }
     final index = details.resumeIndex;
@@ -421,7 +429,16 @@ class _DetailPageState extends State<DetailPage> {
     _watching = false;
   }
 
-  Future<bool> _play(int index, {bool resume = false}) async {
+  /// 影視庫（MacCMS）係贊助功能：未贊助帳號只可睇海報/詳情，
+  /// 播放要先解鎖（同限制級模組共用 adult 權益）。
+  bool _macCmsLocked(String source) =>
+      isMacCmsSource(source) && !widget.store.syncState.adultUnlocked;
+
+  Future<bool> _play(
+    int index, {
+    bool resume = false,
+    bool fromAutoplay = false,
+  }) async {
     final details = _details!;
     if (_comic) {
       await _read(index, resume: resume);
@@ -430,6 +447,24 @@ class _DetailPageState extends State<DetailPage> {
     if (_novel) {
       await _readNovel(index, resume: resume);
       return true;
+    }
+    if (_macCmsLocked(details.drama.source)) {
+      // 先靜默刷新一次權益（啱啱經 bot 兌換/另一部機解鎖嘅情況），
+      // 仲未解鎖先提示；自動播放唔彈窗，靜默唔播。
+      await StoreGate(
+        widget.store,
+        AppScope.of(context).repository,
+      ).refreshEntitlements();
+      if (!mounted) return false;
+      if (_macCmsLocked(details.drama.source)) {
+        if (fromAutoplay) return false;
+        final redeemed = await showRedeemDialog(
+          context,
+          widget.store,
+          intro: '影视库站源需赞助后才可播放。兑换成功后，此同步账号在所有设备上都可播放。',
+        );
+        if (!redeemed || !mounted) return false;
+      }
     }
     final episode = details.episodes[index];
     if (episode.vip &&
@@ -1547,6 +1582,8 @@ class _DetailPageState extends State<DetailPage> {
   Widget _castSection(DramaDetails details, _Metrics m) {
     final colors = Theme.of(context).colorScheme;
     final cast = details.cast;
+    // 頭像查詢鏈按站源 adult 旗標分流（限制級／正常影視）。
+    final adult = SourceSite.isAdult(details.drama.source);
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
@@ -1597,6 +1634,7 @@ class _DetailPageState extends State<DetailPage> {
                             key: ValueKey(member.name),
                             member: member,
                             store: widget.store,
+                            adult: adult,
                           ),
                         ),
                       ),

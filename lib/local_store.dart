@@ -1322,6 +1322,21 @@ class LocalStore extends ChangeNotifier {
   Map<String, dynamic> moduleSettingValues(String source) =>
       moduleSettingsMap[source] ?? const {};
 
+  /// 伺服器派落嚟嘅 MacCMS 預置清單快取（GET /maccms/sources）：
+  /// [{id, name, api, adult}]。開 app/登入時由 StoreGate 刷新，
+  /// 攞唔到就用返快取；未攞過就係空（模組用內置預設地址）。
+  List<Map<String, dynamic>> get macCmsServerSources {
+    final raw = _settings['maccmsServerSources'];
+    if (raw is! List) return const [];
+    return [
+      for (final row in raw)
+        if (row is Map) Map<String, dynamic>.from(row),
+    ];
+  }
+
+  Future<void> setMacCmsServerSources(List<Map<String, dynamic>> sources) =>
+      _setting('maccmsServerSources', sources);
+
   /// 搜尋頁專用比例，未設定時跟全域預設，唔會改動全域值。
   String get coverCardAspectSearch {
     final value = _settings['coverCardAspectSearch'];

@@ -12,6 +12,7 @@ import '../../download_overview.dart';
 import '../../follow_updater.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../store_gate.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../explore/explore_page.dart';
@@ -33,8 +34,9 @@ import 'floating_tab_bar.dart';
 enum AppTab {
   explore('发现', Icons.explore_outlined, Icons.explore),
   // 2026-12-05：原「推荐」分頁換成 MacCMS 分頁（預置采集站源）；
-  // RecommendPage 代碼保留休眠，唔再掛入分頁。
-  maccms('MacCMS', Icons.video_library_outlined, Icons.video_library_rounded),
+  // RecommendPage 代碼保留休眠，唔再掛入分頁。分頁名「影视库」
+  // （zh() 轉繁體「影視庫」），未登入時唔顯示（贊助功能）。
+  maccms('影视库', Icons.video_library_outlined, Icons.video_library_rounded),
   live('直播', Icons.live_tv_outlined, Icons.live_tv_rounded),
   follow('追剧', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
   mine('我的', Icons.person_outline_rounded, Icons.person_rounded);
@@ -188,6 +190,7 @@ class AppShellState extends State<AppShell> {
   var _scrollVelocity = VelocityTracker.withKind(PointerDeviceKind.touch);
   var _tab = AppTab.explore;
   var _headerFocused = false;
+  var _wasPaired = false;
   FocusNode? _lastFocus;
   Timer? _exitWindow;
   DownloadOverview? _downloads;
@@ -209,6 +212,8 @@ class AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_followFocus);
+    _wasPaired = widget.store.syncState.paired;
+    widget.store.addListener(_onStoreChanged);
     if (desktopPlatform) {
       FocusManager.instance.addLateKeyEventHandler(_desktopShortcut);
     }
@@ -225,7 +230,34 @@ class AppShellState extends State<AppShell> {
       if (engine != null && engine.paired) {
         unawaited(engine.syncNow());
       }
+      // 影視庫預置清單：開 app 時向伺服器攞最新地址（失敗用快取）。
+      if (widget.store.syncState.paired) {
+        unawaited(
+          StoreGate(
+            widget.store,
+            AppScope.of(context).repository,
+          ).fetchMacCmsSources(),
+        );
+      }
     });
+  }
+
+  /// 登入狀態變化：影視庫分頁跟住顯示/隱藏；啱啱登入就即刻攞
+  /// 一次伺服器預置清單。
+  void _onStoreChanged() {
+    final paired = widget.store.syncState.paired;
+    if (paired == _wasPaired) return;
+    _wasPaired = paired;
+    if (!mounted) return;
+    setState(() {});
+    if (paired) {
+      unawaited(
+        StoreGate(
+          widget.store,
+          AppScope.of(context).repository,
+        ).fetchMacCmsSources(),
+      );
+    }
   }
 
   Future<void> _checkAutoCleanCache() async {
@@ -296,6 +328,7 @@ class AppShellState extends State<AppShell> {
   @override
   void dispose() {
     FocusManager.instance.removeListener(_followFocus);
+    widget.store.removeListener(_onStoreChanged);
     if (desktopPlatform) {
       FocusManager.instance.removeLateKeyEventHandler(_desktopShortcut);
     }
@@ -317,9 +350,18 @@ class AppShellState extends State<AppShell> {
     super.dispose();
   }
 
-  List<AppTab> get _tabs => AppTab.values;
+  /// 顯示中嘅分頁：影視庫（MacCMS）係贊助功能，未登入唔顯示。
+  /// IndexedStack 仍按 AppTab.values 全數掛載（index 對齊），
+  /// 呢度只影響導覽列同 build 入面嘅 _tab 兜底。
+  List<AppTab> get _tabs => widget.store.syncState.paired
+      ? AppTab.values
+      : [
+          for (final tab in AppTab.values)
+            if (tab != AppTab.maccms) tab,
+        ];
 
   void _select(AppTab tab) {
+    if (tab == AppTab.maccms && !widget.store.syncState.paired) return;
     _barsShown.value = true;
     setState(() => _tab = tab);
     if (tab == AppTab.explore) _explore.currentState?.ensureCategories();

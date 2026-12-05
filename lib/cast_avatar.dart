@@ -11,12 +11,16 @@ import 'local_store.dart';
 /// 向外部資料源查詢頭像，結果（連查唔到嘅負結果）存入
 /// LocalStore 本機快取（castAvatarCache，唔同步）。
 ///
-/// 查詢次序：
-/// 1. gfriends 女優頭像倉庫（免 key；Filetree.json 索引本機快取）
-/// 2. TMDB person search（要設定入面有 TMDB API Key 先行）
-/// 3. DMM/FANZA 女優搜尋頁（免 key，只對日文/漢字名嘗試）
-/// 4. ThePornDB performers（要設定入面有 token 先行）
-/// 5. Wikipedia（zh → ja → ko → en，免 key）
+/// 查詢鏈按內容類型分流（呼叫方按站源 adult 旗標傳入）：
+/// - 限制級：gfriends 女優頭像倉庫（免 key；Filetree.json 索引
+///   本機快取）→ DMM/FANZA 女優搜尋頁（免 key，只對日文/漢字名
+///   嘗試）→ ThePornDB performers（要設定入面有 token 先行）
+/// - 正常影視：TMDB person search（要設定入面有 TMDB API Key 或
+///   Read Access Token 先行，兩種都接受）→ Wikipedia
+///   （zh → ja → ko → en，免 key）
+///
+/// 快取以演員名為 key、兩條鏈共用：邊條鏈查到嘅相都啱用；
+/// 邊條鏈行就由每次呼叫決定。
 ///
 /// 每步都試名變體：原名、去空格、去括號後綴，同繁體→日文
 /// 新字體轉換（櫻→桜、澤→沢、國→国…）——TMDB／日文維基
@@ -32,34 +36,66 @@ class CastAvatarResolver {
   final Map<String, Future<String?>> _inFlight = {};
   Future<void> _queue = Future<void>.value();
 
-  /// 回傳頭像 URL；查唔到回 null。快取命中即時回（負快取回 null）。
-  Future<String?> resolve(String rawName) {
+  /// 本次 app 運行內已經強制重查過負快取嘅「名＋鏈」key
+  /// （每名每鏈只重查一次，避免同一演員喺唔同詳情頁反覆
+  /// 行成條查詢鏈）。
+  final Set<String> _negativeRefreshed = {};
+
+  /// 回傳頭像 URL；查唔到回 null。正快取命中即時回。
+  ///
+  /// [forceRefreshNegative]：詳情頁載入時傳 true——負快取
+  /// （7 日 TTL）唔再鎖死，忽略佢即時重查一次（每名每
+  /// session 一次）；查到新相就覆寫快取，查唔到就刷新
+  /// 負快取時間戳。正快取唔受影響。
+  ///
+  /// [adult]：內容係限制級就傳 true，行限制級查詢鏈
+  /// （gfriends → DMM → ThePornDB）；false 行正常影視鏈
+  /// （TMDB → Wikipedia）。快取 key 只用演員名、兩鏈共用，
+  /// 邊條鏈行由每次呼叫決定。
+  Future<String?> resolve(
+    String rawName, {
+    bool forceRefreshNegative = false,
+    bool adult = false,
+  }) {
     final name = rawName.trim();
     if (name.isEmpty) return Future<String?>.value(null);
+    // 佇列合併同負快取重查守衛按「名＋鏈」分開：同一演員
+    // 喺限制級同正常內容出現時，兩條鏈各自查一次。
+    final key = adult ? 'adult:$name' : 'normal:$name';
     final cached = store.castAvatarCached(name);
-    if (cached != null) {
-      return Future<String?>.value(cached.isEmpty ? null : cached);
+    if (cached != null && cached.isNotEmpty) {
+      return Future<String?>.value(cached);
     }
-    return _inFlight.putIfAbsent(name, () {
-      final task = _queue.then((_) => _resolve(name));
+    if (cached != null && cached.isEmpty) {
+      // 負快取命中：除非詳情頁要求強制重查，否則即時回 null。
+      if (!forceRefreshNegative || !_negativeRefreshed.add(key)) {
+        return Future<String?>.value(null);
+      }
+    }
+    return _inFlight.putIfAbsent(key, () {
+      final task = _queue.then((_) => _resolve(name, adult: adult));
       _queue = task.then(
         (_) => Future<void>.delayed(const Duration(milliseconds: 120)),
         onError: (_) {},
       );
-      return task.whenComplete(() => _inFlight.remove(name));
+      return task.whenComplete(() => _inFlight.remove(key));
     });
   }
 
-  Future<String?> _resolve(String name) async {
-    String? url = await _gfriends(name);
-    final tmdbKey = store.tmdbApiKey;
-    if (url == null && tmdbKey.isNotEmpty) url = await _tmdb(name, tmdbKey);
-    url ??= await _dmm(name);
-    final tpdbToken = store.theporndbToken;
-    if (url == null && tpdbToken.isNotEmpty) {
-      url = await _theporndb(name, tpdbToken);
+  Future<String?> _resolve(String name, {required bool adult}) async {
+    String? url;
+    if (adult) {
+      url = await _gfriends(name);
+      url ??= await _dmm(name);
+      final tpdbToken = store.theporndbToken;
+      if (url == null && tpdbToken.isNotEmpty) {
+        url = await _theporndb(name, tpdbToken);
+      }
+    } else {
+      final tmdbKey = store.tmdbApiKey;
+      if (tmdbKey.isNotEmpty) url = await _tmdb(name, tmdbKey);
+      url ??= await _wikipedia(name);
     }
-    url ??= await _wikipedia(name);
     await store.cacheCastAvatar(name, url ?? '');
     return url;
   }
@@ -259,15 +295,24 @@ class CastAvatarResolver {
   // ---- TMDB ----
 
   Future<String?> _tmdb(String name, String key) async {
+    // TMDB 有兩種憑證：v3 API Key（短 hex，用 api_key query）
+    // 同 v4 Read Access Token（JWT，eyJ 開頭，要用 Bearer
+    // header）。用戶貼邊種都接受，唔好靜默失效。
+    final isBearer = key.startsWith('eyJ');
     final variants = _nameVariants(name).toList();
     for (final query in variants) {
       final uri = Uri.https('api.themoviedb.org', '/3/search/person', {
-        'api_key': key,
+        if (!isBearer) 'api_key': key,
         'query': query,
         'language': 'zh-CN',
         'include_adult': 'false',
       });
-      final body = await _get(uri);
+      final body = await _get(
+        uri,
+        headers: isBearer
+            ? {HttpHeaders.authorizationHeader: 'Bearer $key'}
+            : null,
+      );
       if (body == null) continue;
       try {
         final json = jsonDecode(body);
@@ -414,9 +459,11 @@ class CastAvatarResolver {
   }
 
   Future<String?> _wikiSummary(String lang, String title) async {
-    final uri = Uri.https(
-      '$lang.wikipedia.org',
-      '/api/rest_v1/page/summary/${Uri.encodeComponent(title)}',
+    // 用 Uri.parse 而唔用 Uri.https：Uri.https 會將 path 再編碼一次，
+    // encodeComponent 出嚟嘅 %XX 會變 %25XX（double-encoding），
+    // 中日韓標題全部 404。Uri.parse 唔會重編碼。
+    final uri = Uri.parse(
+      'https://$lang.wikipedia.org/api/rest_v1/page/summary/${Uri.encodeComponent(title)}',
     );
     final body = await _get(uri);
     if (body == null) return null;
