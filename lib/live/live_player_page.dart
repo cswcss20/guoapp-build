@@ -7,10 +7,11 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:window_manager/window_manager.dart';
 
 import '../app_device.dart';
+import '../ui/app_scope.dart';
 import '../ui/player/player_gestures.dart' show GestureHud;
+import '../ui/player/window_fullscreen.dart';
 import '../ui/widgets/contained_slider.dart';
 import '../ui/widgets/focus_ring.dart';
 import '../zh_script.dart';
@@ -60,6 +61,13 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
   /// 当前已下发给原生层的全屏方向，用于画面比例变化时判断要不要重新锁定。
   PlayerOrientation? _appliedOrientation;
 
+  /// 手机传感器旋转（与点播横屏页一致）：进页放开方向限制，横置即进入
+  /// 全屏沉浸、转回竖屏退出。[_sensorDriven] 标记当前全屏是传感器触发的，
+  /// 区别于全屏按钮的锁定方向，避免换台比例变化时反过来锁死方向。
+  bool _sensorSetupDone = false;
+  bool _sensorDriven = false;
+  bool? _lastLandscape;
+
   @override
   void initState() {
     super.initState();
@@ -70,6 +78,50 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
       _playback.load(widget.source, widget.channels, index: widget.index),
     );
     _scheduleHide();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_desktop) return;
+    // 只在手机上跟传感器：平板本来就是 auto 方向，平板/电视的横竖由
+    // 全屏按钮与电视模式各自处理，不能让传感器同步抢走全屏状态。
+    if (AppScope.formFactorOf(context) != FormFactor.phone) return;
+    if (!_sensorSetupDone) {
+      _sensorSetupDone = true;
+      _lastLandscape =
+          MediaQuery.orientationOf(context) == Orientation.landscape;
+      // 进页先放开方向限制（手机模式默认锁竖屏），否则横置手机没反应。
+      unawaited(AppDevice.setPlayerOrientation(PlayerOrientation.auto));
+      return;
+    }
+    final landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    if (landscape == _lastLandscape) return;
+    _lastLandscape = landscape;
+    if (landscape) {
+      if (_fullscreen) return; // 已是按钮全屏，不重复处理
+      _sensorDriven = true;
+      // 记下当前目标方向，阻止 _changed 在比例变化时把方向锁死；
+      // 传感器全屏期间方向始终由传感器说了算。
+      _appliedOrientation = _targetOrientation;
+      _fullscreen = true;
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.immersiveSticky,
+        ).catchError((Object _) {}),
+      );
+    } else {
+      if (!_fullscreen || !_sensorDriven) return;
+      _sensorDriven = false;
+      _appliedOrientation = null;
+      _fullscreen = false;
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.edgeToEdge,
+        ).catchError((Object _) {}),
+      );
+    }
   }
 
   @override
@@ -104,8 +156,9 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
   void _changed() {
     if (!mounted) return;
     // 换台后画面比例可能从横屏切成竖屏（或反过来）：全屏状态跟着重新锁定，
-    // 不必先退出全屏再点一次。
-    if (_fullscreen) {
+    // 不必先退出全屏再点一次。传感器全屏除外：方向由传感器决定，
+    // 锁死会让用户转不回竖屏。
+    if (_fullscreen && !_sensorDriven) {
       final target = _targetOrientation;
       if (target != _appliedOrientation) {
         _appliedOrientation = target;
@@ -115,11 +168,16 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
     setState(() {});
   }
 
-  /// 切换全屏时同步系统方向栏与状态栏。Windows 走窗口全屏，不碰屏幕方向。
+  /// 切换全屏时同步系统方向栏与状态栏。桌面走与点播共用的窗口全屏
+  /// （[setWindowFullScreen]：Windows 经原生通道、其余桌面经
+  /// window_manager，并同步 [windowFullScreen] 通知让自订标题列收起），
+  /// 不碰屏幕方向。
   void _applyPresentation(bool full) {
+    // 按钮切换全屏后方向改由锁定/释放接管，不再算传感器全屏。
+    _sensorDriven = false;
     _appliedOrientation = full ? _targetOrientation : null;
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      unawaited(windowManager.setFullScreen(full).catchError((Object _) {}));
+    if (_desktop) {
+      unawaited(setWindowFullScreen(full));
       return;
     }
     if (full) {
@@ -135,10 +193,12 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
   }
 
   /// 离开页面时还原方向栏与系统栏，避免把横屏/沉浸式状态带回列表页。
+  /// 手机上进页放开过传感器方向（[_sensorSetupDone]），没进全屏也要还原，
+  /// 否则列表页会跟着传感器乱转。
   void _restorePresentation() {
-    if (!_fullscreen) return;
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
+    if (!_fullscreen && !_sensorSetupDone) return;
+    if (_desktop) {
+      unawaited(setWindowFullScreen(false));
       return;
     }
     unawaited(AppDevice.releaseOrientation());
@@ -232,12 +292,18 @@ class _LivePlayerPageState extends State<LivePlayerPage> {
     );
   }
 
-  /// 桌面键盘调音量（与点播 PlayerPage 同一键位）：↑/↓ ±5、M 静音。
+  /// 桌面键盘（与点播 PlayerPage 同一键位）：↑/↓ ±5、M 静音、
+  /// F11 切换全屏、Esc 退出全屏。
   /// 只在桌面端接管，触摸端（含电视遥控方向键）不受影响。
   KeyEventResult _key(FocusNode _, KeyEvent event) {
     if (!_desktop) return KeyEventResult.ignored;
     final repeat = event is KeyDownEvent || event is KeyRepeatEvent;
     switch (event.logicalKey) {
+      case LogicalKeyboardKey.f11:
+        if (event is KeyDownEvent) _toggleFullscreen();
+      case LogicalKeyboardKey.escape:
+        if (!_fullscreen) return KeyEventResult.ignored;
+        if (event is KeyDownEvent) _toggleFullscreen();
       case LogicalKeyboardKey.arrowUp:
         if (repeat) _applyVolume(_playback.changeVolume(5));
       case LogicalKeyboardKey.arrowDown:

@@ -250,6 +250,14 @@ func (cache *nativeCoverCache) downloadOnce(ctx context.Context, address, refere
 	return data, nil
 }
 
+func mustHexBytes(text string) []byte {
+	decoded, err := hex.DecodeString(text)
+	if err != nil {
+		return nil
+	}
+	return decoded
+}
+
 func nativeDecodeCover(data []byte) []byte {
 	if nativeIsCoverImage(data) {
 		return data
@@ -262,17 +270,46 @@ func nativeDecodeCover(data []byte) []byte {
 		encrypted = encrypted[16:]
 	}
 	if len(encrypted) > 0 {
-		block, err := aes.NewCipher([]byte("f5d965df75336270"))
-		if err == nil {
+		// Known site cover schemes: AES-CBC with a fixed key/IV pair
+		// (bl911 ASCII pair, liz01 hex pair), then AES-ECB NoPadding
+		// with manual PKCS7 strip (.bnc/.ceb covers from the shared
+		// short-drama frontend kit, e.g. 汽水/荔枝).
+		cbcPairs := [][2][]byte{
+			{[]byte("f5d965df75336270"), []byte("97b60394abc2fbe1")},
+			{mustHexBytes("ea19c21e85d768da4165f5964ab886b2"), mustHexBytes("f4d53ecbc273901e0d9cd7848233c702")},
+		}
+		for _, pair := range cbcPairs {
+			block, err := aes.NewCipher(pair[0])
+			if err != nil {
+				continue
+			}
 			plain := make([]byte, (len(encrypted)+aes.BlockSize-1)/aes.BlockSize*aes.BlockSize)
 			copy(plain, encrypted)
-			cipher.NewCBCDecrypter(block, []byte("97b60394abc2fbe1")).CryptBlocks(plain, plain)
+			cipher.NewCBCDecrypter(block, pair[1]).CryptBlocks(plain, plain)
 			plain = plain[:len(encrypted)]
 			if unpadded, err := Pkcs7Unpad(plain, aes.BlockSize); err == nil {
 				plain = unpadded
 			}
 			if nativeIsCoverImage(plain) {
 				return plain
+			}
+		}
+		if len(encrypted)%aes.BlockSize == 0 {
+			for _, ecbKey := range [][]byte{[]byte("525202f9149e061d"), []byte("wPK8CxWaOwPuVzgs")} {
+				block, err := aes.NewCipher(ecbKey)
+				if err != nil {
+					continue
+				}
+				plain := make([]byte, len(encrypted))
+				for offset := 0; offset < len(encrypted); offset += aes.BlockSize {
+					block.Decrypt(plain[offset:offset+aes.BlockSize], encrypted[offset:offset+aes.BlockSize])
+				}
+				if unpadded, err := Pkcs7Unpad(plain, aes.BlockSize); err == nil {
+					plain = unpadded
+				}
+				if nativeIsCoverImage(plain) {
+					return plain
+				}
 			}
 		}
 	}

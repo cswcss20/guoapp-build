@@ -14,7 +14,6 @@ import '../detail/detail_page.dart';
 import '../shell/app_shell.dart';
 import '../shortvideo/short_video_feed_page.dart';
 import '../theme/motion.dart';
-import '../widgets/choice_panel.dart';
 import '../widgets/cover_aspect_toggle.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_open.dart';
@@ -473,7 +472,9 @@ class _SearchPageState extends State<SearchPage> {
     final seed = _single
         ? (_results?.items ?? const <Drama>[])
         : [
-            for (final item in _cross?.items ?? const <Drama>[])
+            for (final item in _expandCrossItems(
+              _cross?.items ?? const <Drama>[],
+            ))
               if (item.source == drama.source) item,
           ];
     final index = seed.indexWhere((item) => item.id == drama.id);
@@ -509,31 +510,18 @@ class _SearchPageState extends State<SearchPage> {
     ),
   );
 
-  /// Opens a merged cross-source result. When other sources carry the
-  /// same title (peers), let the user pick which copy to open first.
-  /// [anchor] 必須係撳中嗰張卡嘅 context：桌面版選源面板係錨定
-  /// 面板，錨點用成頁 context 會令面板定位到畫面外（高度 0），
-  /// 撳卡只會開一個隱形面板，永遠入唔到詳情頁。
-  Future<void> _openCross(BuildContext anchor, Drama drama) async {
-    if (drama.peers.isEmpty) {
-      _open(drama);
-      return;
-    }
-    final picked = await showChoicePanel<Drama>(
-      context: anchor,
-      title: zhContent(drama.title),
-      options: [
-        for (final copy in [drama, ...drama.peers])
-          ChoiceOption(
-            copy,
-            '${SourceSite.byId(copy.source).name}'
-            '${copy.episodes > 0 ? ' · ${copy.episodes}集' : ''}',
-          ),
+  /// 跨源結果唔再按標題合併：每個站源嘅結果各自一張卡，
+  /// 撳卡直接入該源詳情，唔再彈選源面板。核心已改為平鋪
+  /// 回傳（peers 恆空）；呢度再兜底展開，遇到帶 peers 嘅
+  /// 舊快照都拆返做獨立卡並清空 peers。
+  List<Drama> _expandCrossItems(List<Drama> items) {
+    if (!items.any((drama) => drama.peers.isNotEmpty)) return items;
+    return [
+      for (final drama in items) ...[
+        drama.copyWith(peers: const []),
+        for (final peer in drama.peers) peer.copyWith(peers: const []),
       ],
-      selected: drama,
-      grid: ChoiceGrid.sources,
-    );
-    if (picked != null && mounted) _open(picked);
+    ];
   }
 
   String get _hintText => _single
@@ -878,8 +866,8 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   /// 全部源的流式结果：头部显示进度，下面就是已经搜到的条目，边到边加。
-  /// 条目已在核心侧按标题/年份/集数归一去重，同一部剧只出一条，
-  /// 副标题标明主站源和还有几个源有同一部剧，点开时可先揀源。
+  /// 条目不按标题合并：每个站源的结果各自一张卡，副标题标明所属
+  /// 站源，点开直接进该源详情（不再弹选源面板）。
   Widget _crossBody(BuildContext context, double inset, bool television) {
     if (_cross == null && _submitted.isEmpty) {
       return KeyedSubtree(
@@ -949,17 +937,17 @@ class _SearchPageState extends State<SearchPage> {
             padding: EdgeInsets.fromLTRB(inset, 12, inset, 0),
             sliver: DramaSliverGrid(
               width: constraints.maxWidth - inset * 2,
-              // 同系列多季合併成一張卡（模組申報 seriesId 時）。
-              items: mergeSeriesItems(progress.items),
+              // 同系列多季合併成一張卡（模組申報 seriesId 時）；
+              // 跨源唔按標題合併，每源各自一張卡。
+              items: mergeSeriesItems(_expandCrossItems(progress.items)),
               coverAspect: widget.store.coverCardAspectSearch,
               autofocus: television,
-              onOpen: _openCross,
+              onOpen: (_, drama) => _open(drama),
               onMore: (drama) => quickFollow(context, widget.store, drama),
               subtitleOf: (drama) {
                 final name = SourceSite.byId(drama.source).name;
                 final parts = [
                   name,
-                  if (drama.peers.isNotEmpty) zh('另 ${drama.peers.length} 源'),
                   if (drama.seriesSeasons > 1) zh('共${drama.seriesSeasons}季'),
                 ];
                 return parts.join(' · ');
@@ -996,9 +984,10 @@ class _SearchPageState extends State<SearchPage> {
     final caption = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final found = _expandCrossItems(progress.items).length;
     final status = progress.running
-        ? '已搜索 ${progress.done}/${progress.total} 个站源 · 已找到 ${progress.items.length} 条'
-        : '已搜索 ${progress.total} 个站源 · 共 ${progress.items.length} 条';
+        ? '已搜索 ${progress.done}/${progress.total} 个站源 · 已找到 $found 条'
+        : '已搜索 ${progress.total} 个站源 · 共 $found 条';
     final pending = [
       for (final id in progress.pending.take(4)) SourceSite.byId(id).name,
     ].join('、');

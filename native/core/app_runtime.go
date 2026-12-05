@@ -81,7 +81,8 @@ type LibraryDrama struct {
 	// Drama.SeriesID。
 	SeriesID    string `json:"seriesId,omitempty"`
 	SeriesTitle string `json:"seriesTitle,omitempty"`
-	// Peers 在跨源聚合搜索里带上其它站源的同一部剧，供界面一键切换播放源。
+	// Peers 为旧版跨源聚合搜索的合并字段（其它站源的同一部剧）。
+	// 现跨源结果平铺返回、不再合并，此字段恒空，仅保留兼容旧快照。
 	Peers []LibraryDrama `json:"peers,omitempty"`
 }
 

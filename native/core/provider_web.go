@@ -110,15 +110,21 @@ func (d *Downloader) prepareWebProviderMedia(ctx context.Context, media Provider
 		if media.Credentials != nil {
 			ctx = providerMediaContext(ctx, media.Credentials)
 		}
-		media.Playlist, media.URL, err = d.fetchMediaPlaylist(ctx, media.URL, media.Referer)
+		playlist, finalURL, err := d.fetchMediaPlaylist(ctx, media.URL, media.Referer)
 		if err != nil {
 			return ProviderMedia{}, fmt.Errorf("获取%s播放列表失败：%w", sourceName, err)
 		}
-		if !strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(media.Playlist, "\ufeff")), "#EXTM3U") {
+		if !strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(playlist, "\ufeff")), "#EXTM3U") {
 			return ProviderMedia{}, fmt.Errorf("%s播放列表无效，请重新解析播放", sourceName)
 		}
-		if duration := M3u8Duration(media.Playlist); duration > 0 {
-			media.Duration = duration
+		media.URL = finalURL
+		// 直播媒體播放列表不能快照：只保留地址，交串流代理在
+		// 播放器每次重抓時取最新列表；快照時長對直播亦無意義。
+		if !isLiveMediaPlaylist(playlist) {
+			media.Playlist = playlist
+			if duration := M3u8Duration(playlist); duration > 0 {
+				media.Duration = duration
+			}
 		}
 	}
 	return media, nil

@@ -145,11 +145,14 @@ func (d *Downloader) finishProviderMedia(ctx context.Context, media ProviderMedi
 		if !strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(playlist, "\ufeff")), "#EXTM3U") {
 			return ProviderMedia{}, fmt.Errorf("站点未返回有效 M3U8，可能需要登录或链接已失效")
 		}
-		if duration := M3u8Duration(playlist); duration > 0 {
-			media.Duration = duration
-		}
-		media.Playlist = playlist
 		media.URL = finalURL
+		// 直播媒體播放列表不能快照（見 prepareWebProviderMedia）。
+		if !isLiveMediaPlaylist(playlist) {
+			if duration := M3u8Duration(playlist); duration > 0 {
+				media.Duration = duration
+			}
+			media.Playlist = playlist
+		}
 	}
 	return media, nil
 }

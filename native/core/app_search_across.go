@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// 跨源聚合搜索：一次搜索并发打所有可见站源，再按「标题 / 年份 / 集数」归一去重，
-// 同一部剧保留多个站源副本，供界面一键切换播放源。
+// 跨源聚合搜索：一次搜索并发打所有可见站源，结果平铺返回（不按标题合并）：
+// 同一部剧在不同站源各出一条，界面每条一张卡、标明站源，点开直接进该源详情。
 //
 // 搜索是分批返回的：searchStart 立刻返回会话号，各站源的结果落地一个就写一个，
 // 界面用 searchPoll 轮询快照，不必等最慢的站源。这样十几二十个站点全搜完之前，
@@ -35,7 +35,7 @@ const (
 var errSearchUnsupported = errors.New("站源暂不支持在线搜索")
 
 // nativeSearchAcrossResult 是聚合搜索的返回体。
-// Items 为归一去重后的主条目（每组一条），每条的 Peers 带上其它站源的同一部剧。
+// Items 为各站源结果平铺后的列表（不按标题合并，Peers 恒空）。
 // Sources 为已成功返回的站源，Pending 为仍在搜索的站源，Failures 记录失败原因。
 type nativeSearchAcrossResult struct {
 	Search   string            `json:"search"`
@@ -365,53 +365,7 @@ func firstSearchKey(failures map[string]string, label string) string {
 	return ""
 }
 
-// nativeSearchYear 从上线日期里取出年份，取不到返回空串。
-func nativeSearchYear(drama LibraryDrama) string {
-	date := drama.OnlineDate
-	for index := 0; index+4 <= len(date); index++ {
-		year := date[index : index+4]
-		if year[0] != '1' && year[0] != '2' {
-			continue
-		}
-		digits := true
-		for i := 0; i < 4; i++ {
-			if year[i] < '0' || year[i] > '9' {
-				digits = false
-				break
-			}
-		}
-		if digits {
-			return year
-		}
-	}
-	return ""
-}
-
-// nativeSearchKey 按「归一标题 + 年份」生成分组键。
-// 标题归一复用 NativeSearchText：NFKC 折叠、去掉空白与标点、统一小写。
-func nativeSearchKey(drama LibraryDrama) string {
-	return NativeSearchText(drama.Title) + "|" + nativeSearchYear(drama)
-}
-
-// nativeSearchCanMerge 判断两部剧是否可视为同一部（集数维度）。
-// 集数缺失或相等直接合并；都有集数时，差异超过 25% 视为不同版本，避免把
-// 「12 集短剧」和「80 集长剧」错误合成一条。
-func nativeSearchCanMerge(base, other LibraryDrama) bool {
-	if base.Episodes == 0 || other.Episodes == 0 || base.Episodes == other.Episodes {
-		return true
-	}
-	diff := base.Episodes - other.Episodes
-	if diff < 0 {
-		diff = -diff
-	}
-	larger := base.Episodes
-	if other.Episodes > larger {
-		larger = other.Episodes
-	}
-	return diff*4 <= larger
-}
-
-// nativeSearchScore 评估条目完整度，用于挑选每组的展示主条目。
+// nativeSearchScore 评估条目完整度，用于全部搜完后的排序。
 func nativeSearchScore(drama LibraryDrama) int {
 	score := 0
 	if drama.Cover != "" {
@@ -432,74 +386,27 @@ func nativeSearchScore(drama LibraryDrama) int {
 	return score
 }
 
-// nativeSearchMerge 把多源结果按标题/年份/集数归一去重。
-// 每组挑一个完整度最高的作为主条目，其它站源副本放进 Peers，供切换播放源使用。
+// nativeSearchMerge 把多源结果平铺成一张列表：不按标题合并，
+// 每个站源的结果各自一条（Peers 恒空），界面每条一张卡、标明
+// 站源，点开直接进该源详情。只去掉同一站源内 ID 完全相同的
+// 重复条目（同一条结果被站源重复返回时不重复出卡）。
 //
 // sorted 为 false 时保持「首次出现」的顺序，用于流式搜索：已有条目不会因为新
 // 站源陆续返回而整屏重排；全部搜完后（sorted=true）再按完整度排序。
 func nativeSearchMerge(items []LibraryDrama, sorted bool) []LibraryDrama {
-	type group struct {
-		primary LibraryDrama
-		peers   []LibraryDrama
-		score   int
-	}
-	groups := map[string][]*group{}
-	var order []string
+	merged := make([]LibraryDrama, 0, len(items))
+	seen := map[string]bool{}
 	for _, item := range items {
 		if item.ID == "" || item.Title == "" {
 			continue
 		}
-		key := nativeSearchKey(item)
-		bucket := groups[key]
-		var target *group
-		for _, entry := range bucket {
-			if nativeSearchCanMerge(entry.primary, item) {
-				target = entry
-				break
-			}
-		}
-		if target == nil {
-			// order 只记录键首次出现的顺序，避免同一键下多组时被重复遍历。
-			_, known := groups[key]
-			target = &group{primary: item, score: nativeSearchScore(item)}
-			groups[key] = append(bucket, target)
-			if !known {
-				order = append(order, key)
-			}
+		key := item.Source + "\x00" + item.ID
+		if seen[key] {
 			continue
 		}
-		score := nativeSearchScore(item)
-		if score > target.score {
-			target.peers = append(target.peers, target.primary)
-			target.primary, target.score = item, score
-		} else {
-			target.peers = append(target.peers, item)
-		}
-	}
-	merged := make([]LibraryDrama, 0, len(order))
-	for _, key := range order {
-		for _, entry := range groups[key] {
-			primary := entry.primary
-			seenID := map[string]bool{primary.ID: true}
-			seenSource := map[string]bool{primary.Source: true}
-			peers := make([]LibraryDrama, 0, len(entry.peers))
-			for _, peer := range entry.peers {
-				// 同一站源只保留一个副本，避免同一部剧被重复罗列。
-				if seenID[peer.ID] || seenSource[peer.Source] {
-					continue
-				}
-				seenID[peer.ID], seenSource[peer.Source] = true, true
-				peers = append(peers, peer)
-			}
-			sort.Slice(peers, func(i, j int) bool {
-				if peers[i].Source != peers[j].Source {
-					return nativeSearchSourceLabel(peers[i].Source) < nativeSearchSourceLabel(peers[j].Source)
-				}
-				return peers[i].Title < peers[j].Title
-			})
-			primary.Peers = peers
-			merged = append(merged, primary)
-		}
+		seen[key] = true
+		item.Peers = nil
+		merged = append(merged, item)
 	}
 	if sorted {
 		sort.SliceStable(merged, func(i, j int) bool {

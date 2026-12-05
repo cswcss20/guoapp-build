@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+// isLiveMediaPlaylist 判斷 raw 是否直播（滑動窗口）媒體播放列表：
+// 沒有 ENDLIST 且不是主播放列表。這類列表絕不能以一次性快照
+// 形式提供給播放器——播放器會定期重抓以取得新分片，凍結副本
+// 播完其中幾段便會停止。
+func isLiveMediaPlaylist(raw string) bool {
+	return !strings.Contains(raw, "#EXT-X-ENDLIST") && !strings.Contains(raw, "#EXT-X-STREAM-INF")
+}
+
 func M3u8Duration(raw string) time.Duration {
 	var total time.Duration
 	for _, line := range strings.Split(raw, "\n") {

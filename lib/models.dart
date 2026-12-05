@@ -652,7 +652,9 @@ class Drama {
   // 顯示合併入面，不寫進 toJson（同 peers 一樣不進本機存儲）。
   final int seriesSeasons;
 
-  /// 跨源聚合搜索里其它站源的同一部剧，供界面一键切换播放源。
+  /// 跨源聚合搜索里其它站源的同一部剧。核心已改為平鋪回傳
+  /// （每個站源的結果各自一條，peers 恆空）；此欄位只為相容
+  /// 舊快照保留，界面會把帶 peers 的條目展開成獨立卡。
   /// 只存在于搜索会话的快照里，不写进 toJson（不进本机存储）。
   final List<Drama> peers;
   String get releaseLabel => zh(switch (releaseStatus) {
@@ -725,7 +727,8 @@ class Drama {
     if (seriesTitle.isNotEmpty) 'seriesTitle': seriesTitle,
   };
 
-  Drama copyWith({String? title, int? seriesSeasons}) => Drama(
+  Drama copyWith({String? title, int? seriesSeasons, List<Drama>? peers}) =>
+      Drama(
     id: id,
     source: source,
     sourceId: sourceId,
@@ -748,7 +751,7 @@ class Drama {
     seriesId: seriesId,
     seriesTitle: seriesTitle,
     seriesSeasons: seriesSeasons ?? this.seriesSeasons,
-    peers: peers,
+    peers: peers ?? this.peers,
   );
 
   Drama merge(Drama fresh) {
@@ -1034,7 +1037,8 @@ class CatalogPage {
 /// 一轮跨源聚合搜索的增量快照。
 /// 核心侧每个站源返回后都会更新快照，前端按 [id] 轮询即可看到结果陆续到位，
 /// 不必等所有站源搜完；[pending] 是仍在搜的站源，[failures] 记录失败原因。
-/// [items] 已按标题/年份/集数归一去重，每条的 peers 带上其它站源的同一部剧。
+/// [items] 是各站源结果平铺后的列表（不按标题合并）：同一部剧在
+/// 不同站源各出一条，副标题标明所属站源，点开直接进该源详情。
 class SearchProgress {
   const SearchProgress({
     this.id = '',

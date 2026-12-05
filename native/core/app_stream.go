@@ -414,6 +414,13 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		}
 		asset.data = nil
 	}
+	// 直播媒體播放列表不能派快照：播放器定期重抓取新分片，凍結
+	// 副本播完其中幾段便停。跌回上游重抓路徑（asset 為本地副本，
+	// 不影響 session 內儲存的資產）。
+	if len(asset.data) > 0 && strings.Contains(asset.contentType, "mpegurl") &&
+		IsProviderHTTPMediaURL(asset.address) && isLiveMediaPlaylist(string(asset.data)) {
+		asset.data = nil
+	}
 	if len(asset.data) > 0 {
 		if strings.Contains(asset.contentType, "mpegurl") {
 			body, err := stream.nativeRewrite(parts[0], session, nativeAdCleaned(session, string(asset.data), asset.address), asset.address)

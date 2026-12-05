@@ -230,7 +230,10 @@ class _LivePageState extends State<LivePage> {
     if (source == null) return;
     await widget.store.remember(channel);
     if (!mounted) return;
-    await Navigator.of(context).push(
+    // 与点播 PlaybackPage 一致经 root navigator 推出：播放页盖住整个
+    // shell（桌面侧栏、手机浮动列），全屏时才是真全屏；留在分頁
+    // navigator 里桌面侧栏会一直占着左边。
+    await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => LivePlayerPage(
           repository: widget.repository,
