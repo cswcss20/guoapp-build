@@ -82,6 +82,12 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
   bool _saved = false;
   late String _status;
 
+  /// console 錯誤浮面節流：廣告腳本會連續噴 console error，每次
+  /// setState 都成頁重建，打字期間頻繁重建會干擾 WebView 焦點。
+  /// 相同訊息唔重複浮面，唔同訊息最密 1.5 秒先更新一次。
+  DateTime? _lastConsoleStatusAt;
+  String _lastConsoleText = '';
+
   /// 自动保存（验证型）模式的主框架导航放行清单（模组申報域名 +
   /// 验证基建域名）；手动登录模式不启用守卫，行为不变。
   late final List<String> _allowedHosts =
@@ -285,12 +291,16 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
                       initialUrlRequest: URLRequest(url: WebUri(_authUrl)),
                       // 驗證型（自動保存）模式先注入彈窗阻擋（見
                       // VerifyPageGuard.dialogBlockerScripts）；手動登入
-                      // 模式唔注入，登入頁原生對話框行為不變。
-                      initialUserScripts: _autoSave
-                          ? UnmodifiableListView(
-                              VerifyPageGuard.dialogBlockerScripts,
-                            )
-                          : null,
+                      // 模式唔注入，登入頁原生對話框行為不變。兩種模式
+                      // 都注入輸入框焦點守衛（見
+                      // VerifyPageGuard.inputFocusGuardScripts）：舊站
+                      // 登入表單驗證碼欄 onfocus 清空，嵌入式 WebView
+                      // 焦點反彈會清走用戶已輸入嘅驗證碼。
+                      initialUserScripts: UnmodifiableListView([
+                        if (_autoSave)
+                          ...VerifyPageGuard.dialogBlockerScripts,
+                        ...VerifyPageGuard.inputFocusGuardScripts,
+                      ]),
                       initialSettings: InAppWebViewSettings(
                         userAgent: WebViewBridge.webViewUserAgent,
                         javaScriptEnabled: true,
@@ -347,9 +357,22 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
                       },
                       onConsoleMessage: (controller, message) {
                         if (_saved) return;
-                        if (message.messageLevel == ConsoleMessageLevel.ERROR) {
-                          _setStatus('页面错误：${message.message}');
+                        if (message.messageLevel !=
+                            ConsoleMessageLevel.ERROR) {
+                          return;
                         }
+                        final text = '页面错误：${message.message}';
+                        final now = DateTime.now();
+                        final last = _lastConsoleStatusAt;
+                        if (text == _lastConsoleText) return;
+                        if (last != null &&
+                            now.difference(last) <
+                                const Duration(milliseconds: 1500)) {
+                          return;
+                        }
+                        _lastConsoleText = text;
+                        _lastConsoleStatusAt = now;
+                        _setStatus(text);
                       },
                       // 站方流程開 popup（window.open）時喺同一頁打開，
                       // 唔好靜默回 null 令撳掣冇反應。

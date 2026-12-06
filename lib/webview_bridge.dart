@@ -551,6 +551,58 @@ abstract final class VerifyPageGuard {
     ),
   ];
 
+  /// document-end 注入：保護「onfocus 清空」型輸入框。唔少舊站登入
+  /// 表單（例如驗證碼欄）寫死 onfocus="this.value=''"，輸入框每次
+  /// 重新獲得焦點就清空；嵌入式 WebView（尤其 Windows WebView2）
+  /// 喺視窗啟用／重建時會令已聚焦輸入框再觸發 focus，用戶打完
+  /// 驗證碼就俾清走。改法：拆走 inline handler，換成只喺值等於
+  /// 預設值（placeholder-as-value 寫法）時先清嘅守衛，用戶已輸入
+  /// 嘅內容唔受焦點反彈影響。泛用於所有瀏覽器登入頁，唔針對
+  /// 單一站源；MutationObserver 兜住之後先插入／改 attribute 嘅
+  /// 輸入框。
+  static List<UserScript> get inputFocusGuardScripts => [
+    UserScript(
+      source:
+          '(function(){'
+          'try{'
+          'var re=/value\\s*=\\s*(\'\'|"")/;'
+          'var guard=function(el){'
+          'if(!el||el.__hg||!el.getAttribute)return;'
+          'var h=el.getAttribute(\'onfocus\');'
+          'if(!h||!re.test(h))return;'
+          'el.__hg=1;'
+          'var def=el.defaultValue||\'\';'
+          'el.removeAttribute(\'onfocus\');'
+          'try{el.onfocus=null;}catch(e){}'
+          'el.addEventListener(\'focus\',function(){'
+          'if(el.value===def){el.value=\'\';try{el.style.fontStyle=\'normal\';}catch(e){}}'
+          '});'
+          '};'
+          'var scan=function(root){'
+          'try{'
+          'var list=(root||document).querySelectorAll(\'input[onfocus]\');'
+          'for(var i=0;i<list.length;i++)guard(list[i]);'
+          '}catch(e){}'
+          '};'
+          'scan(document);'
+          'new MutationObserver(function(muts){'
+          'for(var i=0;i<muts.length;i++){'
+          'var m=muts[i];'
+          'if(m.type===\'attributes\'){guard(m.target);continue;}'
+          'if(m.addedNodes)for(var j=0;j<m.addedNodes.length;j++){'
+          'var n=m.addedNodes[j];'
+          'if(n.nodeType!==1)continue;'
+          'if(n.tagName===\'INPUT\')guard(n);'
+          'if(n.querySelectorAll)scan(n);'
+          '}'
+          '}'
+          '}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:[\'onfocus\']});'
+          '}catch(e){}'
+          '})();',
+      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+    ),
+  ];
+
   /// document-start 注入：隱藏攞頁 WebView 一律靜音。站方頁面（例如
   /// Pornhub）嘅廣告會自動播出聲，隱藏 WebView 唔應該出聲。做法：
   /// 覆寫 play() 直接拒絕、所有 media 元素強制 muted+pause，再加

@@ -17,6 +17,7 @@ import '../settings/captcha_account_view.dart';
 import '../settings/settings_page.dart';
 import '../theme/motion.dart';
 import '../widgets/contained_slider.dart';
+import '../widgets/self_heal.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/motion/motion_widgets.dart';
 import 'cast_page.dart';
@@ -1512,6 +1513,25 @@ class PlaybackFailure extends StatelessWidget {
                     ),
                 ],
               ),
+              // 解析階段拋出 CF_CHALLENGE（或 browserFetch 站源）時，
+              // 同詳情頁一樣俾「完成人机验证」自愈入口，驗證通過後
+              // 自動重試；唔再得返通用播放器報錯冇出路。
+              ...() {
+                final guides = SelfHealGuide.forError(
+                  context,
+                  message: error,
+                  onRetry: session.retry,
+                  store: session.store,
+                  source: session.detail.drama.source,
+                  verify: webViewVerifier(context),
+                );
+                return guides.isEmpty
+                    ? const <Widget>[]
+                    : <Widget>[
+                        const SizedBox(height: 12),
+                        SelfHealActions(guides: guides),
+                      ];
+              }(),
             ],
           ),
         ),

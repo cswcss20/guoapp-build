@@ -129,7 +129,19 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 	// 約束，另用 30 秒。橋接回 CF 挑戰錯誤時直接回該錯誤（自愈引導會接手），
 	// 其他橋接失敗則照舊直連。注意：只有主站（已驗證 host＋BaseURL/Aliases）
 	// 先行橋接；descriptor 的 CDN／嵌入域名照舊直連，避免渲染後頁面自毀。
-	if input.Body == nil && (input.Method == "" || strings.EqualFold(input.Method, http.MethodGet)) {
+	// 例外：請求自帶 Cookie header（帳號登入型模組自管 session）時唔行橋接——
+	// 橋接 GET 只傳 URL、POST 亦會剝走 Cookie，改道會靜默丟棄模組嘅登入狀態，
+	// 令站方回訪客頁（2026-12-06 91porn 登入有效但詳情頁回鎖定頁實證）。
+	// 橋接係俾冇自管 session、靠真瀏覽器過人機驗證嘅源用；自帶 Cookie 嘅
+	// 模組直連本身可用，唔需要橋接。
+	moduleCookie := false
+	for name, value := range input.Header {
+		if strings.EqualFold(name, "Cookie") && strings.TrimSpace(value) != "" {
+			moduleCookie = true
+			break
+		}
+	}
+	if !moduleCookie && input.Body == nil && (input.Method == "" || strings.EqualFold(input.Method, http.MethodGet)) {
 		if _, _, isBridge := isWebViewBridgeFetchHost(input.URL); isBridge {
 			bridgeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			html, _, handled, bridgeErr := webViewBridgeFetch(bridgeCtx, input.URL)
@@ -148,7 +160,7 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 			}
 		}
 	}
-	if strings.EqualFold(input.Method, http.MethodPost) {
+	if !moduleCookie && strings.EqualFold(input.Method, http.MethodPost) {
 		if _, _, isBridge := isWebViewBridgeFetchHost(input.URL); isBridge {
 			bridgeCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 			status, header, body, _, handled, bridgeErr := webViewBridgeRequest(bridgeCtx, http.MethodPost, input.URL, input.Header, input.Body, input.FollowRedirects)
