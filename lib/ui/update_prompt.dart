@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app_device.dart';
 import '../app_http.dart';
@@ -156,6 +156,8 @@ AppUpdateAsset? _platformAsset(AppUpdate update) {
         asset.name.endsWith('.apk')) {
       return asset;
     }
+    if (Platform.isIOS && asset.name.endsWith('.ipa')) return asset;
+    if (Platform.isMacOS && asset.name.endsWith('.dmg')) return asset;
   }
   return null;
 }
@@ -163,9 +165,11 @@ AppUpdateAsset? _platformAsset(AppUpdate update) {
 Future<void> _downloadAndInstall(BuildContext context, AppUpdate update) async {
   final asset = _platformAsset(update);
   if (asset == null) {
-    // iOS and other platforms without an in-app installer asset fall back
-    // to the release page.
-    await _openRelease(context, update.url);
+    // The release page lives in a private repo and 404s for users, so
+    // without a downloadable asset there is nowhere useful to send them.
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('此平台暂无可下载的安装包，请稍后再试')),
+    );
     return;
   }
   final messenger = ScaffoldMessenger.of(context);
@@ -190,6 +194,16 @@ Future<void> _downloadAndInstall(BuildContext context, AppUpdate update) async {
       await _installWindows(file);
     } else if (Platform.isAndroid) {
       await _installAndroid(file);
+    } else if (Platform.isIOS) {
+      await _saveIosIpa(file);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('安装包已保存，请用 Sideloadly 签名安装')),
+      );
+    } else if (Platform.isMacOS) {
+      await _openMacDmg(file);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('安装包已打开，请将应用拖到「应用程序」文件夹')),
+      );
     }
   } catch (failure) {
     messenger.showSnackBar(SnackBar(content: Text('更新失败：$failure')));
@@ -387,16 +401,18 @@ Future<void> _installAndroid(File apk) async {
   }
 }
 
-Future<void> _openRelease(BuildContext context, String url) async {
-  final opened = await launchUrl(
-    Uri.parse(url),
-    mode: LaunchMode.externalApplication,
-  ).catchError((_) => false);
-  if (opened) return;
-  await Clipboard.setData(ClipboardData(text: url));
-  if (context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('无法打开浏览器，链接已复制')));
-  }
+Future<void> _saveIosIpa(File ipa) async {
+  // iOS cannot install an unsigned IPA in-app; hand the downloaded file
+  // to the Files picker so the user can save it and sideload as usual.
+  final saved = await FilePicker.saveFile(
+    fileName: ipa.path.split(Platform.pathSeparator).last,
+    bytes: await ipa.readAsBytes(),
+    mimeType: 'application/octet-stream',
+  );
+  if (saved == null) throw '已取消保存';
+}
+
+Future<void> _openMacDmg(File dmg) async {
+  final result = await Process.run('open', [dmg.path]);
+  if (result.exitCode != 0) throw '无法打开安装包，请重试';
 }

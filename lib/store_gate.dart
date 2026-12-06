@@ -431,6 +431,10 @@ class StoreGate {
           ? name.endsWith('-setup.exe')
           : Platform.isAndroid
           ? name.contains('arm64-v8a') && name.endsWith('.apk')
+          : Platform.isIOS
+          ? name.endsWith('.ipa')
+          : Platform.isMacOS
+          ? name.endsWith('.dmg')
           : false;
       if (!matches) continue;
       final id = row['id'];
