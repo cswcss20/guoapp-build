@@ -426,6 +426,11 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ).fetchMacCmsSources(),
       );
     }
+    if (tab == AppTab.follow) {
+      // 入追劇分頁即刻同步一次（引擎內節流，未登入唔觸發），
+      // 其他裝置嘅追劇/收藏/歷史即時跟上，唔使等定時同步。
+      AppScope.of(context).syncEngine?.onFollowTabOpened();
+    }
   }
 
   bool _scrolled(ScrollNotification notification) {

@@ -90,6 +90,24 @@ class SyncEngine extends ChangeNotifier {
     }
   }
 
+  /// 上次由分頁開啟觸發同步嘅時間（記憶體，節流用）。
+  int _lastTabSyncAt = 0;
+
+  /// 開追劇分頁時觸發一次同步，入頁即見其他裝置最新追劇/收藏/
+  /// 歷史。節流：距上次成功同步（lastSyncAt）或上次分頁觸發
+  /// 不足 60 秒就跳過，頻繁切換分頁唔會重複觸發；未登入、
+  /// 登入失效或同步進行中直接跳過（syncNow 本身亦有同樣防護）。
+  void onFollowTabOpened() {
+    if (_disposed || !paired || _authFailed || _busy) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = state.lastSyncAt > _lastTabSyncAt
+        ? state.lastSyncAt
+        : _lastTabSyncAt;
+    if (now - last < const Duration(seconds: 60).inMilliseconds) return;
+    _lastTabSyncAt = now;
+    unawaited(syncNow());
+  }
+
   /// App 入背景前盡力推送（唔等結果）。
   void flush() {
     if (paired && !_busy) unawaited(syncNow());
@@ -115,6 +133,18 @@ class SyncEngine extends ChangeNotifier {
   }
 
   static const passwordPolicyHint = '密碼至少 8 位，包含大小寫字母及數字';
+
+  /// 登入時俾伺服器登記嘅裝置名（後台裝置清單顯示用）。
+  String get _deviceName => kIsWeb
+      ? 'Web'
+      : switch (defaultTargetPlatform) {
+          TargetPlatform.android => 'Android',
+          TargetPlatform.iOS => 'iOS',
+          TargetPlatform.windows => 'Windows',
+          TargetPlatform.macOS => 'macOS',
+          TargetPlatform.linux => 'Linux',
+          TargetPlatform.fuchsia => 'Fuchsia',
+        };
 
   /// 用帳號密碼登入（伺服器回 per-device token，之後照常 pull）。
   Future<void> login(String username, String password) =>
@@ -150,6 +180,8 @@ class SyncEngine extends ChangeNotifier {
           'username': name,
           'resetCode': resetCode.trim(),
           'newPass' 'word': newPassword,
+          'deviceId': state.deviceId,
+          'deviceName': _deviceName,
         },
       );
     } on StateError catch (failure) {
@@ -172,7 +204,12 @@ class SyncEngine extends ChangeNotifier {
         'POST',
         path,
         auth: false,
-        body: {'username': name, 'pass' 'word': password},
+        body: {
+          'username': name,
+          'pass' 'word': password,
+          'deviceId': state.deviceId,
+          'deviceName': _deviceName,
+        },
       );
     } on StateError catch (failure) {
       throw StateError(_friendlyAuthError(failure.message, path));
@@ -200,6 +237,9 @@ class SyncEngine extends ChangeNotifier {
 
   /// 將伺服器錯誤訊息轉成人話俾帳號頁 inline 顯示。
   String _friendlyAuthError(String message, String path) {
+    if (message.contains('device limit')) {
+      return '已達裝置上限（最多 5 部裝置），請聯絡管理員移除舊裝置後再登入';
+    }
     if (message.contains('409')) return '用戶名已被使用';
     if (message.contains('429')) return '嘗試太多次，請稍後再試';
     if (message.contains('401')) {
