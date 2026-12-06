@@ -548,29 +548,29 @@ class PlaybackSession extends ChangeNotifier {
     final duration = state.duration.inMilliseconds;
     final position = state.position.inMilliseconds;
     final ahead = state.buffer.inMilliseconds - position;
-    if (_standby != null) {
-      if (_standbyOpen &&
-          DateTime.now().difference(_standbyAt) > const Duration(minutes: 8)) {
-        _dropStandby();
-      }
-      if (_standbyIndex >= 0 ||
-          duration <= 0 ||
-          duration - position > 45000 ||
-          ahead < 3000) {
-        return;
-      }
-    } else {
-      if (!state.playing || state.buffering || !_playIntent) {
+    final remaining = duration - position;
+    if (duration <= 0 || position < 15000) return;
+    // A standby primed long before the switch can go stale (signed URL
+    // expiry, drained buffer); refresh it instead of trusting it.
+    if (_standbyOpen &&
+        DateTime.now().difference(_standbyAt) > const Duration(minutes: 15)) {
+      _dropStandby();
+    }
+    if (_standbyIndex >= 0) return;
+    // Resolve the next episode well before the end so slow module
+    // resolution (bridge fetches can take seconds) finishes in time;
+    // only prime the standby player in the last stretch so its buffer
+    // and credentials are still fresh at the switch.
+    final nearEnd = remaining <= 240000;
+    if (!state.playing || state.buffering || !_playIntent) {
+      if (!nearEnd) {
         _preloader.pause();
         return;
       }
-      if (duration <= 0 ||
-          position < 2000 ||
-          (position < duration ~/ 2 && duration - position > 45000) ||
-          ahead < 5000) {
-        return;
-      }
+    } else if (!nearEnd && remaining > 600000 && position < duration ~/ 2) {
+      return;
     }
+    if (ahead < (nearEnd ? 3000 : 8000)) return;
     _preloader.prepare(
       detail.drama,
       detail.episodes[_index + 1],
@@ -578,6 +578,7 @@ class PlaybackSession extends ChangeNotifier {
       online: _online,
       adBlock: store.playbackPreferences.adBlock,
     );
+    if (nearEnd) _prime();
   }
 
   void _playerError(String error) {
@@ -1080,6 +1081,13 @@ class PlaybackSession extends ChangeNotifier {
         next >= detail.episodes.length) {
       return;
     }
+    // Prime only in the last stretch of the current episode; priming
+    // earlier leaves the standby buffer and signed URL to go stale.
+    final state = player.state;
+    final duration = state.duration.inMilliseconds;
+    if (duration <= 0 || duration - state.position.inMilliseconds > 240000) {
+      return;
+    }
     _standbyIndex = next;
     final plan = _preloader.take(
       detail.drama,
@@ -1131,7 +1139,7 @@ class PlaybackSession extends ChangeNotifier {
     if (platform is! NativePlayer) return;
     await platform.setProperty(
       'demuxer-max-bytes',
-      '${(limited ? 4 : 256) * 1024 * 1024}',
+      '${(limited ? 16 : 256) * 1024 * 1024}',
     );
   }
 

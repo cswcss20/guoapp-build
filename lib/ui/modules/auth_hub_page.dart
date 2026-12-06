@@ -151,9 +151,10 @@ class _AuthHubPageState extends State<AuthHubPage> {
   Widget build(BuildContext context) {
     final modules = _modules;
     final logins = modules?.where(_hasLogin).toList() ?? const [];
-    final verifies =
-        modules?.where((m) => _hasVerify(m) && !_hasLogin(m)).toList() ??
-        const [];
+    // 同時申報登入同驗證嘅模組（例如 jmcomic：帳號登入 + browserFetch）
+    // 兩邊都要出現：登入保存唔等於過咗站方瀏覽器驗證，403 時用戶要
+    // 喺驗證區搵到佢。唔好再用 !_hasLogin 排除。
+    final verifies = modules?.where(_hasVerify).toList() ?? const [];
     return Scaffold(
       body: SafeArea(
         bottom: false,

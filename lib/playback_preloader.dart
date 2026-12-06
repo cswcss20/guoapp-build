@@ -81,11 +81,11 @@ class PlaybackPreloader extends ChangeNotifier {
           return;
         }
         if (plan == null || plan.url.isEmpty) throw AppFailure('未取得预加载结果');
-        var expires = _now().add(const Duration(minutes: 2));
+        var expires = _now().add(const Duration(minutes: 8));
         if (plan.expiresAt > 0) {
           final authorizationExpiry = DateTime.fromMillisecondsSinceEpoch(
             plan.expiresAt,
-          ).subtract(const Duration(seconds: 5));
+          ).subtract(const Duration(seconds: 30));
           if (authorizationExpiry.isBefore(expires)) {
             expires = authorizationExpiry;
           }
