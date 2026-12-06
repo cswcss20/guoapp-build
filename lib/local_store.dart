@@ -1259,6 +1259,13 @@ class LocalStore extends ChangeNotifier {
     return value is num && value >= 0 && value <= 4 ? value.toDouble() : 0;
   }
   bool get blurCoversButton => _flag('blurCoversButton', false);
+
+  /// 分頁專用「模糊限制級封面」開關：按分頁鍵（探索頁 'explore'、
+  /// 影視庫 scopeKey）分開記，存 settings（跟同步／備份走）。
+  bool blurAdultCoversFor(String tab) {
+    final tabs = _settings['blurAdultCoversTabs'];
+    return tabs is Map && tabs[tab] == true;
+  }
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
     final String mode when coverBlurLaunchModes.containsKey(mode) => mode,
     _ => _flag('blurCoversOnLaunch', false) ? 'all' : 'off',
@@ -1741,6 +1748,10 @@ class LocalStore extends ChangeNotifier {
       _setting('comicZoomRatio', value);
   Future<void> setBlurCoversButton(bool value) =>
       _setting('blurCoversButton', value);
+  Future<void> setBlurAdultCoversFor(String tab, bool value) => _setting(
+    'blurAdultCoversTabs',
+    {..._map(_settings['blurAdultCoversTabs']), tab: value},
+  );
   Future<void> setBlurCoversLaunch(String value) =>
       coverBlurLaunchModes.containsKey(value)
       ? _setting('blurCoversLaunch', value)
@@ -2146,6 +2157,7 @@ class LocalStore extends ChangeNotifier {
       'blurCoversButton': blurCoversButton,
       'blurCoversLaunch': blurCoversLaunch,
       'blurAllCovers': blurAllCovers,
+      'blurAdultCoversTabs': _map(_settings['blurAdultCoversTabs']),
       'coverCardAspect': coverCardAspect,
       'coverCardAspects': _map(_settings['coverCardAspects']),
       'coverCardAspectSearch': coverCardAspectSearch,
@@ -2206,6 +2218,15 @@ class LocalStore extends ChangeNotifier {
     if (data.containsKey('blurCoversLaunch') &&
         !coverBlurLaunchModes.containsKey(data['blurCoversLaunch'])) {
       throw const FormatException('备份封面模糊设置无效');
+    }
+    if (data['blurAdultCoversTabs'] case final Object tabs) {
+      if (tabs is! Map ||
+          tabs.length > 20 ||
+          tabs.entries.any(
+            (entry) => entry.key is! String || entry.value is! bool,
+          )) {
+        throw const FormatException('备份封面模糊设置无效');
+      }
     }
     if (data.containsKey('coverCardAspect') &&
         !coverCardAspectModes.containsKey(data['coverCardAspect'])) {
@@ -2402,6 +2423,8 @@ class LocalStore extends ChangeNotifier {
           'blurCoversLaunch': mode
         else if (data['blurCoversOnLaunch'] case final bool launch)
           'blurCoversLaunch': launch ? 'all' : 'off',
+        if (data['blurAdultCoversTabs'] case final Map tabs)
+          'blurAdultCoversTabs': tabs,
         if (data['coverCardAspect'] case final String aspect)
           'coverCardAspect': aspect,
         if (data['coverCardAspects'] case final Map aspects)

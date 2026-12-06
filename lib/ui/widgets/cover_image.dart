@@ -136,7 +136,9 @@ class DramaCover extends StatelessWidget {
       ],
     );
     final blurred =
-        CoverBlurScope.of(context)?.blurs(drama, explore: exploreBlur) ?? false;
+        (CoverBlurScope.of(context)?.blurs(drama, explore: exploreBlur) ??
+            false) ||
+        (AdultCoverBlurScope.of(context)?.blurs(drama) ?? false);
     image = ImageFiltered(
       enabled: blurred,
       imageFilter: ImageFilter.blur(

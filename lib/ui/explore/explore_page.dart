@@ -75,6 +75,21 @@ class ExplorePageState extends State<ExplorePage> {
   /// （站源＋登入保存時間）鍵，避免空狀態 build 時重複重載。
   String _loginReloadKey = '';
 
+  /// 本分頁在「模糊限制級封面」設定中的鍵：專用範圍分頁（影視庫）
+  /// 用其 scopeKey，探索頁用 'explore'，各分頁開關互不干擾。
+  String get _tabKey => widget.scopeKey ?? 'explore';
+
+  bool get _adultBlurOn => widget.store.blurAdultCoversFor(_tabKey);
+
+  /// 本分頁的站源範圍內是否有限制級站源（綠色模式下限制級站源
+  /// 已隱藏，不顯示開關）。判定跟站源分組一致：adult 旗標。
+  bool get _hasAdultInScope {
+    if (!widget.store.showAdultContent) return false;
+    final scope = widget.sourceScope;
+    if (scope != null) return scope.any(SourceSite.isAdult);
+    return widget.store.exploreSources.any((site) => site.adult);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -327,7 +342,22 @@ class ExplorePageState extends State<ExplorePage> {
           openSearch(context, widget.store, source, scoped: true),
       onSearchSubmitted: (query) => _searchSubmitted(source, query),
       leading: [
-        if (full && widget.store.blurCoversButton)
+        // 分頁專用「模糊限制級封面」開關：只在本分頁站源範圍有限制級
+        // 站源時出現，開關狀態按分頁分開保存；其餘情況維持原有全域
+        // 模糊封面按鈕（需先在設定開啟），同一時間只出現一個眼睛按鈕。
+        if (full && _hasAdultInScope)
+          BarButton(
+            icon: _adultBlurOn
+                ? Icons.visibility_off_rounded
+                : Icons.visibility_rounded,
+            tooltip: zh(_adultBlurOn ? '显示限制级封面' : '模糊限制级封面'),
+            onPressed: () => unawaited(
+              widget.store
+                  .setBlurAdultCoversFor(_tabKey, !_adultBlurOn)
+                  .catchError((Object _) {}),
+            ),
+          )
+        else if (full && widget.store.blurCoversButton)
           if (CoverBlurScope.of(context) case final blur?)
             BarButton(
               icon: blur.mode != CoverBlur.off
@@ -469,14 +499,16 @@ class ExplorePageState extends State<ExplorePage> {
           onShowAll: _pickCategory,
         ),
       );
-      return Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              if (!television)
-                // 錯誤／空狀態時站源列必須常駐可見：HideOnScroll 喺
-                // 冇得捲嘅狀態頁收埋咗就冇辦法換源，會變死胡同。
+      return AdultCoverBlurScope(
+        enabled: !television && _adultBlurOn,
+        child: Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                if (!television)
+                  // 錯誤／空狀態時站源列必須常駐可見：HideOnScroll 喺
+                  // 冇得捲嘅狀態頁收埋咗就冇辦法換源，會變死胡同。
                 if ((explore.feed?.error.isNotEmpty ?? false) ||
                     (explore.feed?.items.isEmpty ?? false))
                   _sourceBar(explore, source, desktop: desktop)
@@ -485,32 +517,33 @@ class ExplorePageState extends State<ExplorePage> {
                     alignment: Alignment.bottomCenter,
                     child: _sourceBar(explore, source, desktop: desktop),
                   ),
-              if (!television || (explore.feed?.items.isEmpty ?? true)) tabs,
-              Expanded(
-                child: source.shortVideo
-                    ? ShortVideoFeedPage(
-                        key: ValueKey('${source.id}|${explore.tab.id}'),
-                        store: widget.store,
-                        source: source,
-                        feed: explore.feedOf(explore.tab),
-                        categoryName: explore.tab.name,
-                        // 內容捲入玻璃導覽列底下，覆蓋層要抬高避開藥丸。
-                        bottomInset: ShellBottomInset.of(context),
-                      )
-                    : _paged
-                    ? _pagerView(explore, inset, tabs)
-                    : _content(
-                        explore,
-                        explore.tab,
-                        explore.feedOf(explore.tab),
-                        inset,
-                        television,
-                        tabs,
-                        _scroll,
-                        _refreshKey,
-                      ),
-              ),
-            ],
+                if (!television || (explore.feed?.items.isEmpty ?? true)) tabs,
+                Expanded(
+                  child: source.shortVideo
+                      ? ShortVideoFeedPage(
+                          key: ValueKey('${source.id}|${explore.tab.id}'),
+                          store: widget.store,
+                          source: source,
+                          feed: explore.feedOf(explore.tab),
+                          categoryName: explore.tab.name,
+                          // 內容捲入玻璃導覽列底下，覆蓋層要抬高避開藥丸。
+                          bottomInset: ShellBottomInset.of(context),
+                        )
+                      : _paged
+                      ? _pagerView(explore, inset, tabs)
+                      : _content(
+                          explore,
+                          explore.tab,
+                          explore.feedOf(explore.tab),
+                          inset,
+                          television,
+                          tabs,
+                          _scroll,
+                          _refreshKey,
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       );
