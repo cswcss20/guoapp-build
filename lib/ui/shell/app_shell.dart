@@ -58,6 +58,18 @@ Future<T?> openPage<T>(BuildContext context, WidgetBuilder builder) =>
       },
     ).push(MaterialPageRoute<T>(builder: builder));
 
+/// 用新頁面替換當前頁面，唔留喺返回堆疊：詳情頁經 ⇄ 切換同名劇／
+/// 同番號版本嗰陣用，堆疊永遠得一個詳情頁，撳返回直接返去目錄／分頁，
+/// 唔會逐頁行返之前睇過嘅版本。
+Future<T?> replacePage<T>(BuildContext context, WidgetBuilder builder) =>
+    Navigator.of(
+      context,
+      rootNavigator: switch (AppScope.formFactorOf(context)) {
+        FormFactor.phone || FormFactor.television => true,
+        FormFactor.pad || FormFactor.window => false,
+      },
+    ).pushReplacement(MaterialPageRoute<T>(builder: builder));
+
 /// 标签页一旦挂进 [IndexedStack] 就会一直留在树里，页面自己看不出「我又被
 /// 切回来了」。需要「重新可见时自愈」的页面（比如短视频 feed 切走要停声）依赖
 /// 这个 InheritedWidget 拿到当前标签。

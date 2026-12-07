@@ -2030,21 +2030,25 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
+  /// 經 ⇄ 下拉開同名劇：用 replace 唔係 push，堆疊永遠得一個詳情頁，
+  /// 由任何一版撳返回都直接返去目錄／分頁，唔會逐頁行返之前睇過嘅劇。
   void _openSameTitle(SameTitleMatch match) {
     if (openDramaSearchIfMarked(context, widget.store, match.drama) != null) {
       return;
     }
-    openPage<void>(
+    replacePage<void>(
       context,
       (_) => DetailPage(store: widget.store, drama: match.drama),
     );
   }
 
+  /// 經 ⇄ 下拉開同番號版本：用 replace 唔係 push，堆疊永遠得一個詳情頁，
+  /// 由任何一版撳返回都直接返去目錄／分頁，唔會逐頁行返之前睇過嘅版本。
   void _openRelatedVersion(Drama version) {
     if (openDramaSearchIfMarked(context, widget.store, version) != null) {
       return;
     }
-    openPage<void>(
+    replacePage<void>(
       context,
       (_) => DetailPage(store: widget.store, drama: version),
     );
