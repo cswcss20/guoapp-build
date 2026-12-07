@@ -208,6 +208,7 @@ class _DetailPageState extends State<DetailPage> {
   // 展開／手動刷新會背景重查，舊數字繼續顯示住先。
   SameTitleSnapshot? _sameTitle;
   bool _sameTitleLoading = false;
+  bool _sameTitleFilling = false;
   bool _sameTitleExpanded = false;
   String _sameTitleKey = '';
   int _sameTitleGeneration = 0;
@@ -1888,6 +1889,7 @@ class _DetailPageState extends State<DetailPage> {
     if (mounted) {
       setState(() {
         _sameTitleLoading = true;
+        _sameTitleFilling = true;
         if (key != _sameTitleKey) _sameTitle = null;
       });
     }
@@ -1897,6 +1899,17 @@ class _DetailPageState extends State<DetailPage> {
         sources: sources,
         search: (sourceId, query) =>
             repository.catalog(sourceId, query: query, page: 1),
+        // 漸進式：搜尋先出劇名，集數逐個開詳情頁背景補，補到邊顯示邊。
+        detail: (drama) => repository.detail(drama),
+        onProgress: (progress) {
+          if (!mounted || generation != _sameTitleGeneration) return;
+          setState(() {
+            _sameTitleKey = key;
+            _sameTitle = progress;
+            // 搜尋階段完成、劇名已出：停搜尋 spinner，集數繼續背景補。
+            _sameTitleLoading = false;
+          });
+        },
         force: force,
       );
       if (!mounted || generation != _sameTitleGeneration) return;
@@ -1904,10 +1917,14 @@ class _DetailPageState extends State<DetailPage> {
         _sameTitleKey = key;
         _sameTitle = snapshot;
         _sameTitleLoading = false;
+        _sameTitleFilling = false;
       });
     } catch (_) {
       if (!mounted || generation != _sameTitleGeneration) return;
-      setState(() => _sameTitleLoading = false);
+      setState(() {
+        _sameTitleLoading = false;
+        _sameTitleFilling = false;
+      });
     }
   }
 
@@ -1935,6 +1952,7 @@ class _DetailPageState extends State<DetailPage> {
     return SameTitleStrip(
       snapshot: snapshot,
       loading: _sameTitleLoading,
+      fillingCounts: _sameTitleFilling,
       expanded: _sameTitleExpanded,
       metaSize: m.meta,
       tagSize: m.tag,

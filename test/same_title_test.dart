@@ -115,58 +115,120 @@ void main() {
 
     setUp(SameTitleFinder.clearCache);
 
-    test('best match per source, errors ignored, cache reused', () async {
-      var calls = 0;
-      Future<CatalogPage> fake(String sourceId, String query) async {
-        calls++;
-        if (sourceId == 'mod-a') {
-          return CatalogPage([
-            const Drama(
-              id: 'mod-a:1',
-              source: 'mod-a',
-              title: '总裁的替身娇妻',
-              episodes: 100,
-            ),
-            const Drama(
-              id: 'mod-a:2',
-              source: 'mod-a',
-              title: '总裁的替身娇妻第二季',
-              episodes: 50,
-            ),
-          ]);
-        }
-        throw StateError('boom');
+    Future<CatalogPage> searchFake(String sourceId, String query) async {
+      if (sourceId == 'mod-a') {
+        return CatalogPage([
+          const Drama(
+            id: 'mod-a:1',
+            source: 'mod-a',
+            title: '总裁的替身娇妻',
+          ),
+          const Drama(
+            id: 'mod-a:2',
+            source: 'mod-a',
+            title: '总裁的替身娇妻第二季',
+          ),
+        ]);
+      }
+      throw StateError('boom');
+    }
+
+    test('names first, counts filled progressively, errors ignored',
+        () async {
+      var searches = 0;
+      var details = 0;
+      Future<CatalogPage> search(String sourceId, String query) async {
+        searches++;
+        return searchFake(sourceId, query);
       }
 
-      final finder = SameTitleFinder();
-      final first = await finder.find(
+      Future<DramaDetail> detail(Drama drama) async {
+        details++;
+        return DramaDetail(drama, [
+          for (var i = 0; i < 128; i++) Episode({}, i + 1),
+        ]);
+      }
+
+      final seen = <SameTitleSnapshot>[];
+      final first = await SameTitleFinder().find(
         title: '总裁的替身娇妻',
         sources: [sourceA, sourceB],
-        search: fake,
+        search: search,
+        detail: detail,
+        onProgress: seen.add,
       );
-      expect(calls, 2);
+      expect(searches, 2);
+      expect(details, 1);
       expect(first.fromCache, isFalse);
       expect(first.matches, hasLength(1));
       expect(first.matches.single.source.id, 'mod-a');
-      expect(first.matches.single.drama.episodes, 100);
       expect(first.matches.single.confidence, 1.0);
+      // 漸進式：第一個進度只有劇名未有集數，最後先有 128 集。
+      expect(seen.length, 2);
+      expect(seen.first.matches.single.knownEpisodes, isNull);
+      expect(seen.last.matches.single.knownEpisodes, 128);
+      expect(first.matches.single.knownEpisodes, 128);
 
-      final cached = await finder.find(
+      // 快取齊集數：唔再問搜尋同詳情。
+      final cached = await SameTitleFinder().find(
         title: '总裁的替身娇妻',
         sources: [sourceA, sourceB],
-        search: fake,
+        search: search,
+        detail: detail,
+        onProgress: seen.add,
       );
-      expect(calls, 2);
+      expect(searches, 2);
+      expect(details, 1);
       expect(cached.fromCache, isTrue);
-      expect(cached.matches, hasLength(1));
+      expect(cached.matches.single.knownEpisodes, 128);
 
-      await finder.find(
+      // 強制重查：搜尋＋詳情各再跑一次。
+      await SameTitleFinder().find(
         title: '总裁的替身娇妻',
         sources: [sourceA, sourceB],
-        search: fake,
+        search: search,
+        detail: detail,
         force: true,
       );
-      expect(calls, 4);
+      expect(searches, 4);
+      expect(details, 2);
+    });
+
+    test('detail falls back to drama episodes', () async {
+      Future<DramaDetail> detail(Drama drama) async {
+        return DramaDetail(
+          const Drama(
+            id: 'mod-a:1',
+            source: 'mod-a',
+            title: '总裁的替身娇妻',
+            episodes: 77,
+          ),
+          const [],
+        );
+      }
+
+      final result = await SameTitleFinder().find(
+        title: '总裁的替身娇妻',
+        sources: [sourceA],
+        search: searchFake,
+        detail: detail,
+      );
+      expect(result.matches.single.knownEpisodes, 77);
+    });
+
+    test('detail failure leaves the name with unknown count', () async {
+      Future<DramaDetail> detail(Drama drama) async {
+        throw StateError('boom');
+      }
+
+      final result = await SameTitleFinder().find(
+        title: '总裁的替身娇妻',
+        sources: [sourceA],
+        search: searchFake,
+        detail: detail,
+      );
+      expect(result.matches, hasLength(1));
+      expect(result.matches.single.hasEpisodeCount, isFalse);
     });
   });
 }

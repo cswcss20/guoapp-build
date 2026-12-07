@@ -15,6 +15,7 @@ class SameTitleStrip extends StatelessWidget {
     super.key,
     required this.snapshot,
     required this.loading,
+    required this.fillingCounts,
     required this.expanded,
     required this.metaSize,
     required this.tagSize,
@@ -25,6 +26,9 @@ class SameTitleStrip extends StatelessWidget {
   });
   final SameTitleSnapshot snapshot;
   final bool loading;
+
+  /// 集數背景補緊：未有集數嘅項顯示「正在查询集数…」，唔係「集数未知」。
+  final bool fillingCounts;
   final bool expanded;
   final double metaSize, tagSize, sectionSize;
   final VoidCallback onToggle;
@@ -135,8 +139,11 @@ class SameTitleStrip extends StatelessWidget {
 
   Widget _card(BuildContext context, SameTitleMatch match) {
     final colors = Theme.of(context).colorScheme;
-    final episodes = match.drama.episodes > 0
-        ? zh('共 ${match.drama.episodes} 集')
+    final known = match.knownEpisodes;
+    final episodes = known != null
+        ? zh('共 $known 集')
+        : fillingCounts
+        ? zh('正在查询集数…')
         : zh('集数未知');
     final freshness = zh(sameTitleAgeText(snapshot.fetchedAt));
     return FocusRing(

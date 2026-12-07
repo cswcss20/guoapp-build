@@ -12,11 +12,17 @@ import 'zh_script.dart';
 ///
 /// 快取：同一套劇 30 分鐘內唔重查（[sameTitleCacheTtl]），過期自動
 /// 重查；快取只放記憶體，app 重開即失效，唔會顯示隔夜舊集數。
+///
+/// 漸進式顯示：搜尋結果只帶劇名，集數要逐個命中結果開詳情頁先數到，
+/// 所以先出劇名、集數背景逐個補，補到邊顯示邊，唔等齊先出。
 
 const sameTitleCacheTtl = Duration(minutes: 30);
 
 /// 單一模組搜尋逾時：個別模組慢／出錯唔阻住其他模組同詳情頁本身。
 const _perSourceTimeout = Duration(seconds: 8);
+
+/// 單一命中結果開詳情頁數集數嘅逾時（背景補集數用）。
+const _perDetailTimeout = Duration(seconds: 15);
 
 /// 列出嘅最低可信度。
 const _minConfidence = 0.85;
@@ -95,10 +101,29 @@ class SameTitleMatch {
     required this.source,
     required this.drama,
     required this.confidence,
+    this.episodeCount,
   });
   final SourceSite source;
   final Drama drama;
   final double confidence;
+
+  /// 經詳情頁數出嚟嘅集數（背景逐個補）；null 表示未查到。
+  final int? episodeCount;
+
+  /// 已知集數：詳情數出嚟嘅優先，否則用搜尋結果自帶嘅（有啲模組有）。
+  int? get knownEpisodes {
+    if (episodeCount != null && episodeCount! > 0) return episodeCount;
+    return drama.episodes > 0 ? drama.episodes : null;
+  }
+
+  bool get hasEpisodeCount => knownEpisodes != null;
+
+  SameTitleMatch copyWith({int? episodeCount}) => SameTitleMatch(
+    source: source,
+    drama: drama,
+    confidence: confidence,
+    episodeCount: episodeCount ?? this.episodeCount,
+  );
 }
 
 /// 一輪同名查詢結果連檢查時間：[fetchedAt] 係搜到呢批結果嘅時間，
@@ -132,6 +157,10 @@ typedef SameTitleSearch = Future<CatalogPage> Function(
   String query,
 );
 
+/// 單一命中結果開詳情頁攞集數：回詳情，集清單長度即最新集數
+///（清單為空時用詳情 drama.episodes 頂替）。
+typedef SameTitleDetail = Future<DramaDetail> Function(Drama drama);
+
 class SameTitleFinder {
   static final _cache = <String, SameTitleSnapshot>{};
 
@@ -144,30 +173,88 @@ class SameTitleFinder {
 
   /// 查同名劇：新鮮快取直接用；過期／冇快取就並行問各模組；
   /// [force] 跳過快取即查。個別模組出錯／逾時只跳過該模組。
+  ///
+  /// 漸進式：[onProgress] 喺搜尋階段完成時先回一次（只有劇名），
+  /// 之後每補到一個集數再回一次；[find] 本身等齊晒先 return。
+  /// 有 [detail] 先補集數；冇就只出劇名。
   Future<SameTitleSnapshot> find({
     required String title,
     required List<SourceSite> sources,
     required SameTitleSearch search,
+    SameTitleDetail? detail,
+    void Function(SameTitleSnapshot snapshot)? onProgress,
     bool force = false,
   }) async {
     final key = cacheKey(title, sources);
     if (!force) {
       final hit = _cache[key];
       if (hit != null && !hit.isStale) {
-        return SameTitleSnapshot(
+        final cached = SameTitleSnapshot(
           matches: hit.matches,
           fetchedAt: hit.fetchedAt,
           fromCache: true,
         );
+        if (detail == null ||
+            hit.matches.every((match) => match.hasEpisodeCount)) {
+          return cached;
+        }
+        // 快取有劇名但未有集數：即刻回舊結果，背景補集數。
+        onProgress?.call(cached);
+        return _fillCounts(key, cached, detail, onProgress);
       }
     }
-    final fresh = await _fetch(
+    final searched = await _fetch(
       title: title,
       sources: sources,
       search: search,
     );
-    _cache[key] = fresh;
-    return fresh;
+    _cache[key] = searched;
+    onProgress?.call(searched);
+    if (detail == null) return searched;
+    return _fillCounts(key, searched, detail, onProgress);
+  }
+
+  /// 背景逐個補集數：每個命中結果開一次詳情頁數集數，補到一個
+  /// 就更新快取並經 [onProgress] 回一次，等介面逐項顯示。
+  /// 個別詳情出錯／逾時只留低該項「集數未知」，唔阻其他項。
+  Future<SameTitleSnapshot> _fillCounts(
+    String key,
+    SameTitleSnapshot snapshot,
+    SameTitleDetail detail,
+    void Function(SameTitleSnapshot snapshot)? onProgress,
+  ) async {
+    var current = snapshot;
+    final pending = [
+      for (var i = 0; i < current.matches.length; i++)
+        if (!current.matches[i].hasEpisodeCount) i,
+    ];
+    if (pending.isEmpty) return current;
+    await Future.wait(
+      pending.map((index) async {
+        try {
+          final detailResult = await detail(
+            current.matches[index].drama,
+          ).timeout(_perDetailTimeout);
+          final count = detailResult.episodes.isNotEmpty
+              ? detailResult.episodes.length
+              : detailResult.drama.episodes > 0
+              ? detailResult.drama.episodes
+              : null;
+          if (count == null || count <= 0) return;
+          final next = [...current.matches]
+            ..[index] = current.matches[index].copyWith(
+              episodeCount: count,
+            );
+          current = SameTitleSnapshot(
+            matches: next,
+            fetchedAt: current.fetchedAt,
+          );
+          _cache[key] = current;
+          onProgress?.call(current);
+        } catch (_) {}
+      }),
+    );
+    return current;
   }
 
   Future<SameTitleSnapshot> _fetch({
