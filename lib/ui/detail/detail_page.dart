@@ -38,7 +38,6 @@ import '../widgets/self_heal.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_view.dart';
 import 'actor_catalog_page.dart';
-import 'same_title_strip.dart';
 import 'season_strip.dart';
 import 'television_detail.dart';
 
@@ -177,6 +176,9 @@ const _pad = _Metrics(
   follow: 44,
 );
 
+/// ⇄ 下拉選單入面唔係跳去詳情頁嘅選項：開搜尋頁（原有行為）／刷新最新集數。
+enum _SwapMenuAction { search, refresh }
+
 class DetailPage extends StatefulWidget {
   const DetailPage({
     super.key,
@@ -204,12 +206,10 @@ class _DetailPageState extends State<DetailPage> {
   var _currentEpisode = GlobalKey();
   String _keyedDrama = '';
   bool _expanded = false;
-  // 跨模組同名劇：查到嘅快照＋展開狀態；快照過期（30 分鐘 TTL）時
-  // 展開／手動刷新會背景重查，舊數字繼續顯示住先。
+  // 跨模組同名劇：查到嘅快照（撳 ⇄ icon 彈下拉選單嗰陣用）；
+  // 快照過期（30 分鐘 TTL）時開選單會背景重查，舊數字繼續顯示住先。
   SameTitleSnapshot? _sameTitle;
-  bool _sameTitleLoading = false;
   bool _sameTitleFilling = false;
-  bool _sameTitleExpanded = false;
   String _sameTitleKey = '';
   int _sameTitleGeneration = 0;
   final _played = <Object>{};
@@ -707,19 +707,14 @@ class _DetailPageState extends State<DetailPage> {
           : null,
       actions: [
         if (glass) ...[
-          GlassCircleButton(
-            icon: Icons.swap_horiz_rounded,
-            tooltip: zh('换其他站源'),
-            onPressed: details.drama.title.trim().isEmpty
-                ? null
-                : () => openPage<void>(
-                    context,
-                    (_) => SearchPage(
-                      store: widget.store,
-                      source: SourceSite.byId(details.drama.source),
-                      query: details.drama.title,
-                    ),
-                  ),
+          Builder(
+            builder: (buttonContext) => GlassCircleButton(
+              icon: Icons.swap_horiz_rounded,
+              tooltip: zh('换其他站源'),
+              onPressed: details.drama.title.trim().isEmpty
+                  ? null
+                  : () => unawaited(_onSwapPressed(buttonContext, details)),
+            ),
           ),
           const SizedBox(width: 8),
           Padding(
@@ -731,19 +726,14 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ),
         ] else ...[
-          IconButton(
-            tooltip: zh('换其他站源'),
-            onPressed: details.drama.title.trim().isEmpty
-                ? null
-                : () => openPage<void>(
-                    context,
-                    (_) => SearchPage(
-                      store: widget.store,
-                      source: SourceSite.byId(details.drama.source),
-                      query: details.drama.title,
-                    ),
-                  ),
-            icon: const Icon(Icons.swap_horiz_rounded),
+          Builder(
+            builder: (buttonContext) => IconButton(
+              tooltip: zh('换其他站源'),
+              onPressed: details.drama.title.trim().isEmpty
+                  ? null
+                  : () => unawaited(_onSwapPressed(buttonContext, details)),
+              icon: const Icon(Icons.swap_horiz_rounded),
+            ),
           ),
           IconButton(
             tooltip: zh('更新剧集信息'),
@@ -867,13 +857,6 @@ class _DetailPageState extends State<DetailPage> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                   child: _seasonRow(details, m),
-                ),
-              ),
-            if (_sameTitle != null && _sameTitle!.matches.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                  child: _sameTitleRow(m),
                 ),
               ),
             if (details.episodes.isEmpty)
@@ -1047,11 +1030,6 @@ class _DetailPageState extends State<DetailPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: _seasonRow(details, m),
-          ),
-        if (_sameTitle != null && _sameTitle!.matches.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _sameTitleRow(m),
           ),
         FadeSwitcher(alignment: Alignment.topCenter, child: episodeList),
       ],
@@ -1887,7 +1865,6 @@ class _DetailPageState extends State<DetailPage> {
     final generation = ++_sameTitleGeneration;
     if (mounted) {
       setState(() {
-        _sameTitleLoading = true;
         _sameTitleFilling = true;
         if (key != _sameTitleKey) _sameTitle = null;
       });
@@ -1908,8 +1885,7 @@ class _DetailPageState extends State<DetailPage> {
           setState(() {
             _sameTitleKey = key;
             _sameTitle = progress;
-            // 搜尋階段完成、劇名已出：停搜尋 spinner，集數繼續背景補。
-            _sameTitleLoading = false;
+            // 搜尋階段完成、劇名已出，集數繼續背景補。
           });
         },
         force: force,
@@ -1918,24 +1894,13 @@ class _DetailPageState extends State<DetailPage> {
       setState(() {
         _sameTitleKey = key;
         _sameTitle = snapshot;
-        _sameTitleLoading = false;
         _sameTitleFilling = false;
       });
     } catch (_) {
       if (!mounted || generation != _sameTitleGeneration) return;
       setState(() {
-        _sameTitleLoading = false;
         _sameTitleFilling = false;
       });
-    }
-  }
-
-  void _toggleSameTitle() {
-    final expanded = !_sameTitleExpanded;
-    setState(() => _sameTitleExpanded = expanded);
-    // 展開嗰陣快取已過期，背景重查並更新顯示（舊數字繼續顯示住先）。
-    if (expanded && _sameTitle != null && _sameTitle!.isStale) {
-      unawaited(_loadSameTitle(force: true));
     }
   }
 
@@ -1949,20 +1914,135 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _sameTitleRow(_Metrics m) {
-    final snapshot = _sameTitle!;
-    return SameTitleStrip(
-      snapshot: snapshot,
-      loading: _sameTitleLoading,
-      fillingCounts: _sameTitleFilling,
-      expanded: _sameTitleExpanded,
-      metaSize: m.meta,
-      tagSize: m.tag,
-      sectionSize: m.section,
-      onToggle: _toggleSameTitle,
-      onRefresh: () => unawaited(_loadSameTitle(force: true)),
-      onOpen: _openSameTitle,
+  /// ⇄ icon 原行為：開搜尋頁（預填劇名），喺搜尋頁揀站源再搵同一套劇。
+  void _openSourceSearch(DramaDetails details) {
+    if (details.drama.title.trim().isEmpty) return;
+    openPage<void>(
+      context,
+      (_) => SearchPage(
+        store: widget.store,
+        source: SourceSite.byId(details.drama.source),
+        query: details.drama.title,
+      ),
     );
+  }
+
+  /// 撳 ⇄：有同名劇就喺掣底下彈下拉選單——頂部保留原有「换其他站源」
+  /// 入口（開搜尋頁），其後列出各模組同名劇（模組名＋最新集數＋
+  /// 新鮮度），撳任何一項跳去嗰個模組嘅詳情頁；最底可刷新最新集數。
+  /// 冇同名劇（未查到／唔係短劇／查唔到）維持原樣，直接開搜尋頁，
+  /// 唔彈空選單。選單開住嗰陣快照過期會背景重查，舊數字繼續顯示住先。
+  Future<void> _onSwapPressed(
+    BuildContext buttonContext,
+    DramaDetails details,
+  ) async {
+    final snapshot = _sameTitle;
+    final matches = snapshot?.matches ?? const <SameTitleMatch>[];
+    if (matches.isEmpty) {
+      _openSourceSearch(details);
+      return;
+    }
+    if (snapshot!.isStale) unawaited(_loadSameTitle(force: true));
+    final button = buttonContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    final position = button == null || overlay == null
+        ? const RelativeRect.fromLTRB(0, kToolbarHeight, 0, 0)
+        : RelativeRect.fromRect(
+            Rect.fromPoints(
+              button.localToGlobal(Offset.zero, ancestor: overlay),
+              button.localToGlobal(
+                button.size.bottomRight(Offset.zero),
+                ancestor: overlay,
+              ),
+            ),
+            Offset.zero & overlay.size,
+          );
+    final selected = await showMenu<Object>(
+      context: context,
+      position: position,
+      items: [
+        PopupMenuItem<Object>(
+          value: _SwapMenuAction.search,
+          child: Row(
+            spacing: 10,
+            children: [
+              const Icon(Icons.swap_horiz_rounded, size: 20),
+              Text(zh('换其他站源')),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        for (final match in matches)
+          PopupMenuItem<Object>(
+            value: match,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Row(
+                spacing: 10,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          match.source.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          _sameTitleMenuSubtitle(match),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 20),
+                ],
+              ),
+            ),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem<Object>(
+          value: _SwapMenuAction.refresh,
+          child: Row(
+            spacing: 10,
+            children: [
+              const Icon(Icons.refresh_rounded, size: 20),
+              Text(zh('刷新最新集数')),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+    if (selected == _SwapMenuAction.search) {
+      _openSourceSearch(details);
+    } else if (selected == _SwapMenuAction.refresh) {
+      unawaited(_loadSameTitle(force: true));
+    } else if (selected is SameTitleMatch) {
+      _openSameTitle(selected);
+    }
+  }
+
+  /// 下拉選單入面每項同名劇嘅副行：最新集數＋新鮮度。集數只信詳情頁
+  /// 數出嚟嘅數；背景補緊嗰陣未有集數顯示「正在查询集数…」，唔係「集数未知」。
+  String _sameTitleMenuSubtitle(SameTitleMatch match) {
+    final episodes = match.knownEpisodes != null
+        ? zh('共 ${match.knownEpisodes} 集')
+        : _sameTitleFilling
+        ? zh('正在查询集数…')
+        : zh('集数未知');
+    final freshness = zh(sameTitleAgeText(_sameTitle!.fetchedAt));
+    return '$episodes · $freshness';
   }
 
   Widget _groupChip(DramaDetails details, _Metrics m, int group) => _GroupChip(
