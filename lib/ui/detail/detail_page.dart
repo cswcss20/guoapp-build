@@ -176,6 +176,19 @@ const _pad = _Metrics(
   follow: 44,
 );
 
+/// 同番號版本下拉每項只顯示版本標籤：有 badges 就用頓號連起
+/// （例如「中文字幕、無碼流出」），冇 badge 嘅顯示「原版」。
+/// 唔顯示完整劇名——同一番號，劇名本身已經喺詳情頁上面。
+/// 純函數，方便測試；繁簡轉換由呼叫方經 zh() 做。
+String relatedVersionLabel(Drama version) {
+  final badges = [
+    for (final badge in version.badges)
+      if (badge.trim().isNotEmpty) badge.trim(),
+  ];
+  if (badges.isEmpty) return '原版';
+  return badges.join('、');
+}
+
 /// ⇄ 下拉選單入面唔係跳去詳情頁嘅選項：而家只剩刷新最新集數。
 /// 「換其他站源」（開搜尋頁）已經刪走：短劇頁唔再經呢度開搜尋頁；
 /// 非短劇頁保留原有行為，撳 ⇄ 直接開搜尋頁，唔經下拉選單。
@@ -2072,11 +2085,11 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   /// 非短劇、申報咗 sameCodeVersions 嘅詳情頁 ⇄ 下拉選單：
-  /// 列出同一模組同一番號嘅唔同版本（版本標題＋badges 副行），
-  /// 撳任何一項跳去嗰個版本嘅詳情頁；最底可強制重查版本清單。
-  /// 冇版本嗰陣 icon 根本唔顯示，唔會彈空選單；呢度版本為空
-  /// 只係防禦，直接唔做嘢。選單開住嗰陣快取過期會背景重查，
-  /// 舊清單繼續顯示住先。
+  /// 列出同一模組同一番號嘅唔同版本，每項只顯示版本標籤
+  /// （見 [relatedVersionLabel]），撳任何一項跳去嗰個版本嘅
+  /// 詳情頁；最底可強制重查版本清單。冇版本嗰陣 icon 根本唔顯示，
+  /// 唔會彈空選單；呢度版本為空只係防禦，直接唔做嘢。選單開住
+  /// 嗰陣快取過期會背景重查，舊清單繼續顯示住先。
   Future<void> _showRelatedVersionsMenu(
     BuildContext buttonContext,
     DramaDetails details,
@@ -2101,28 +2114,11 @@ class _DetailPageState extends State<DetailPage> {
                 spacing: 10,
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          version.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        if (version.badges.isNotEmpty)
-                          Text(
-                            zh(version.badges.take(2).join(' · ')),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
+                    child: Text(
+                      zh(relatedVersionLabel(version)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                   const Icon(Icons.chevron_right_rounded, size: 20),
