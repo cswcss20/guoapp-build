@@ -31,6 +31,46 @@ void main() {
     });
   });
 
+  group('searchQueryForTitle', () {
+    test('strips generic bracketed suffixes, keeps spaces', () {
+      expect(
+        searchQueryForTitle('总裁的替身娇妻（全集）'),
+        '总裁的替身娇妻',
+      );
+      expect(
+        searchQueryForTitle('总裁 的 替身娇妻 [短剧]'),
+        '总裁 的 替身娇妻',
+      );
+    });
+
+    test('simplified and traditional spellings give one query', () {
+      expect(
+        searchQueryForTitle('總裁的替身嬌妻（短剧）'),
+        searchQueryForTitle('总裁的替身娇妻'),
+      );
+      expect(searchQueryForTitle('總裁的替身嬌妻'), '总裁的替身娇妻');
+    });
+
+    test('strips outer book-title brackets and nested suffixes', () {
+      expect(searchQueryForTitle('《总裁的替身娇妻》'), '总裁的替身娇妻');
+      expect(
+        searchQueryForTitle('《总裁的替身娇妻（全集）》'),
+        '总裁的替身娇妻',
+      );
+    });
+
+    test('does not strip season suffixes', () {
+      expect(
+        searchQueryForTitle('总裁的替身娇妻第二季'),
+        '总裁的替身娇妻第二季',
+      );
+      expect(
+        searchQueryForTitle('总裁的替身娇妻（重制版）'),
+        '总裁的替身娇妻（重制版）',
+      );
+    });
+  });
+
   group('matchConfidence', () {
     test('exact normalized match is 1.0', () {
       expect(
@@ -194,7 +234,7 @@ void main() {
       expect(details, 2);
     });
 
-    test('detail falls back to drama episodes', () async {
+    test('detail with no chapters leaves count unknown', () async {
       Future<DramaDetail> detail(Drama drama) async {
         return DramaDetail(
           const Drama(
@@ -213,7 +253,38 @@ void main() {
         search: searchFake,
         detail: detail,
       );
-      expect(result.matches.single.knownEpisodes, 77);
+      // 章節清單為空就係未知：唔用搜尋／詳情 drama 自帶嘅 episodes
+      // 頂替，嗰啲數唔可靠（有啲模組預設填 1）。
+      expect(result.matches.single.hasEpisodeCount, isFalse);
+      expect(result.matches.single.knownEpisodes, isNull);
+    });
+
+    test('search episodes never stand in when detail fails', () async {
+      Future<CatalogPage> search(String sourceId, String query) async {
+        return CatalogPage([
+          const Drama(
+            id: 'mod-a:1',
+            source: 'mod-a',
+            title: '总裁的替身娇妻',
+            episodes: 1,
+          ),
+        ]);
+      }
+
+      Future<DramaDetail> detail(Drama drama) async {
+        throw StateError('boom');
+      }
+
+      final result = await SameTitleFinder().find(
+        title: '总裁的替身娇妻',
+        sources: [sourceA],
+        search: search,
+        detail: detail,
+      );
+      expect(result.matches, hasLength(1));
+      // 劇名照列，集數未知，唔顯示搜尋嗰個預設 1 集。
+      expect(result.matches.single.hasEpisodeCount, isFalse);
+      expect(result.matches.single.knownEpisodes, isNull);
     });
 
     test('detail failure leaves the name with unknown count', () async {
@@ -229,6 +300,115 @@ void main() {
       );
       expect(result.matches, hasLength(1));
       expect(result.matches.single.hasEpisodeCount, isFalse);
+    });
+
+    test('cache is shared across entry modules, current excluded',
+        () async {
+      const sourceC = SourceSite(
+        'mod-c',
+        'C 站',
+        '',
+        shortDrama: true,
+        pagedSearch: true,
+      );
+      var searches = 0;
+      final seenQueries = <String>{};
+      Future<CatalogPage> search(String sourceId, String query) async {
+        searches++;
+        seenQueries.add(query);
+        return CatalogPage([
+          Drama(id: '$sourceId:1', source: sourceId, title: '总裁的替身娇妻'),
+        ]);
+      }
+
+      // 由 A 模組入去：唔列 A，見到 B、C，只查一次。
+      final fromA = await SameTitleFinder().find(
+        title: '总裁的替身娇妻（全集）',
+        sources: [sourceA, sourceB, sourceC],
+        search: search,
+        excludeSourceId: 'mod-a',
+      );
+      expect(searches, 3);
+      expect(
+        fromA.matches.map((match) => match.source.id),
+        ['mod-b', 'mod-c'],
+      );
+      expect(fromA.fromCache, isFalse);
+
+      // 由 B 模組入去同一套劇：命中同一個快取，唔再查；唔列 B，
+      // 其餘同 A 頁一致（A、C）。
+      final fromB = await SameTitleFinder().find(
+        title: '总裁的替身娇妻（短剧）',
+        sources: [sourceA, sourceB, sourceC],
+        search: search,
+        excludeSourceId: 'mod-b',
+      );
+      expect(searches, 3);
+      expect(fromB.fromCache, isTrue);
+      expect(
+        fromB.matches.map((match) => match.source.id),
+        ['mod-a', 'mod-c'],
+      );
+      // 兩次查詢字串相同：唔同寫法嘅原始標題唔會查出唔同結果。
+      expect(seenQueries, {'总裁的替身娇妻'});
+    });
+
+    test('newly installed source triggers a refetch', () async {
+      var searches = 0;
+      Future<CatalogPage> search(String sourceId, String query) async {
+        searches++;
+        return CatalogPage([
+          Drama(id: '$sourceId:1', source: sourceId, title: '总裁的替身娇妻'),
+        ]);
+      }
+
+      final first = await SameTitleFinder().find(
+        title: '总裁的替身娇妻',
+        sources: [sourceA],
+        search: search,
+      );
+      expect(searches, 1);
+      expect(first.matches, hasLength(1));
+
+      final second = await SameTitleFinder().find(
+        title: '总裁的替身娇妻',
+        sources: [sourceA, sourceB],
+        search: search,
+      );
+      expect(searches, 3);
+      expect(
+        second.matches.map((match) => match.source.id),
+        ['mod-a', 'mod-b'],
+      );
+    });
+
+    test('removed source is filtered out of a cached result', () async {
+      var searches = 0;
+      Future<CatalogPage> search(String sourceId, String query) async {
+        searches++;
+        return CatalogPage([
+          Drama(id: '$sourceId:1', source: sourceId, title: '总裁的替身娇妻'),
+        ]);
+      }
+
+      await SameTitleFinder().find(
+        title: '总裁的替身娇妻',
+        sources: [sourceA, sourceB],
+        search: search,
+      );
+      expect(searches, 2);
+
+      final afterRemoval = await SameTitleFinder().find(
+        title: '总裁的替身娇妻',
+        sources: [sourceA],
+        search: search,
+      );
+      expect(searches, 2);
+      expect(afterRemoval.fromCache, isTrue);
+      expect(
+        afterRemoval.matches.map((match) => match.source.id),
+        ['mod-a'],
+      );
     });
   });
 }

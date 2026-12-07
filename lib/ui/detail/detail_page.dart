@@ -1851,14 +1851,13 @@ class _DetailPageState extends State<DetailPage> {
 
   /// 跨模組同名劇候選源：已安裝＋已啟用嘅短劇模組（store.sources
   /// 已經按 allowsSource 過濾：已安裝、已啟用、綠色模式合規），
-  /// 有搜尋能力先問，唔問當前源。來源一律由模組申報決定，唔寫死。
+  /// 有搜尋能力先問。包括目前模組，等快取一次過覆蓋全部模組；
+  /// 目前模組由 SameTitleFinder 喺顯示嗰陣先濾走（excludeSourceId），
+  /// 唔喺度排除，否則唔同模組入去嘅快取 key／結果唔一致。
+  /// 來源一律由模組申報決定，唔寫死。
   List<SourceSite> get _sameTitleSources {
-    final current = _details?.drama.source ?? widget.drama.source;
     return widget.store.sources
-        .where(
-          (site) =>
-              site.shortDrama && site.onlineSearch && site.id != current,
-        )
+        .where((site) => site.shortDrama && site.onlineSearch)
         .toList();
   }
 
@@ -1901,6 +1900,9 @@ class _DetailPageState extends State<DetailPage> {
             repository.catalog(sourceId, query: query, page: 1),
         // 漸進式：搜尋先出劇名，集數逐個開詳情頁背景補，補到邊顯示邊。
         detail: (drama) => repository.detail(drama),
+        // 目前模組唔列自己，但查詢同快取覆蓋全部模組，等唔同模組
+        // 入去見到同一批其餘結果。
+        excludeSourceId: drama.source,
         onProgress: (progress) {
           if (!mounted || generation != _sameTitleGeneration) return;
           setState(() {
