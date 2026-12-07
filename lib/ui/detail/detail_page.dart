@@ -176,8 +176,10 @@ const _pad = _Metrics(
   follow: 44,
 );
 
-/// ⇄ 下拉選單入面唔係跳去詳情頁嘅選項：開搜尋頁（原有行為）／刷新最新集數。
-enum _SwapMenuAction { search, refresh }
+/// ⇄ 下拉選單入面唔係跳去詳情頁嘅選項：而家只剩刷新最新集數。
+/// 「換其他站源」（開搜尋頁）已經刪走：短劇頁唔再經呢度開搜尋頁；
+/// 非短劇頁保留原有行為，撳 ⇄ 直接開搜尋頁，唔經下拉選單。
+enum _SwapMenuAction { refresh }
 
 class DetailPage extends StatefulWidget {
   const DetailPage({
@@ -707,15 +709,16 @@ class _DetailPageState extends State<DetailPage> {
           : null,
       actions: [
         if (glass) ...[
-          Builder(
-            builder: (buttonContext) => GlassCircleButton(
-              icon: Icons.swap_horiz_rounded,
-              tooltip: zh('换其他站源'),
-              onPressed: details.drama.title.trim().isEmpty
-                  ? null
-                  : () => unawaited(_onSwapPressed(buttonContext, details)),
+          if (_showSwapIcon(details))
+            Builder(
+              builder: (buttonContext) => GlassCircleButton(
+                icon: Icons.swap_horiz_rounded,
+                tooltip: _swapTooltip(details),
+                onPressed: details.drama.title.trim().isEmpty
+                    ? null
+                    : () => unawaited(_onSwapPressed(buttonContext, details)),
+              ),
             ),
-          ),
           const SizedBox(width: 8),
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -726,15 +729,16 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ),
         ] else ...[
-          Builder(
-            builder: (buttonContext) => IconButton(
-              tooltip: zh('换其他站源'),
-              onPressed: details.drama.title.trim().isEmpty
-                  ? null
-                  : () => unawaited(_onSwapPressed(buttonContext, details)),
-              icon: const Icon(Icons.swap_horiz_rounded),
+          if (_showSwapIcon(details))
+            Builder(
+              builder: (buttonContext) => IconButton(
+                tooltip: _swapTooltip(details),
+                onPressed: details.drama.title.trim().isEmpty
+                    ? null
+                    : () => unawaited(_onSwapPressed(buttonContext, details)),
+                icon: const Icon(Icons.swap_horiz_rounded),
+              ),
             ),
-          ),
           IconButton(
             tooltip: zh('更新剧集信息'),
             onPressed: details.loading ? null : _refresh,
@@ -1839,6 +1843,31 @@ class _DetailPageState extends State<DetailPage> {
         .toList();
   }
 
+  bool _isShortDrama(DramaDetails details) =>
+      SourceSite.byId(details.drama.source).shortDrama;
+
+  /// ⇄ icon 嘅 tooltip：短劇頁開嘅係同名劇下拉選單，非短劇頁
+  /// 撳落去開搜尋頁，兩邊講法唔同。字串用簡體原文，經 zh() 跟
+  /// app 繁簡設定轉換。
+  String _swapTooltip(DramaDetails details) =>
+      _isShortDrama(details) ? zh('同名剧集') : zh('换其他站源');
+
+  /// 短劇詳情頁嘅 ⇄ icon 係咪顯示：只喺同名查詢完成、而且確實
+  /// 有其他模組同名劇嗰陣先顯示。查詢未完成（_sameTitle 仲係
+  /// null，或者 _sameTitleKey 唔係而家呢套劇）一律唔顯示，唔好
+  /// 未查完就閃現／消失；查完冇結果就繼續隱藏。換劇嗰陣
+  /// _loadSameTitle 會先將舊快照清走（key 唔同），唔會攞舊劇
+  /// 嘅結果頂住新劇個 icon。非短劇詳情頁（影視／漫畫／小說
+  /// 等）唔經同名查詢，保留原有行為——icon 照顯示。
+  bool _showSwapIcon(DramaDetails details) {
+    if (!_isShortDrama(details)) return true;
+    final drama = details.drama;
+    final key = '${drama.source}\n${drama.title.trim()}';
+    return _sameTitle != null &&
+        _sameTitleKey == key &&
+        _sameTitle!.matches.isNotEmpty;
+  }
+
   /// 查跨模組同名劇：快取新鮮（30 分鐘 TTL）直接用，過期自動重查；
   /// [force] 跳過快取（下拉刷新／刷新掣／展開時過期重查用）。
   /// 個別模組出錯／逾時由 SameTitleFinder 內部吞掉，唔阻詳情頁。
@@ -1914,7 +1943,8 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  /// ⇄ icon 原行為：開搜尋頁（預填劇名），喺搜尋頁揀站源再搵同一套劇。
+  /// 非短劇詳情頁 ⇄ icon 嘅原行為：開搜尋頁（預填劇名），喺搜尋頁
+  /// 揀站源再搵同一套劇。短劇頁唔再用呢個入口。
   void _openSourceSearch(DramaDetails details) {
     if (details.drama.title.trim().isEmpty) return;
     openPage<void>(
@@ -1927,19 +1957,24 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  /// 撳 ⇄：有同名劇就喺掣底下彈下拉選單——頂部保留原有「换其他站源」
-  /// 入口（開搜尋頁），其後列出各模組同名劇（模組名＋最新集數＋
-  /// 新鮮度），撳任何一項跳去嗰個模組嘅詳情頁；最底可刷新最新集數。
-  /// 冇同名劇（未查到／唔係短劇／查唔到）維持原樣，直接開搜尋頁，
-  /// 唔彈空選單。選單開住嗰陣快照過期會背景重查，舊數字繼續顯示住先。
+  /// 撳 ⇄：短劇頁先查同名劇——有同名劇先彈下拉選單，列出各模組
+  /// 同名劇（模組名＋最新集數＋新鮮度），撳任何一項跳去嗰個模組
+  /// 嘅詳情頁；最底可刷新最新集數。「換其他站源」（開搜尋頁）
+  /// 已經由下拉頂部刪走。冇同名劇嗰陣 icon 根本唔顯示，唔會彈
+  /// 空選單；呢度 matches 為空只係防禦，直接唔做嘢，唔開搜尋頁。
+  /// 非短劇詳情頁保留原有行為，直接開搜尋頁，唔經下拉選單。
+  /// 選單開住嗰陣快照過期會背景重查，舊數字繼續顯示住先。
   Future<void> _onSwapPressed(
     BuildContext buttonContext,
     DramaDetails details,
   ) async {
+    if (!_isShortDrama(details)) {
+      _openSourceSearch(details);
+      return;
+    }
     final snapshot = _sameTitle;
     final matches = snapshot?.matches ?? const <SameTitleMatch>[];
     if (matches.isEmpty) {
-      _openSourceSearch(details);
       return;
     }
     if (snapshot!.isStale) unawaited(_loadSameTitle(force: true));
@@ -1962,17 +1997,6 @@ class _DetailPageState extends State<DetailPage> {
       context: context,
       position: position,
       items: [
-        PopupMenuItem<Object>(
-          value: _SwapMenuAction.search,
-          child: Row(
-            spacing: 10,
-            children: [
-              const Icon(Icons.swap_horiz_rounded, size: 20),
-              Text(zh('换其他站源')),
-            ],
-          ),
-        ),
-        const PopupMenuDivider(),
         for (final match in matches)
           PopupMenuItem<Object>(
             value: match,
@@ -2024,9 +2048,7 @@ class _DetailPageState extends State<DetailPage> {
       ],
     );
     if (!mounted || selected == null) return;
-    if (selected == _SwapMenuAction.search) {
-      _openSourceSearch(details);
-    } else if (selected == _SwapMenuAction.refresh) {
+    if (selected == _SwapMenuAction.refresh) {
       unawaited(_loadSameTitle(force: true));
     } else if (selected is SameTitleMatch) {
       _openSameTitle(selected);
