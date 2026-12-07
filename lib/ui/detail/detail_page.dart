@@ -10,6 +10,7 @@ import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../maccms_sources.dart';
 import '../../models.dart';
+import '../../same_title.dart';
 import '../../store_gate.dart';
 import '../app_scope.dart';
 import '../redeem_dialog.dart';
@@ -23,6 +24,7 @@ import '../search/search_page.dart';
 import '../shell/app_shell.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/drama_open.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/glass.dart';
 import '../widgets/horizontal_scroll_bar.dart';
@@ -36,6 +38,7 @@ import '../widgets/self_heal.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_view.dart';
 import 'actor_catalog_page.dart';
+import 'same_title_strip.dart';
 import 'season_strip.dart';
 import 'television_detail.dart';
 
@@ -201,6 +204,13 @@ class _DetailPageState extends State<DetailPage> {
   var _currentEpisode = GlobalKey();
   String _keyedDrama = '';
   bool _expanded = false;
+  // 跨模組同名劇：查到嘅快照＋展開狀態；快照過期（30 分鐘 TTL）時
+  // 展開／手動刷新會背景重查，舊數字繼續顯示住先。
+  SameTitleSnapshot? _sameTitle;
+  bool _sameTitleLoading = false;
+  bool _sameTitleExpanded = false;
+  String _sameTitleKey = '';
+  int _sameTitleGeneration = 0;
   final _played = <Object>{};
   final _groupKeys = <GlobalKey>[];
   PageController? _groupPager;
@@ -226,6 +236,7 @@ class _DetailPageState extends State<DetailPage> {
       widget.store,
       widget.drama,
     )..addListener(_detailsChanged);
+    unawaited(_loadSameTitle());
   }
 
   @override
@@ -262,6 +273,8 @@ class _DetailPageState extends State<DetailPage> {
   Future<void> _refresh() async {
     final details = _details!;
     await details.load();
+    // 下拉刷新同時重查跨模組同名劇最新集數（跳過快取，背景跑）。
+    unawaited(_loadSameTitle(force: true));
     if (!mounted || details.error == null || details.episodes.isEmpty) return;
     ScaffoldMessenger.of(
       context,
@@ -307,6 +320,9 @@ class _DetailPageState extends State<DetailPage> {
     final seasons = _details!.seasons;
     _handle?.session.syncSeasons(seasons);
     _watched?.session.syncSeasons(seasons);
+    // 換季／換劇（標題變咗）先重查同名劇；淨係集數更新唔重查。
+    final key = '${_details!.drama.source}\n${_details!.drama.title.trim()}';
+    if (key != _sameTitleKey) unawaited(_loadSameTitle());
     _preopen();
     unawaited(_autoplay());
   }
@@ -852,6 +868,13 @@ class _DetailPageState extends State<DetailPage> {
                   child: _seasonRow(details, m),
                 ),
               ),
+            if (_sameTitle != null && _sameTitle!.matches.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                  child: _sameTitleRow(m),
+                ),
+              ),
             if (details.episodes.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -1023,6 +1046,11 @@ class _DetailPageState extends State<DetailPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: _seasonRow(details, m),
+          ),
+        if (_sameTitle != null && _sameTitle!.matches.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _sameTitleRow(m),
           ),
         FadeSwitcher(alignment: Alignment.topCenter, child: episodeList),
       ],
@@ -1818,6 +1846,103 @@ class _DetailPageState extends State<DetailPage> {
     _handle?.dispose();
     _handle = null;
     await details.selectSeason(season);
+  }
+
+  /// 跨模組同名劇候選源：已安裝＋已啟用嘅短劇模組（store.sources
+  /// 已經按 allowsSource 過濾：已安裝、已啟用、綠色模式合規），
+  /// 有搜尋能力先問，唔問當前源。來源一律由模組申報決定，唔寫死。
+  List<SourceSite> get _sameTitleSources {
+    final current = _details?.drama.source ?? widget.drama.source;
+    return widget.store.sources
+        .where(
+          (site) =>
+              site.shortDrama && site.onlineSearch && site.id != current,
+        )
+        .toList();
+  }
+
+  /// 查跨模組同名劇：快取新鮮（30 分鐘 TTL）直接用，過期自動重查；
+  /// [force] 跳過快取（下拉刷新／刷新掣／展開時過期重查用）。
+  /// 個別模組出錯／逾時由 SameTitleFinder 內部吞掉，唔阻詳情頁。
+  Future<void> _loadSameTitle({bool force = false}) async {
+    final details = _details;
+    if (details == null) return;
+    final drama = details.drama;
+    final title = drama.title.trim();
+    if (title.isEmpty ||
+        !SourceSite.byId(drama.source).shortDrama ||
+        !details.allowed) {
+      return;
+    }
+    final key = '${drama.source}\n$title';
+    if (!force &&
+        key == _sameTitleKey &&
+        _sameTitle != null &&
+        !_sameTitle!.isStale) {
+      return;
+    }
+    final sources = _sameTitleSources;
+    if (sources.isEmpty) return;
+    final repository = AppScope.of(context).repository;
+    final generation = ++_sameTitleGeneration;
+    if (mounted) {
+      setState(() {
+        _sameTitleLoading = true;
+        if (key != _sameTitleKey) _sameTitle = null;
+      });
+    }
+    try {
+      final snapshot = await SameTitleFinder().find(
+        title: title,
+        sources: sources,
+        search: (sourceId, query) =>
+            repository.catalog(sourceId, query: query, page: 1),
+        force: force,
+      );
+      if (!mounted || generation != _sameTitleGeneration) return;
+      setState(() {
+        _sameTitleKey = key;
+        _sameTitle = snapshot;
+        _sameTitleLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _sameTitleGeneration) return;
+      setState(() => _sameTitleLoading = false);
+    }
+  }
+
+  void _toggleSameTitle() {
+    final expanded = !_sameTitleExpanded;
+    setState(() => _sameTitleExpanded = expanded);
+    // 展開嗰陣快取已過期，背景重查並更新顯示（舊數字繼續顯示住先）。
+    if (expanded && _sameTitle != null && _sameTitle!.isStale) {
+      unawaited(_loadSameTitle(force: true));
+    }
+  }
+
+  void _openSameTitle(SameTitleMatch match) {
+    if (openDramaSearchIfMarked(context, widget.store, match.drama) != null) {
+      return;
+    }
+    openPage<void>(
+      context,
+      (_) => DetailPage(store: widget.store, drama: match.drama),
+    );
+  }
+
+  Widget _sameTitleRow(_Metrics m) {
+    final snapshot = _sameTitle!;
+    return SameTitleStrip(
+      snapshot: snapshot,
+      loading: _sameTitleLoading,
+      expanded: _sameTitleExpanded,
+      metaSize: m.meta,
+      tagSize: m.tag,
+      sectionSize: m.section,
+      onToggle: _toggleSameTitle,
+      onRefresh: () => unawaited(_loadSameTitle(force: true)),
+      onOpen: _openSameTitle,
+    );
   }
 
   Widget _groupChip(DramaDetails details, _Metrics m, int group) => _GroupChip(
