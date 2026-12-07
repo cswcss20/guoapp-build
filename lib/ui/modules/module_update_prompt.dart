@@ -26,19 +26,27 @@ Future<void> checkModuleUpdatesAtStartup(
   final preferences = ModuleUpdatePreferences(store.preferences);
   final List<ModuleUpdate> updates;
   try {
+    final gate = StoreGate(store, repository);
+    // 加密模組要核心有密鑰先讀到 manifest/版本；啟動檢查行喺
+    // syncEngine.start() 之前，唔先傳已存密鑰，加密模組版本會
+    // 係空而俾誤判成全部可更新。applyStoredModuleKey 唔上網、
+    // 失敗靜默，start() 之後再傳一次亦無妨。
+    await gate.applyStoredModuleKey();
     final installed = await repository.modules();
     if (installed.isEmpty) {
       _checked = true;
       return;
     }
-    final gate = StoreGate(store, repository);
     final entries = (await gate.fetchIndex()).entries;
     // 先刷新權益快取，限制級更新唔會俾舊快取誤濾。
     await gate.refreshEntitlements();
     updates = availableModuleUpdates(
       installed,
       entries,
-      preferences.ignored,
+      // 「稍後」略過嘅批次同「不再提醒」一樣唔入啟動提示；
+      // 商店出再新版（版本唔同）先再提。模組頁一鍵更新唔受
+      // snooze 影響，嗰邊只尊重 ignored。
+      {...preferences.snoozed, ...preferences.ignored},
     ).where((update) => gate.canDownload(update.latest)).toList();
     _checked = true;
   } catch (_) {
@@ -112,6 +120,10 @@ Future<void> checkModuleUpdatesAtStartup(
   try {
     if (choice == _ModuleUpdateChoice.ignore) {
       await preferences.ignore(updates);
+    } else if (choice == _ModuleUpdateChoice.later || choice == null) {
+      // 「稍後」或撳出對話框外關閉：記低呢批版本，下次開 app
+      // 唔再彈同一批；商店出再新版先再提。
+      await preferences.snooze(updates);
     } else if (choice == _ModuleUpdateChoice.update) {
       messenger.showSnackBar(
         SnackBar(content: Text(zh('正在更新 ${updates.length} 个站源'))),

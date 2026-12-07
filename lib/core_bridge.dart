@@ -284,6 +284,23 @@ abstract class AppRepository {
     Map<String, dynamic> payload,
   ) async => throw AppFailure('当前版本不支持站源账号验证');
 
+  /// 掃碼登入（模組 manifest auth type='qr'）：三步直接對應模組
+  /// JS 頂層 export authQr/authQrPoll/authQrCancel（Go 核心經
+  /// QrAuthProvider 調用，唔經 account 轉發）。
+  /// authQr 回 {image, token, expiresInSec, hint?}；
+  /// authQrPoll 回 {status, cookies?, account?, message?}；
+  /// authQrCancel 取消未完成的掃碼（模組未導出時核心吞錯回 ok）。
+  Future<Map<String, dynamic>> authQr(String source) async =>
+      throw AppFailure('当前版本不支持扫码登录');
+  Future<Map<String, dynamic>> authQrPoll(
+    String source,
+    String token,
+  ) async => throw AppFailure('当前版本不支持扫码登录');
+  Future<Map<String, dynamic>> authQrCancel(
+    String source,
+    String token,
+  ) async => throw AppFailure('当前版本不支持扫码登录');
+
   /// 拉取站源模組站方個人收藏列表的一頁（library 能力），供追劇
   /// 同步引擎逐頁拉齊後與本地收藏做 diff 合併。
   Future<CatalogPage> libraryItems(
@@ -853,6 +870,20 @@ class NativeRepository extends AppRepository {
       'account': payload,
     });
   }
+
+  @override
+  Future<Map<String, dynamic>> authQr(String source) => _call({
+    'action': 'authQr',
+    'source': source,
+  });
+
+  @override
+  Future<Map<String, dynamic>> authQrPoll(String source, String token) =>
+      _call({'action': 'authQrPoll', 'source': source, 'token': token});
+
+  @override
+  Future<Map<String, dynamic>> authQrCancel(String source, String token) =>
+      _call({'action': 'authQrCancel', 'source': source, 'token': token});
 
   @override
   Future<CatalogPage> libraryItems(

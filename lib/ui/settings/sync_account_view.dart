@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../local_store.dart';
@@ -5,14 +7,17 @@ import '../../sync_engine.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../redeem_dialog.dart';
+import '../trial_prompts.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 import '../widgets/group_card.dart';
 
 /// 帳號同步頁（+160 簡化版）：未登入只顯示登入/註冊表單（連
-/// 「忘記密碼」重設表單）；已登入顯示帳號卡（用戶名＋贊助狀態）、
-/// 同步卡同登出。配對碼、設定碼、設定登入密碼同伺服器地址編輯
-/// 已全部移除。
+/// 「忘記密碼」重設表單）；已登入顯示帳號卡（用戶名＋贊助狀態＋
+/// 試用期剩餘日數）、同步卡同登出。配對碼、設定碼、設定登入密碼
+/// 同伺服器地址編輯已全部移除。試用期內顯示「試用期剩餘 X 天」，
+/// 到期後唔顯示；試用提示（註冊成功 / 到期 / 剩 1 日）見
+/// trial_prompts.dart。
 class SyncAccountView extends StatelessWidget {
   const SyncAccountView({super.key, required this.store});
   final LocalStore store;
@@ -282,15 +287,38 @@ class _LoginFormState extends State<_LoginForm> {
   );
 }
 
-/// 已登入：帳號卡＋同步卡＋登出。
-class _LoggedIn extends StatelessWidget {
+/// 已登入：帳號卡＋同步卡＋登出。首次顯示時彈試用提示：
+/// 啱啱註冊成功就話俾用戶聽有 3 日試用；試用到期 / 剩 1 日
+/// 就彈對應提示（各只彈一次，見 trial_prompts.dart）。
+class _LoggedIn extends StatefulWidget {
   const _LoggedIn({required this.engine, required this.store});
   final SyncEngine engine;
   final LocalStore store;
 
   @override
+  State<_LoggedIn> createState() => _LoggedInState();
+}
+
+class _LoggedInState extends State<_LoggedIn> {
+  @override
+  void initState() {
+    super.initState();
+    // 用 post-frame，唔阻畫面本身顯示；build 入面唔做 side effect。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.engine.consumeJustRegistered()) {
+        unawaited(showTrialWelcomeDialog(context, widget.store));
+      }
+      unawaited(maybeShowTrialPrompts(context, widget.store));
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final engine = widget.engine;
+    final store = widget.store;
     final state = engine.state;
+    final trial = state.trialStatus;
     final counts = store.syncCounts();
     final username = state.username.isEmpty ? '同步帳號' : state.username;
     return Column(
@@ -304,6 +332,14 @@ class _LoggedIn extends StatelessWidget {
               title: username,
               subtitle: state.adultUnlocked ? '贊助狀態：已贊助' : '贊助狀態：未贊助',
             ),
+            // 試用期內顯示剩餘日數（經 SettingsTile 內部 zh() 跟繁簡）；
+            // 到期後 / 冇試用資料唔顯示。
+            if (trial.active)
+              SettingsTile(
+                icon: Icons.access_time_rounded,
+                title: '试用期',
+                subtitle: '试用期剩余 ${trial.daysLeft} 天',
+              ),
             if (!state.adultUnlocked)
               SettingsTile(
                 title: '輸入贊助碼',
@@ -381,9 +417,9 @@ class _LoggedIn extends StatelessWidget {
   }
 
   Future<void> _redeem(BuildContext context) async {
-    final unlocked = await showRedeemDialog(context, store);
+    final unlocked = await showRedeemDialog(context, widget.store);
     if (!unlocked) return;
-    await engine.refreshEntitlements();
+    await widget.engine.refreshEntitlements();
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
@@ -419,6 +455,6 @@ class _LoggedIn extends StatelessWidget {
         ],
       ),
     );
-    if (accepted == true) await engine.logout();
+    if (accepted == true) await widget.engine.logout();
   }
 }

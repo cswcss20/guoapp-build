@@ -53,6 +53,42 @@ void main() {
     expect(updates.single.latest, same(online));
   });
 
+  test('modules with unknown version are not offered updates', () {
+    // 冷啟動未傳密鑰時加密模組版本讀唔到（空）：版本未知 ≠ 有新版。
+    expect(
+      availableModuleUpdates(
+        [const SourceModule(id: 'example', name: '示例')],
+        [entry('1.0.1')],
+        {},
+      ),
+      isEmpty,
+    );
+  });
+
+  test('snoozed versions persist independently of ignored', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    await ModuleUpdatePreferences(preferences).snooze([
+      ModuleUpdate(installed, entry('1.0.1')),
+    ]);
+    final snoozed = ModuleUpdatePreferences(preferences).snoozed;
+    expect(snoozed, {'example': '1.0.1'});
+    expect(ModuleUpdatePreferences(preferences).ignored, isEmpty);
+    // 同一批版本唔再提，商店出再新版先再提（啟動提示以
+    // {...snoozed, ...ignored} 作為排除表傳入）。
+    expect(
+      availableModuleUpdates([installed], [entry('1.0.1')], snoozed),
+      isEmpty,
+    );
+    expect(
+      availableModuleUpdates([installed], [entry('1.0.2')], snoozed)
+          .single
+          .latest
+          .version,
+      '1.0.2',
+    );
+  });
+
   test('ignoring one version does not suppress a later version', () {
     expect(
       availableModuleUpdates([installed], [entry('1.0.1')], {

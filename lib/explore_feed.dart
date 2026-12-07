@@ -154,15 +154,25 @@ class ExploreFeed extends ChangeNotifier {
 
   int? rankIn(CatalogCategory tab, Drama drama) => _rankings[tab.id]?[drama.id];
 
+  /// The resume 「继续观看」 hero pick: the most recent history
+  /// entry for this source. Anchored to the first tab; when the
+  /// heroMode setting is 'resume' it also anchors to the first
+  /// real category tab (the landing tab), where it takes
+  /// precedence over the featured hero (see [featuredIn]). With
+  /// no history entry it returns null and the featured hero shows
+  /// instead, so 'resume' mode never leaves the top empty.
   WatchEntry? resumeIn(CatalogCategory tab) {
     final source = this.source;
     final tabs = this.tabs;
-    if (!store.heroResume ||
-        source == null ||
-        tabs.isEmpty ||
-        tab.id != tabs.first.id) {
+    if (!store.heroResume || source == null || tabs.isEmpty) {
       return null;
     }
+    final firstCategory = _catalog?.categories.firstOrNull;
+    final anchored = tab.id == tabs.first.id ||
+        (store.heroMode == 'resume' &&
+            firstCategory != null &&
+            tab.id == firstCategory.id);
+    if (!anchored) return null;
     return store.history
         .where((entry) => entry.drama.source == source.id)
         .firstOrNull;

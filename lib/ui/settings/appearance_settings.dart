@@ -207,6 +207,25 @@ class AppearanceSettings extends StatelessWidget {
                     saveSetting(context, () => store.setHeroFeatured(value)),
               ),
               const Divider(indent: 16, endIndent: 16),
+              SettingsTile(
+                title: '进入模块时顶部显示',
+                subtitle: heroModes[store.heroMode] ?? heroModes['featured']!,
+                onTap: () async {
+                  final selection = await showOptionDialog(
+                    context,
+                    title: '进入模块时顶部显示',
+                    options: heroModes,
+                    selected: store.heroMode,
+                  );
+                  if (selection != null && context.mounted) {
+                    await saveSetting(
+                      context,
+                      () => store.setHeroMode(selection),
+                    );
+                  }
+                },
+              ),
+              const Divider(indent: 16, endIndent: 16),
               SwitchTile(
                 title: '在主页显示模糊封面按钮',
                 subtitle: '发现页站源按钮左边显示眼睛按钮，点一下模糊封面，再点恢复',

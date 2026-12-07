@@ -49,6 +49,12 @@ import MediaPlayer
         }
         let arguments = call.arguments as? [String: Any]
         switch call.method {
+        case "stableDeviceId":
+          // identifierForVendor：同一供應商名下有 app 留喺機就
+          // 重裝不變；全部供應商 app 刪晒會變。攞唔到回 nil，
+          // Dart 側退回 deviceId。
+          result(UIDevice.current.identifierForVendor?.uuidString)
+          return
         case "getBrightness":
           result(self.screen.map { Double($0.brightness) })
           return

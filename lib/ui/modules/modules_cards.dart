@@ -143,7 +143,7 @@ ButtonStyle _cardButton(ColorScheme colors, {bool primary = false}) =>
       foregroundColor: primary ? colors.onPrimaryContainer : null,
     );
 
-/// 按模組 manifest auth 申報決定登入入口：browser/form/captcha
+/// 按模組 manifest auth 申報決定登入入口：browser/form/captcha/qr
 /// 各出對應掣；冇申報行舊模組 fallback（見 effectiveAuth）。
 /// 冇 account 能力或冇登入方式時回 null（唔出入口）。
 Widget? _loginEntry(
@@ -161,6 +161,14 @@ Widget? _loginEntry(
             label: auth.entryLabel,
           )
         : null;
+  }
+  if (auth.isQr) {
+    return QrAuthButton(
+      source: module.id,
+      style: style,
+      label: auth.entryLabel,
+      onSaved: onSaved,
+    );
   }
   if (auth.isForm) {
     return ModuleFormLoginButton(

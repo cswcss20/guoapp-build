@@ -466,6 +466,20 @@ type AccountProvider interface {
 	Account(ctx context.Context, command string, payload json.RawMessage) (any, error)
 }
 
+// QrAuthProvider 是模組申報的掃碼登入能力（manifest auth
+// type='qr'，跟 AccountProvider 同屬 "account" 能力）：
+// AuthQr 取二維碼（回 {image, token, expiresInSec, hint}），
+// AuthQrPoll 輪詢掃碼狀態（回 {status, cookies, account,
+// message}），AuthQrCancel 取消未完成的掃碼（可選，模組未導出
+// 時由核心吞掉錯誤、唔影響關閉流程）。三者直接對應模組
+// JS 頂層 export authQr/authQrPoll/authQrCancel，唔經
+// account(command, payload) 轉發。
+type QrAuthProvider interface {
+	AuthQr(ctx context.Context) (map[string]any, error)
+	AuthQrPoll(ctx context.Context, token string) (map[string]any, error)
+	AuthQrCancel(ctx context.Context, token string) error
+}
+
 // LibraryProvider 是模組申報的站方個人收藏能力（manifest capability
 // "library"）：LibraryItems 分頁回傳站方收藏列表（kind 區分
 // favorites 等收藏種類），供前端同步引擎合併入本地追劇；

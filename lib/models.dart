@@ -50,7 +50,9 @@ class LibraryKind {
 /// 形態——'browser' 瀏覽器登入（url 登入頁、saveMode
 /// 'auto'/'manual'、bridge 保存後登記橋接與否）、'form' 表格
 /// 登入（fields 申報欄位，值經 sourceAccount('login', ...) 交
-/// 模組）、'captcha' 滑塊驗證碼登入（registerUrl 可選註冊頁）。
+/// 模組）、'captcha' 滑塊驗證碼登入（registerUrl 可選註冊頁）、
+/// 'qr' 掃碼登入（模組出 authQr/authQrPoll/authQrCancel，
+/// app 彈二維碼對話框輪詢，確認後經 setCookies 寫回模組）。
 class ModuleAuth {
   const ModuleAuth({
     required this.type,
@@ -91,10 +93,15 @@ class ModuleAuth {
   bool get isBrowser => type == 'browser';
   bool get isForm => type == 'form';
   bool get isCaptcha => type == 'captcha';
-  bool get isValid => isBrowser || isCaptcha || (isForm && fields.isNotEmpty);
+  bool get isQr => type == 'qr';
+  bool get isValid =>
+      isBrowser || isCaptcha || isQr || (isForm && fields.isNotEmpty);
   bool get autoSave => saveMode == 'auto';
-  String get entryLabel =>
-      label.isNotEmpty ? label : (autoSave ? '浏览器验证' : '登录');
+  String get entryLabel => label.isNotEmpty
+      ? label
+      : isQr
+      ? '扫码登录'
+      : (autoSave ? '浏览器验证' : '登录');
 }
 
 /// 表格登入的一個欄位申報：id 是交畀模組的 payload key，

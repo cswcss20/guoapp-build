@@ -15,6 +15,37 @@ class AppDevice {
   static var _phoneMode = false;
   static var _orientation = PlayerOrientation.auto;
   static PlayerOrientation? _heldOrientation;
+  static Future<String?>? _stableDeviceIdFuture;
+
+  /// 平台穩定裝置 ID：Android 用 ANDROID_ID（Settings.Secure），
+  /// iOS 用 identifierForVendor。兩者重裝後不變（Android 恢復出廠
+  /// 設定、iOS 刪晒同一供應商嘅 app 先會變），用嚟做 3 日試用
+  /// 防濫用嘅裝置鍵，唔似現有 deviceId 咁重裝就再生。
+  /// Windows/macOS 冇對等平台 ID，回 null，呼叫方用現有
+  /// deviceId 頂住。結果喺今次啟動內快取；攞唔到回 null，唔拋錯。
+  static Future<String?> stableDeviceId() {
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return Future<String?>.value();
+    }
+    return _stableDeviceIdFuture ??= _fetchStableDeviceId();
+  }
+
+  static Future<String?> _fetchStableDeviceId() async {
+    try {
+      final id = await channel
+          .invokeMethod<String>('stableDeviceId')
+          .timeout(const Duration(seconds: 2));
+      if (id == null || id.isEmpty) return null;
+      return id;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    } on TimeoutException {
+      return null;
+    }
+  }
 
   static Future<AppDevice> detect({
     AppDevice fallback = const AppDevice(),

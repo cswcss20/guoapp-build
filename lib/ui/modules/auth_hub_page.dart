@@ -11,6 +11,7 @@ import '../widgets/page_header.dart';
 import '../widgets/skeleton.dart';
 import 'browser_auth_view.dart';
 import 'module_form_login_view.dart';
+import 'module_qr_login_view.dart';
 
 /// 登入與驗證中心：集中列出所有申報咗登入/驗證能力嘅已安裝模組，
 /// 唔使喺幾十個模組入面逐個搵登入入口。清單完全跟 manifest
@@ -275,6 +276,7 @@ String _authTypeLabel(SourceModule module) {
   if (auth == null) return '';
   if (auth.isCaptcha) return '驗證碼登入';
   if (auth.isForm) return '帳號密碼登入';
+  if (auth.isQr) return '掃碼登入';
   return auth.autoSave ? '瀏覽器驗證登入' : '瀏覽器登入';
 }
 
@@ -314,7 +316,9 @@ class _LoginCard extends StatelessWidget {
               backgroundColor: colors.primaryContainer,
               foregroundColor: colors.onPrimaryContainer,
               child: Icon(
-                auth.isCaptcha
+                auth.isQr
+                    ? Icons.qr_code_scanner_rounded
+                    : auth.isCaptcha
                     ? Icons.qr_code_2_rounded
                     : auth.isForm
                     ? Icons.key_rounded
@@ -346,6 +350,15 @@ class _LoginCard extends StatelessWidget {
                             label: auth.entryLabel,
                           )
                         : null;
+                  } else if (auth.isQr) {
+                    button = QrAuthButton(
+                      source: module.id,
+                      label: done ? '重新登入' : auth.entryLabel,
+                      onSaved: () {
+                        LibraryLogin.invalidate(module.id);
+                        onSaved();
+                      },
+                    );
                   } else if (auth.isForm) {
                     button = ModuleFormLoginButton(
                       source: module.id,

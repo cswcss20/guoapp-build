@@ -46,6 +46,49 @@ func (engine *nativeEngine) sourceAccount(ctx context.Context, source, command s
 	return account.Account(ctx, command, payload)
 }
 
+// authQr 取掃碼登入二維碼：模組須申報 "account" 能力＋導出
+// authQr()，否則回 errNativeBuildSource（模組未導出函數時
+// 係 goja「模組未導出函數 authQr」錯誤）。
+func (engine *nativeEngine) authQr(ctx context.Context, source string) (any, error) {
+	p, ok := engine.downloader.provider(source)
+	if !ok {
+		return nil, errNativeBuildSource
+	}
+	qr, ok := providerAs[QrAuthProvider](p)
+	if !ok {
+		return nil, errNativeBuildSource
+	}
+	return qr.AuthQr(ctx)
+}
+
+// authQrPoll 輪詢掃碼狀態（token 由 authQr 回傳）。
+func (engine *nativeEngine) authQrPoll(ctx context.Context, source, token string) (any, error) {
+	p, ok := engine.downloader.provider(source)
+	if !ok {
+		return nil, errNativeBuildSource
+	}
+	qr, ok := providerAs[QrAuthProvider](p)
+	if !ok {
+		return nil, errNativeBuildSource
+	}
+	return qr.AuthQrPoll(ctx, token)
+}
+
+// authQrCancel 取消掃碼（模組未導出 authQrCancel 時吞掉錯誤，
+// 關閉對話框唔應因此失敗）。
+func (engine *nativeEngine) authQrCancel(ctx context.Context, source, token string) (any, error) {
+	p, ok := engine.downloader.provider(source)
+	if !ok {
+		return nil, errNativeBuildSource
+	}
+	qr, ok := providerAs[QrAuthProvider](p)
+	if !ok {
+		return nil, errNativeBuildSource
+	}
+	_ = qr.AuthQrCancel(ctx, token)
+	return map[string]any{"ok": true}, nil
+}
+
 // detailAction 執行模組申報的詳情頁自訂動作：來源由 drama id
 // 推斷（跟 libraryWrite 一致），動作標識經 input.Command 傳入。
 func (engine *nativeEngine) detailAction(ctx context.Context, input nativeInput) (any, error) {

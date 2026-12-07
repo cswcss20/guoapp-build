@@ -314,6 +314,38 @@ func (p *jsProvider) Account(ctx context.Context, command string, payload json.R
 	return result, p.call(ctx, "account", &result, command, payload)
 }
 
+// AuthQr 直接調模組頂層 export authQr()，取掃碼登入二維碼：
+// 回 {image: "data:image/png;base64,...", token, expiresInSec, hint?}。
+func (p *jsProvider) AuthQr(ctx context.Context) (map[string]any, error) {
+	var result map[string]any
+	if err := p.call(ctx, "authQr", &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// AuthQrPoll 直接調模組頂層 export authQrPoll(token)，回
+// {status: "pending"|"scanned"|"confirmed"|"expired"|"error",
+// cookies?: [{name, value, domain, path}], account?: {name?},
+// message?}。
+func (p *jsProvider) AuthQrPoll(
+	ctx context.Context,
+	token string,
+) (map[string]any, error) {
+	var result map[string]any
+	if err := p.call(ctx, "authQrPoll", &result, token); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// AuthQrCancel 直接調模組頂層 export authQrCancel(token)。
+// 模組未導出此函數（可選）時回錯，由上層吞掉。
+func (p *jsProvider) AuthQrCancel(ctx context.Context, token string) error {
+	var result any
+	return p.call(ctx, "authQrCancel", &result, token)
+}
+
 func (p *jsProvider) ResolveMedia(ctx context.Context, task Task) (ProviderMedia, error) {
 	var media jsMedia
 	if err := p.call(ctx, "resolveMedia", &media, task); err != nil {

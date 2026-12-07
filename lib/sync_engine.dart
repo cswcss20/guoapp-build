@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_device.dart';
 import 'app_http.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
@@ -28,6 +29,19 @@ class SyncEngine extends ChangeNotifier {
   bool _disposed = false;
   Timer? _debounce;
   Timer? _periodic;
+
+  /// 呢次啟動內啱啱註冊成功：帳號頁用嚟彈一次「註冊成功，
+  /// 3 日試用」提示（見 [consumeJustRegistered]）。只係
+  /// 註冊成功嗰陣先 set，登入 / 重設密碼唔 set。
+  bool _justRegistered = false;
+
+  /// 攞走「啱啱註冊成功」旗標（彈提示嗰陣用）：第一次回 true，
+  /// 之後回 false，確保註冊提示只彈一次。
+  bool consumeJustRegistered() {
+    if (!_justRegistered) return false;
+    _justRegistered = false;
+    return true;
+  }
 
   bool get busy => _busy;
   bool get authFailed => _authFailed;
@@ -146,6 +160,19 @@ class SyncEngine extends ChangeNotifier {
           TargetPlatform.fuchsia => 'Fuchsia',
         };
 
+  /// 平台穩定裝置 ID（3 日試用防濫用鍵）：Android ANDROID_ID、
+  /// iOS identifierForVendor；攞唔到或 Windows/macOS 冇平台
+  /// 穩定 ID 時用現有 deviceId 頂住（重裝會再生，防濫用較弱）。
+  /// 伺服器優先用 stableDeviceId，後備 deviceId。
+  Future<String> _stableDeviceId() async {
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      final stable = await AppDevice.stableDeviceId();
+      if (stable != null && stable.isNotEmpty) return stable;
+    }
+    return state.deviceId;
+  }
+
   /// 用帳號密碼登入（伺服器回 per-device token，之後照常 pull）。
   Future<void> login(String username, String password) =>
       _authenticate('/login', username, password);
@@ -155,7 +182,7 @@ class SyncEngine extends ChangeNotifier {
     if (!passwordMeetsPolicy(password)) {
       throw StateError(passwordPolicyHint);
     }
-    return _authenticate('/register', username, password);
+    return _authenticate('/register', username, password, isRegister: true);
   }
 
   /// 忘記密碼：用管理員發出嘅重設碼重設密碼，成功即當登入。
@@ -181,6 +208,7 @@ class SyncEngine extends ChangeNotifier {
           'resetCode': resetCode.trim(),
           'newPass' 'word': newPassword,
           'deviceId': state.deviceId,
+          'stableDeviceId': await _stableDeviceId(),
           'deviceName': _deviceName,
         },
       );
@@ -193,8 +221,9 @@ class SyncEngine extends ChangeNotifier {
   Future<void> _authenticate(
     String path,
     String username,
-    String password,
-  ) async {
+    String password, {
+    bool isRegister = false,
+  }) async {
     final name = username.trim();
     if (name.isEmpty) throw StateError('請輸入用戶名');
     if (password.isEmpty) throw StateError('請輸入密碼');
@@ -208,17 +237,24 @@ class SyncEngine extends ChangeNotifier {
           'username': name,
           'pass' 'word': password,
           'deviceId': state.deviceId,
+          'stableDeviceId': await _stableDeviceId(),
           'deviceName': _deviceName,
         },
       );
     } on StateError catch (failure) {
       throw StateError(_friendlyAuthError(failure.message, path));
     }
-    await _acceptToken(result, name);
+    await _acceptToken(result, name, isRegister: isRegister);
   }
 
   /// 登入/註冊/重設成功後嘅共同收尾：存 token、刷新權益、觸發同步。
-  Future<void> _acceptToken(Map<String, dynamic> result, String name) async {
+  /// [isRegister] 為 true（註冊成功）時 set 旗標，等帳號頁彈一次
+  /// 3 日試用提示；失敗唔 set。
+  Future<void> _acceptToken(
+    Map<String, dynamic> result,
+    String name, {
+    bool isRegister = false,
+  }) async {
     final token = result['token'] as String? ?? '';
     if (token.isEmpty) throw StateError('登入失敗，請稍後再試');
     await store.saveSyncState(
@@ -229,6 +265,7 @@ class SyncEngine extends ChangeNotifier {
       ),
     );
     _authFailed = false;
+    _justRegistered = isRegister;
     _refreshEntitlements();
     // 登入後攞帳號模組密鑰俾核心，加密模組先可用。
     unawaited(_gate.fetchModuleKey());
@@ -259,7 +296,8 @@ class SyncEngine extends ChangeNotifier {
   }
 
   /// 登出：清 token 同用戶名，本機資料保留（同舊解除配對一樣）。
-  /// 模組密鑰一併清除，加密模組即時變不可用。
+  /// 模組密鑰一併清除，加密模組即時變不可用。試用快取同提示
+  /// 去重標記一併清除，換帳號登入唔會沿用上個帳號嘅試用狀態。
   Future<void> logout() async {
     await store.saveSyncState(
       state.copyWith(
@@ -269,9 +307,13 @@ class SyncEngine extends ChangeNotifier {
         lastSyncAt: 0,
         adultUnlocked: false,
         moduleKey: '',
+        trialUntilMs: 0,
+        trialExpiredPromptShownForMs: 0,
+        trialOneDayPromptShownForMs: 0,
         lastError: '',
       ),
     );
+    _justRegistered = false;
     try {
       await repository.setModuleKey('');
     } catch (_) {}

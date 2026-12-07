@@ -39,6 +39,7 @@ const glassModes = {
   'standard': '标准（含实时模糊）',
   'lightweight': '轻量省电（关闭背景模糊）',
 };
+const heroModes = {'featured': '今日推荐', 'resume': '继续观看'};
 const autoCleanCacheLimits = {
   0: '关闭',
   256: '256 MB',
@@ -1216,6 +1217,14 @@ class LocalStore extends ChangeNotifier {
   bool get historyTab => _flag('historyTab', true);
   bool get heroResume => _flag('heroResume', true);
   bool get heroFeatured => _flag('heroFeatured', true);
+
+  /// 進入模組時首頁頂部 hero 顯示邊種：'featured' 今日推薦（預設，
+  /// 同舊行為一致）或 'resume' 繼續觀看。只決定優先次序，兩個
+  /// hero 各自嘅開關（heroResume／heroFeatured）仍然有效。
+  String get heroMode {
+    final value = _settings['heroMode'];
+    return heroModes.containsKey(value) ? value as String : 'featured';
+  }
   bool get pureBlack => _flag('pureBlack', false);
   String get glassMode {
     final value = _settings['glassMode'];
@@ -1728,6 +1737,9 @@ class LocalStore extends ChangeNotifier {
   Future<void> setHistoryTab(bool value) => _setting('historyTab', value);
   Future<void> setHeroResume(bool value) => _setting('heroResume', value);
   Future<void> setHeroFeatured(bool value) => _setting('heroFeatured', value);
+  Future<void> setHeroMode(String value) => heroModes.containsKey(value)
+      ? _setting('heroMode', value)
+      : Future.value();
   Future<void> setPureBlack(bool value) => _setting('pureBlack', value);
   Future<void> setGlassMode(String value) => glassModes.containsKey(value)
       ? _setting('glassMode', value)
@@ -2403,6 +2415,8 @@ class LocalStore extends ChangeNotifier {
         if (data['themeMode'] case final String mode) 'themeMode': mode,
         if (data['glassMode'] case final String gm when glassModes.containsKey(gm))
           'glassMode': gm,
+        if (data['heroMode'] case final String hm when heroModes.containsKey(hm))
+          'heroMode': hm,
         if (data['autoCleanCacheLimitMb'] case final num limit
             when autoCleanCacheLimits.containsKey(limit.toInt()))
           'autoCleanCacheLimitMb': limit.toInt(),

@@ -13,6 +13,7 @@ import '../../models.dart';
 import '../app_scope.dart';
 import '../modules/browser_auth_view.dart';
 import '../modules/module_form_login_view.dart';
+import '../modules/module_qr_login_view.dart';
 import '../settings/captcha_account_view.dart';
 import '../settings/settings_page.dart';
 import '../theme/motion.dart';
@@ -1471,6 +1472,12 @@ class PlaybackFailure extends StatelessWidget {
                         if (auth.isCaptcha) {
                           loggedIn =
                               await showCaptchaLogin(context, source) != null;
+                        } else if (auth.isQr) {
+                          final status = await showModuleQrLogin(
+                            context,
+                            source,
+                          );
+                          loggedIn = status != null && status['loggedIn'] == true;
                         } else if (auth.isForm) {
                           loggedIn =
                               await showModuleFormLogin(context, source) !=

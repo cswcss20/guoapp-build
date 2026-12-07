@@ -14,6 +14,7 @@ import 'diary_service.dart';
 import 'local_store.dart';
 import 'source_modules.dart';
 import 'sync_models.dart';
+import 'trial_status.dart';
 import 'zh_script.dart';
 
 /// 模組商店閘門（+159 起）：線上倉庫改經同步伺服器攞索引同檔案，
@@ -24,6 +25,11 @@ import 'zh_script.dart';
 ///
 /// 伺服器契約（hopeapp-sync-server，Bearer = 同步 token）：
 ///   GET  /entitlements            -> {adult: bool}
+///                                    試用帳號另附 trial 資料（見
+///                                    trial_status.dart：trial_until /
+///                                    trial_days_left / trial_expired
+///                                    或巢狀 trial map；到期後 adult
+///                                    應為 false）。
 ///   POST /redeem {code}           -> {adult: true} 或錯誤
 ///   GET  /store/index             -> module-store/index.json 形狀
 ///                                    + 每模組 locked bool
@@ -100,13 +106,37 @@ class StoreGate {
       store.saveSyncState(store.syncState.copyWith(adultUnlocked: value));
 
   /// 由伺服器刷新權益快取。失敗靜默保留舊快取（離線照樣顯示
-  /// 鎖定狀態；真正下載以伺服器 403 為準）。
+  /// 鎖定狀態；真正下載以伺服器 403 為準）。同一個回應入面嘅
+  /// trial 資料一併存入 SyncState（試用顯示 / 提示用）：
+  /// 只有伺服器真係俾咗 trial 資料先更新快取，冇 trial 欄位
+  /// （舊伺服器）就保留舊快取，唔好用「未知」蓋過已知。
   Future<void> refreshEntitlements() async {
     if (!loggedIn) return;
     try {
       final result = await _getJson('/entitlements');
       final adult = result['adult'] == true;
-      if (adult != adultUnlocked) await _saveAdult(adult);
+      final trial = TrialStatus.fromEntitlements(result);
+      final state = store.syncState;
+      var next = state;
+      if (adult != adultUnlocked) {
+        next = next.copyWith(adultUnlocked: adult);
+      }
+      final parsedUntilMs = trial.trialUntilMs;
+      if (trial.hasTrial && parsedUntilMs != 0) {
+        if (trial.untilIsExact) {
+          // 真實到期時間：伺服器改期就跟住改。
+          if (parsedUntilMs != state.trialUntilMs) {
+            next = next.copyWith(trialUntilMs: parsedUntilMs);
+          }
+        } else if (state.trialUntilMs == 0) {
+          // 推算值（只有日數 / 只有「已到期」）：只喺未有快取時
+          // 存一次，之後唔好每次刷新都用新嘅「而家」覆蓋，
+          // 否則到期提示嘅去重標記（以 trialUntilMs 為 key）
+          // 會對唔上而不停重彈。
+          next = next.copyWith(trialUntilMs: parsedUntilMs);
+        }
+      }
+      if (!identical(next, state)) await store.saveSyncState(next);
     } catch (_) {}
   }
 

@@ -32,6 +32,7 @@ import '../widgets/self_heal.dart';
 import '../widgets/status_view.dart';
 import '../modules/browser_auth_view.dart';
 import '../modules/module_form_login_view.dart';
+import '../modules/module_qr_login_view.dart';
 import '../modules/modules_page.dart';
 import '../settings/captcha_account_view.dart';
 import '../shortvideo/short_video_feed_page.dart';
@@ -229,6 +230,13 @@ class ExplorePageState extends State<ExplorePage> {
       return captchaAccountAvailable(source.id)
           ? CaptchaAccountButton(source: source.id, label: auth.entryLabel)
           : null;
+    }
+    if (auth.isQr) {
+      return QrAuthButton(
+        source: source.id,
+        label: auth.entryLabel,
+        onSaved: onSaved,
+      );
     }
     if (auth.isForm) {
       return ModuleFormLoginButton(

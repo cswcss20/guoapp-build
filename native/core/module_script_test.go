@@ -224,6 +224,46 @@ module.exports = {
 
 type moduleStatusHost struct{ moduleTestHost }
 
+func TestModuleQrAuth(t *testing.T) {
+	directory := writeTestModule(t, `{"id":"qrtest","name":"扫码测试","runtime":"js","api":1,"adult":false,"capabilities":["account"]}`, `
+module.exports = {
+  authQr() {
+    return { image: "data:image/png;base64,iVBORw0KGgo=", token: "tok-1", expiresInSec: 120, hint: "用手机扫码" };
+  },
+  authQrPoll(token) {
+    if (token !== "tok-1") throw new Error("凭证无效");
+    return { status: "confirmed", cookies: [{ name: "session", value: "abc", domain: "example.com", path: "/" }], account: { name: "neko" } };
+  },
+  authQrCancel(token) {
+    if (token !== "tok-1") throw new Error("凭证无效");
+    return { ok: true };
+  },
+};`)
+	module, err := readModule(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := module.provider(&moduleTestHost{})
+	qr, ok := providerAs[QrAuthProvider](p)
+	if !ok {
+		t.Fatal("declared account capability is missing QrAuthProvider")
+	}
+	code, err := qr.AuthQr(context.Background())
+	if err != nil || code["token"] != "tok-1" || code["expiresInSec"] != float64(120) {
+		t.Fatalf("authQr = %v, %v", code, err)
+	}
+	poll, err := qr.AuthQrPoll(context.Background(), "tok-1")
+	if err != nil || poll["status"] != "confirmed" {
+		t.Fatalf("authQrPoll = %v, %v", poll, err)
+	}
+	if _, err := qr.AuthQrPoll(context.Background(), "bad"); err == nil {
+		t.Fatal("authQrPoll with bad token should fail")
+	}
+	if err := qr.AuthQrCancel(context.Background(), "tok-1"); err != nil {
+		t.Fatalf("authQrCancel = %v", err)
+	}
+}
+
 func (host *moduleStatusHost) Fetch(context.Context, HTTPRequest) (HTTPResponse, error) {
 	return HTTPResponse{Status: 503, Body: []byte(`{"message":"忙"}`), Blocked: true}, errors.New("HTTP 503")
 }

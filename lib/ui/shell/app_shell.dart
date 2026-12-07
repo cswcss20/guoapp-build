@@ -22,6 +22,7 @@ import '../../live/live_page.dart';
 import '../../live/live_sources.dart';
 import '../mine/mine_page.dart';
 import '../../maccms_sources.dart';
+import '../trial_prompts.dart';
 import '../update_prompt.dart';
 import '../modules/module_install.dart';
 import '../widgets/bar_button.dart';
@@ -240,6 +241,8 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (engine != null && engine.paired) {
         unawaited(engine.syncNow());
       }
+      // 試用提示（開 app 時）：到期 / 剩 1 日各只彈一次。
+      unawaited(_checkTrialPromptsAtStartup(context));
       // 影視庫預置清單：開 app 時向伺服器攞最新地址（失敗用快取）。
       if (widget.store.syncState.paired) {
         unawaited(
@@ -307,6 +310,19 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ).fetchMacCmsSources(),
       );
     }
+  }
+
+  /// 開 app 時嘅試用提示：先刷新一次權益（含試用期，失敗就用
+  /// 快取照計），再按到期 / 剩 1 日狀態彈提示（各只彈一次；
+  /// 未登入 / 未到期 / 已彈過就唔彈）。
+  Future<void> _checkTrialPromptsAtStartup(BuildContext context) async {
+    final engine = AppScope.of(context).syncEngine;
+    if (engine == null || !engine.paired) return;
+    try {
+      await engine.refreshEntitlements();
+    } catch (_) {}
+    if (!mounted) return;
+    await maybeShowTrialPrompts(context, widget.store);
   }
 
   Future<void> _checkAutoCleanCache() async {

@@ -26,6 +26,7 @@ import '../shell/app_shell.dart' show openPage;
 import 'auth_hub_page.dart';
 import 'browser_auth_view.dart';
 import 'module_form_login_view.dart';
+import 'module_qr_login_view.dart';
 import 'module_settings_view.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/focus_ring.dart';

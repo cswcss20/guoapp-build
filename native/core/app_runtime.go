@@ -511,6 +511,12 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.sourceDevices(ctx, nativeActionSource(input), input.Command == "register")
 	case "sourceAccount":
 		return engine.sourceAccount(ctx, nativeActionSource(input), input.Command, input.Account)
+	case "authQr":
+		return engine.authQr(ctx, nativeActionSource(input))
+	case "authQrPoll":
+		return engine.authQrPoll(ctx, nativeActionSource(input), input.Token)
+	case "authQrCancel":
+		return engine.authQrCancel(ctx, nativeActionSource(input), input.Token)
 	case "libraryItems":
 		return engine.libraryItems(ctx, input)
 	case "libraryWrite":

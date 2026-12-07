@@ -344,6 +344,20 @@ class MainActivity : FlutterActivity() {
                             val version = packageManager.getPackageInfo(packageName, 0).versionName
                             result.success(mapOf("television" to isTelevisionDevice(), "version" to version))
                         }
+                        "stableDeviceId" -> {
+                            // ANDROID_ID：同一簽名 + 同一用戶下重裝不變
+                            // （Android 8+ 按應用簽名隔離），恢復出廠設定
+                            // 會變；唔要權限。舊模擬器 bug 值當攞唔到。
+                            val id = runCatching {
+                                Settings.Secure.getString(
+                                    contentResolver,
+                                    Settings.Secure.ANDROID_ID
+                                )
+                            }.getOrNull()
+                            result.success(
+                                if (id.isNullOrEmpty() || id == "9774d56d682e549c") null else id
+                            )
+                        }
                         "setTelevisionMode" -> {
                             val enabled = call.argument<Boolean>("enabled")
                             if (enabled == null) {

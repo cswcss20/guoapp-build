@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import 'trial_status.dart';
+
 /// 帳號同步的純邏輯層（唔依賴 Flutter / 檔案系統，方便單元測試）。
 ///
 /// Server 契約（hopeapp-sync-server/server.py）：collections 固定
@@ -323,6 +325,9 @@ class SyncState {
     this.lastError = '',
     this.adultUnlocked = false,
     this.moduleKey = '',
+    this.trialUntilMs = 0,
+    this.trialExpiredPromptShownForMs = 0,
+    this.trialOneDayPromptShownForMs = 0,
   });
 
   String token;
@@ -353,6 +358,23 @@ class SyncState {
   /// 模組檔案。登入後攞取並傳俾核心，登出時清除。
   String moduleKey;
 
+  /// 試用到期時間快取（epoch 毫秒，GET /entitlements 的 trial 資料，
+  /// 見 trial_status.dart）。0 = 伺服器未俾過試用資訊（舊伺服器 /
+  /// 非試用帳號）。顯示用 [trialStatus] 還原，唔好直接用呢個數計日數。
+  int trialUntilMs;
+
+  /// 試用到期提示已彈過嘅試用期（存當時嘅 trialUntilMs）：同一個
+  /// 試用期只彈一次；新試用（新註冊、trialUntilMs 唔同）可再彈。
+  /// 登出時清零。
+  int trialExpiredPromptShownForMs;
+
+  /// 試用剩 1 日提示已彈過嘅試用期（存當時嘅 trialUntilMs）：
+  /// 同一個試用期只彈一次。登出時清零。
+  int trialOneDayPromptShownForMs;
+
+  /// 由快取還原嘅試用狀態（用而家時間計剩餘日數 / 是否到期）。
+  TrialStatus get trialStatus => TrialStatus.fromStored(trialUntilMs);
+
   bool get paired => token.isNotEmpty;
 
   SyncState copyWith({
@@ -365,6 +387,9 @@ class SyncState {
     String? lastError,
     bool? adultUnlocked,
     String? moduleKey,
+    int? trialUntilMs,
+    int? trialExpiredPromptShownForMs,
+    int? trialOneDayPromptShownForMs,
   }) => SyncState(
     token: token ?? this.token,
     username: username ?? this.username,
@@ -376,6 +401,11 @@ class SyncState {
     lastError: lastError ?? this.lastError,
     adultUnlocked: adultUnlocked ?? this.adultUnlocked,
     moduleKey: moduleKey ?? this.moduleKey,
+    trialUntilMs: trialUntilMs ?? this.trialUntilMs,
+    trialExpiredPromptShownForMs:
+        trialExpiredPromptShownForMs ?? this.trialExpiredPromptShownForMs,
+    trialOneDayPromptShownForMs:
+        trialOneDayPromptShownForMs ?? this.trialOneDayPromptShownForMs,
   );
 
   Map<String, dynamic> toJson() => {
@@ -390,6 +420,9 @@ class SyncState {
     'lastError': lastError,
     'adultUnlocked': adultUnlocked,
     'moduleKey': moduleKey,
+    'trialUntilMs': trialUntilMs,
+    'trialExpiredPromptShownForMs': trialExpiredPromptShownForMs,
+    'trialOneDayPromptShownForMs': trialOneDayPromptShownForMs,
   };
 
   factory SyncState.fromJson(Map<String, dynamic> json) => SyncState(
@@ -410,6 +443,11 @@ class SyncState {
     lastError: json['lastError'] as String? ?? '',
     adultUnlocked: json['adultUnlocked'] == true,
     moduleKey: json['moduleKey'] as String? ?? '',
+    trialUntilMs: (json['trialUntilMs'] as num?)?.toInt() ?? 0,
+    trialExpiredPromptShownForMs:
+        (json['trialExpiredPromptShownForMs'] as num?)?.toInt() ?? 0,
+    trialOneDayPromptShownForMs:
+        (json['trialOneDayPromptShownForMs'] as num?)?.toInt() ?? 0,
   );
 }
 

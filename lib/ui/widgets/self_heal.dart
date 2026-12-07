@@ -6,6 +6,7 @@ import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../modules/browser_auth_view.dart';
 import '../modules/module_form_login_view.dart';
+import '../modules/module_qr_login_view.dart';
 import '../settings/captcha_account_view.dart';
 import '../settings/settings_page.dart';
 import 'focus_ring.dart';
@@ -17,7 +18,7 @@ import 'status_view.dart';
 /// 或者网络连不上。这里按失败原因给出对应入口，用户不用自己去设置里翻：
 ///
 /// - 人机验证：调起应用内浏览器走完校验，成功后自动重试；
-/// - 站源登录：按模組申報的登入方式（滑塊/表格/瀏覽器）直接弹
+/// - 站源登录：按模組申報的登入方式（滑塊/表格/瀏覽器/掃碼）直接弹
 ///   對應登入入口；
 /// - 网络代理：跳到「设置 › 代理」。
 ///
@@ -97,6 +98,9 @@ class SelfHealGuide {
             if (auth.isCaptcha) {
               final account = await showCaptchaLogin(context, source);
               if (account != null) onRetry();
+            } else if (auth.isQr) {
+              final status = await showModuleQrLogin(context, source);
+              if (status != null && status['loggedIn'] == true) onRetry();
             } else if (auth.isForm) {
               final status = await showModuleFormLogin(context, source);
               if (status != null) onRetry();

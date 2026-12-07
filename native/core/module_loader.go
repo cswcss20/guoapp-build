@@ -31,7 +31,7 @@ var moduleIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 var moduleCapabilityTypes = map[string][]reflect.Type{
 	"search":          {reflect.TypeFor[Searcher](), reflect.TypeFor[WarningSearcher]()},
-	"account":         {reflect.TypeFor[AccountProvider]()},
+	"account":         {reflect.TypeFor[AccountProvider](), reflect.TypeFor[QrAuthProvider]()},
 	"suggestions":     {reflect.TypeFor[Suggester]()},
 	"recommendations": {reflect.TypeFor[Recommender]()},
 	"danmaku":         {reflect.TypeFor[DanmakuProvider]()},
