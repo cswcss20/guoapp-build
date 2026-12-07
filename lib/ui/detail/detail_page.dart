@@ -191,7 +191,8 @@ String relatedVersionLabel(Drama version) {
 
 /// ⇄ 下拉選單入面唔係跳去詳情頁嘅選項：而家只剩刷新最新集數。
 /// 「換其他站源」（開搜尋頁）已經刪走：短劇頁唔再經呢度開搜尋頁；
-/// 非短劇頁保留原有行為，撳 ⇄ 直接開搜尋頁，唔經下拉選單。
+/// 非短劇、冇申報 sameCodeVersions 嘅模組 icon 根本唔顯示，
+/// 唔會入到下拉選單。
 enum _SwapMenuAction { refresh }
 
 class DetailPage extends StatefulWidget {
@@ -1874,15 +1875,12 @@ class _DetailPageState extends State<DetailPage> {
       SourceSite.byId(details.drama.source).shortDrama;
 
   /// ⇄ icon 嘅 tooltip：短劇頁開嘅係同名劇下拉選單，非短劇頁
-  /// 申報咗 sameCodeVersions 嘅開同番號版本下拉選單，冇申報嘅
-  /// 撳落去開搜尋頁，三邊講法唔同。字串用簡體原文，經 zh() 跟
-  /// app 繁簡設定轉換。
+  /// 申報咗 sameCodeVersions 嘅開同番號版本下拉選單。非短劇、
+  /// 冇申報嘅模組 icon 根本唔顯示，唔會用到 tooltip。字串用
+  /// 簡體原文，經 zh() 跟 app 繁簡設定轉換。
   String _swapTooltip(DramaDetails details) {
     if (_isShortDrama(details)) return zh('同名剧集');
-    if (SourceSite.byId(details.drama.source).sameCodeVersions) {
-      return zh('同番号版本');
-    }
-    return zh('换其他站源');
+    return zh('同番号版本');
   }
 
   /// ⇄ icon 係咪顯示：短劇頁只喺同名查詢完成、而且確實有其他
@@ -1893,7 +1891,8 @@ class _DetailPageState extends State<DetailPage> {
   /// 唔係而家呢套劇）一律唔顯示，唔好未查完就閃現／消失；
   /// 查完冇結果就繼續隱藏。換劇嗰陣 _loadRelatedVersions 會
   /// 先將舊清單清走（key 唔同），唔會攞舊劇嘅結果頂住新劇
-  /// 個 icon。非短劇、冇申報嘅模組保留原有行為——icon 照顯示。
+  /// 個 icon。非短劇、冇申報 sameCodeVersions 嘅模組唔顯示
+  /// icon——原本「撳 ⇄ 開搜尋頁」嘅功能已刪走，唔保留。
   bool _showSwapIcon(DramaDetails details) {
     if (_isShortDrama(details)) {
       final drama = details.drama;
@@ -1908,7 +1907,7 @@ class _DetailPageState extends State<DetailPage> {
           _relatedVersionsKey == key &&
           _relatedVersions!.isNotEmpty;
     }
-    return true;
+    return false;
   }
 
   /// 查跨模組同名劇：快取新鮮（30 分鐘 TTL）直接用，過期自動重查；
@@ -2041,20 +2040,6 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  /// 非短劇詳情頁 ⇄ icon 嘅原行為：開搜尋頁（預填劇名），喺搜尋頁
-  /// 揀站源再搵同一套劇。短劇頁唔再用呢個入口。
-  void _openSourceSearch(DramaDetails details) {
-    if (details.drama.title.trim().isEmpty) return;
-    openPage<void>(
-      context,
-      (_) => SearchPage(
-        store: widget.store,
-        source: SourceSite.byId(details.drama.source),
-        query: details.drama.title,
-      ),
-    );
-  }
-
   void _openRelatedVersion(Drama version) {
     if (openDramaSearchIfMarked(context, widget.store, version) != null) {
       return;
@@ -2154,7 +2139,8 @@ class _DetailPageState extends State<DetailPage> {
   /// 空選單；呢度 matches 為空只係防禦，直接唔做嘢，唔開搜尋頁。
   /// 非短劇、申報咗 sameCodeVersions 嘅詳情頁彈同番號版本
   /// 下拉選單（見 _showRelatedVersionsMenu）；非短劇、冇申報
-  /// 嘅模組保留原有行為，直接開搜尋頁，唔經下拉選單。
+  /// 嘅模組 icon 唔顯示，唔會入到呢度，防禦性直接返回——
+  /// 原本「撳 ⇄ 開搜尋頁」嘅功能已刪走，唔保留。
   /// 選單開住嗰陣快照過期會背景重查，舊數字繼續顯示住先。
   Future<void> _onSwapPressed(
     BuildContext buttonContext,
@@ -2163,9 +2149,7 @@ class _DetailPageState extends State<DetailPage> {
     if (!_isShortDrama(details)) {
       if (SourceSite.byId(details.drama.source).sameCodeVersions) {
         await _showRelatedVersionsMenu(buttonContext, details);
-        return;
       }
-      _openSourceSearch(details);
       return;
     }
     final snapshot = _sameTitle;
