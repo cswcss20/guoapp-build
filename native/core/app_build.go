@@ -69,7 +69,7 @@ func nativeAuthorizeInput(input nativeInput) error {
 		if input.Command == "play" && !nativeChapterAvailable(input.Drama, input.Chapter) {
 			return errNativeBuildSource
 		}
-	case "cover", "prepareCover", "detail", "seasons", "metadata", "followCheck", "resolve", "preload", "enqueueDownloads", "localPlayback", "libraryWrite", "comicPages", "comicPage":
+	case "cover", "prepareCover", "detail", "seasons", "metadata", "followCheck", "resolve", "preload", "enqueueDownloads", "localPlayback", "libraryWrite", "comicPages", "comicPage", "relatedVersions":
 		if !nativeDramaAvailable(input.Drama) {
 			return errNativeBuildSource
 		}

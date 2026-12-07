@@ -63,45 +63,48 @@ func (d *Downloader) moduleOrigin(id string) string {
 var modulePackageToken = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type nativeModuleInfo struct {
-	ID            string               `json:"id"`
-	Name          string               `json:"name"`
-	Version       string               `json:"version"`
-	Description   string               `json:"description"`
-	Hosts         []string             `json:"hosts"`
-	Capabilities  []string             `json:"capabilities"`
-	Adult         bool                 `json:"adult"`
-	Comic         bool                 `json:"comic,omitempty"`
-	Image         bool                 `json:"image,omitempty"`
-	Novel         bool                 `json:"novel,omitempty"`
-	ShortDrama    bool                 `json:"shortDrama,omitempty"`
-	ShortVideo    bool                 `json:"shortVideo,omitempty"`
-	CoverAlign    string               `json:"coverAlign,omitempty"`
-	AuthURL       string               `json:"authUrl,omitempty"`
-	LibraryKinds  []LibraryKind        `json:"libraryKinds,omitempty"`
-	Auth          *ModuleAuth          `json:"auth,omitempty"`
-	Settings      []ModuleSetting      `json:"settings,omitempty"`
-	DetailActions []ModuleDetailAction `json:"detailActions,omitempty"`
-	BrowserFetch  bool                 `json:"browserFetch,omitempty"`
-	VerifyURL     string               `json:"verifyUrl,omitempty"`
-	CoverAspect   string               `json:"coverAspect,omitempty"`
-	Live          bool                 `json:"live,omitempty"`
-	LivePublic    bool                 `json:"livePublic,omitempty"`
-	BaseURL       string               `json:"baseUrl,omitempty"`
-	Installed     bool                 `json:"installed"`
-	Bundled       bool                 `json:"bundled,omitempty"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Version      string   `json:"version"`
+	Description  string   `json:"description"`
+	Hosts        []string `json:"hosts"`
+	Capabilities []string `json:"capabilities"`
+	Adult        bool     `json:"adult"`
+	Comic        bool     `json:"comic,omitempty"`
+	Image        bool     `json:"image,omitempty"`
+	Novel        bool     `json:"novel,omitempty"`
+	ShortDrama   bool     `json:"shortDrama,omitempty"`
+	ShortVideo   bool     `json:"shortVideo,omitempty"`
+	// SameCodeVersions 是模組申報「同一番號有多個版本」
+	// （manifest sameCodeVersions）。
+	SameCodeVersions bool                 `json:"sameCodeVersions,omitempty"`
+	CoverAlign       string               `json:"coverAlign,omitempty"`
+	AuthURL          string               `json:"authUrl,omitempty"`
+	LibraryKinds     []LibraryKind        `json:"libraryKinds,omitempty"`
+	Auth             *ModuleAuth          `json:"auth,omitempty"`
+	Settings         []ModuleSetting      `json:"settings,omitempty"`
+	DetailActions    []ModuleDetailAction `json:"detailActions,omitempty"`
+	BrowserFetch     bool                 `json:"browserFetch,omitempty"`
+	VerifyURL        string               `json:"verifyUrl,omitempty"`
+	CoverAspect      string               `json:"coverAspect,omitempty"`
+	Live             bool                 `json:"live,omitempty"`
+	LivePublic       bool                 `json:"livePublic,omitempty"`
+	BaseURL          string               `json:"baseUrl,omitempty"`
+	Installed        bool                 `json:"installed"`
+	Bundled          bool                 `json:"bundled,omitempty"`
 	// Origin 是安裝來源：store（商店）/ builtin（內置）/ local（本機
 	// zip 或 URL 側載）。空字串代表舊安裝未記錄，由 Dart 側按商店
 	// 索引推斷。同步同篩選功能只支援 store/builtin。
-	Origin string `json:"origin,omitempty"`
-	Encrypted     bool                 `json:"encrypted,omitempty"`
-	Previous      string               `json:"previous,omitempty"`
-	Token         string               `json:"token,omitempty"`
-	Error         string               `json:"error,omitempty"`
+	Origin    string `json:"origin,omitempty"`
+	Encrypted bool   `json:"encrypted,omitempty"`
+	Previous  string `json:"previous,omitempty"`
+	Token     string `json:"token,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 func moduleInfo(manifest ModuleManifest) nativeModuleInfo {
 	return nativeModuleInfo{ID: manifest.ID, Name: manifest.Name, Version: manifest.Version, Description: manifest.Description,
-		Hosts: manifest.Hosts, Capabilities: manifest.Capabilities, Adult: *manifest.Adult, Comic: manifest.Comic, Image: manifest.Image, Novel: manifest.Novel, ShortDrama: manifest.ShortDrama, ShortVideo: manifest.ShortVideo, CoverAlign: manifest.CoverAlign, AuthURL: manifest.AuthURL, LibraryKinds: normalizeLibraryKinds(manifest.LibraryKinds),
+		Hosts: manifest.Hosts, Capabilities: manifest.Capabilities, Adult: *manifest.Adult, Comic: manifest.Comic, Image: manifest.Image, Novel: manifest.Novel, ShortDrama: manifest.ShortDrama, ShortVideo: manifest.ShortVideo, SameCodeVersions: manifest.SameCodeVersions, CoverAlign: manifest.CoverAlign, AuthURL: manifest.AuthURL, LibraryKinds: normalizeLibraryKinds(manifest.LibraryKinds),
 		Auth: normalizeModuleAuth(manifest.Auth), Settings: normalizeModuleSettings(manifest.Settings), DetailActions: normalizeDetailActions(manifest.DetailActions),
 		BrowserFetch: manifest.BrowserFetch, VerifyURL: strings.TrimSpace(manifest.VerifyURL), CoverAspect: normalizeCoverAspect(manifest.CoverAspect), Live: manifest.Live, LivePublic: manifest.Live && manifest.LivePublic, BaseURL: manifest.BaseURL}
 }

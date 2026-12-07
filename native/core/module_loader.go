@@ -92,6 +92,10 @@ type ModuleManifest struct {
 	Novel              bool                 `json:"novel"`
 	ShortDrama         bool                 `json:"shortDrama"`
 	ShortVideo         bool                 `json:"shortVideo"`
+	// SameCodeVersions 是模組申報「同一番號有多個版本」：
+	// 詳情頁經 relatedVersions(drama) 問同一模組攞同一番號嘅
+	// 唔同版本（中文字幕、無碼破解等）。未申報時為 false。
+	SameCodeVersions bool `json:"sameCodeVersions"`
 	// Download 是模組申報「呢個源可唔可以下載」：false 表示唔准
 	// 下載（例如 Emby 伺服器會封下載者）；未申報（nil）預設
 	// 容許，舊模組行為不變。
@@ -234,6 +238,7 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		Novel:              module.manifest.Novel,
 		ShortDrama:         module.manifest.ShortDrama,
 		ShortVideo:         module.manifest.ShortVideo,
+		SameCodeVersions:   module.manifest.SameCodeVersions,
 		NoDownload:         !module.manifest.downloadAllowed(),
 	}
 }

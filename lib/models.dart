@@ -291,6 +291,7 @@ class SourceSite {
     this.novel = false,
     this.shortDrama = false,
     this.shortVideo = false,
+    this.sameCodeVersions = false,
     this.download = true,
     this.origin = '',
     this.macCms = false,
@@ -335,6 +336,7 @@ class SourceSite {
     novel: json['novel'] == true,
     shortDrama: json['shortDrama'] == true,
     shortVideo: json['shortVideo'] == true,
+    sameCodeVersions: json['sameCodeVersions'] == true,
     // 模組 manifest 申報 download=false 先唔准下載（例如 Emby
     // 伺服器會封下載者）；未申報預設容許。
     download: json['download'] != false,
@@ -414,6 +416,10 @@ class SourceSite {
   // 模組申報自己係短劇源（shortDrama）：來源分組歸入「短劇」組
   // （優先於限制級組，adult 仍控制權益把關）。未申報為 false。
   final bool shortDrama;
+  // 模組申報同一番號有多個版本（sameCodeVersions）：詳情頁經
+  // relatedVersions 問同一模組攞同一番號嘅唔同版本（中文字幕、
+  // 無碼破解等）。未申報為 false，詳情頁保留原有行為。
+  final bool sameCodeVersions;
   // 模組申報自己係豎屏短視頻源（shortVideo）：探索/搜尋入源
   // 改開全屏豎屏 feed，唔經一般列表/詳情頁；數據仍經
   // catalogPage/resolveMedia。未申報為 false。

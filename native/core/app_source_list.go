@@ -36,6 +36,10 @@ type nativeSourceInfo struct {
 	Novel           bool                 `json:"novel,omitempty"`
 	ShortDrama      bool                 `json:"shortDrama,omitempty"`
 	ShortVideo      bool                 `json:"shortVideo,omitempty"`
+	// SameCodeVersions 是模組申報「同一番號有多個版本」
+	// （manifest sameCodeVersions）：前端詳情頁據此決定係咪
+	// 經 relatedVersions 查同一模組嘅其他版本。
+	SameCodeVersions bool `json:"sameCodeVersions,omitempty"`
 	// Download 是模組申報可唔可以下載（manifest download，
 	// 未申報預設 true）；false 時前端隱藏下載入口。
 	Download bool `json:"download"`
@@ -69,7 +73,7 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 			CoverAlign: descriptor.CoverAlign, AuthURL: descriptor.AuthURL, LibraryKinds: descriptor.LibraryKinds,
 			BaseURL: descriptor.BaseURL, Hosts: descriptor.Hosts, Auth: descriptor.Auth, Settings: descriptor.Settings,
 			DetailActions: descriptor.DetailActions, BrowserFetch: descriptor.BrowserFetch, VerifyURL: descriptor.VerifyURL,
-			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortDrama: descriptor.ShortDrama, ShortVideo: descriptor.ShortVideo,
+			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortDrama: descriptor.ShortDrama, ShortVideo: descriptor.ShortVideo, SameCodeVersions: descriptor.SameCodeVersions,
 			Download: !descriptor.NoDownload,
 			Origin:   origin,
 			MacCms:   isMacCmsSource(id),

@@ -49,21 +49,24 @@ var (
 )
 
 type moduleIndexEntry struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Version     string            `json:"version"`
-	Description string            `json:"description"`
-	API         int               `json:"api"`
-	Adult       bool              `json:"adult"`
-	Comic       bool              `json:"comic"`
-	Image       bool              `json:"image"`
-	Novel       bool              `json:"novel"`
-	ShortDrama  bool              `json:"shortDrama"`
-	ShortVideo  bool              `json:"shortVideo"`
-	Repo        string            `json:"repo"`
-	Tag         string            `json:"tag"`
-	SHA256      map[string]string `json:"sha256"`
-	Bundled     bool              `json:"bundled,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description"`
+	API         int    `json:"api"`
+	Adult       bool   `json:"adult"`
+	Comic       bool   `json:"comic"`
+	Image       bool   `json:"image"`
+	Novel       bool   `json:"novel"`
+	ShortDrama  bool   `json:"shortDrama"`
+	ShortVideo  bool   `json:"shortVideo"`
+	// SameCodeVersions 是商店索引 mirror 嘅 manifest
+	// sameCodeVersions 申報（同一番號有多個版本）。
+	SameCodeVersions bool              `json:"sameCodeVersions"`
+	Repo             string            `json:"repo"`
+	Tag              string            `json:"tag"`
+	SHA256           map[string]string `json:"sha256"`
+	Bundled          bool              `json:"bundled,omitempty"`
 }
 
 func (entry moduleIndexEntry) usable() bool {

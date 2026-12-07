@@ -95,6 +95,11 @@ type SourceDescriptor struct {
 	// 「短劇」組（優先於限制級組，adult 仍控制權益把關）。
 	// 未申報時為 false。
 	ShortDrama bool
+	// SameCodeVersions 是模組申報「同一番號有多個版本」：
+	// 前端詳情頁經 relatedVersions(drama) 問同一模組攞同一
+	// 番號嘅唔同版本（中文字幕、無碼破解等）。未申報時為
+	// false，詳情頁保留原有行為。
+	SameCodeVersions bool
 	// ShortVideo 是模組申報「呢個係豎屏短視頻源」：前端探索
 	// 頁改開全屏豎屏 feed，數據沿用 catalogPage/resolveMedia。
 	// 未申報時為 false。
@@ -102,7 +107,7 @@ type SourceDescriptor struct {
 	// NoDownload 是模組申報「呢個源唔准下載」（manifest
 	// download=false）：前端隱藏下載入口，核心 enqueueDownloads
 	// 亦拒絕。用負向欄位令零值（內置源、舊模組）維持容許下載。
-	NoDownload bool
+	NoDownload    bool
 	ValidCategory func(category string) bool
 	Rankings      []RankingBoard
 }
@@ -538,6 +543,16 @@ type DetailActionResult struct {
 // detailAction(id, drama) export。
 type DetailActioner interface {
 	DetailAction(ctx context.Context, actionID string, drama LibraryDrama) (DetailActionResult, error)
+}
+
+// RelatedVersionsProvider 是模組申報的同番號版本能力
+// （manifest sameCodeVersions=true）：模組導出
+// relatedVersions(drama)，回同一模組入面同一番號嘅唔同版本
+// （catalog-item 形狀，id 同 search 結果一樣）。模組自己要
+// 排除當前呢項；核心亦會防禦性濾走同 id。未導出呢個 export
+// 嘅模組視為冇版本，唔拋錯（見 jsProvider.RelatedVersions）。
+type RelatedVersionsProvider interface {
+	RelatedVersions(ctx context.Context, drama LibraryDrama) ([]Drama, error)
 }
 
 var ErrLibraryWriteUnsupported = errors.New("站源未支援寫入收藏")

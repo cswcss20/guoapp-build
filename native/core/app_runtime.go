@@ -523,6 +523,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.libraryWrite(ctx, input)
 	case "detailAction":
 		return engine.detailAction(ctx, input)
+	case "relatedVersions":
+		return engine.relatedVersions(ctx, input)
 	case "moduleSettings":
 		return map[string]any{"ok": true}, engine.syncModuleSettings(input.ModuleSettings)
 	case "macCmsSources":

@@ -138,6 +138,17 @@ func (p *jsProvider) DetailAction(ctx context.Context, actionID string, drama Li
 	return result, err
 }
 
+// RelatedVersions 問模組攞同一番號嘅唔同版本：模組未導出
+// relatedVersions、或者呼叫出錯，一律回空清單唔拋錯，
+// 等未申報／舊模組嘅詳情頁唔會因此失敗。
+func (p *jsProvider) RelatedVersions(ctx context.Context, drama LibraryDrama) ([]Drama, error) {
+	var items []Drama
+	if err := p.call(ctx, "relatedVersions", &items, drama); err != nil {
+		return nil, nil
+	}
+	return items, nil
+}
+
 func (p *jsProvider) CatalogState() json.RawMessage {
 	var state json.RawMessage
 	if p.quickCall("catalogState", &state) != nil || string(state) == "null" {

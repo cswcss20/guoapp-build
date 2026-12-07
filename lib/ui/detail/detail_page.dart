@@ -214,6 +214,13 @@ class _DetailPageState extends State<DetailPage> {
   bool _sameTitleFilling = false;
   String _sameTitleKey = '';
   int _sameTitleGeneration = 0;
+  // 同一番號唔同版本：只限非短劇、申報咗 sameCodeVersions 嘅
+  // 模組。null = 未查完，空清單 = 查完冇版本；30 分鐘 TTL
+  // （同 sameTitleCacheTtl），per-drama 快取，唔跨模組。
+  List<Drama>? _relatedVersions;
+  String _relatedVersionsKey = '';
+  DateTime? _relatedVersionsFetchedAt;
+  int _relatedVersionsGeneration = 0;
   final _played = <Object>{};
   final _groupKeys = <GlobalKey>[];
   PageController? _groupPager;
@@ -240,6 +247,7 @@ class _DetailPageState extends State<DetailPage> {
       widget.drama,
     )..addListener(_detailsChanged);
     unawaited(_loadSameTitle());
+    unawaited(_loadRelatedVersions());
   }
 
   @override
@@ -278,6 +286,8 @@ class _DetailPageState extends State<DetailPage> {
     await details.load();
     // 下拉刷新同時重查跨模組同名劇最新集數（跳過快取，背景跑）。
     unawaited(_loadSameTitle(force: true));
+    // 同番號版本一樣跳過快取重查。
+    unawaited(_loadRelatedVersions(force: true));
     if (!mounted || details.error == null || details.episodes.isEmpty) return;
     ScaffoldMessenger.of(
       context,
@@ -326,6 +336,10 @@ class _DetailPageState extends State<DetailPage> {
     // 換季／換劇（標題變咗）先重查同名劇；淨係集數更新唔重查。
     final key = '${_details!.drama.source}\n${_details!.drama.title.trim()}';
     if (key != _sameTitleKey) unawaited(_loadSameTitle());
+    // 換劇（drama id 變咗）先重查同番號版本；淨係集數更新唔重查。
+    if (_details!.drama.id != _relatedVersionsKey) {
+      unawaited(_loadRelatedVersions());
+    }
     _preopen();
     unawaited(_autoplay());
   }
@@ -1847,25 +1861,41 @@ class _DetailPageState extends State<DetailPage> {
       SourceSite.byId(details.drama.source).shortDrama;
 
   /// ⇄ icon 嘅 tooltip：短劇頁開嘅係同名劇下拉選單，非短劇頁
-  /// 撳落去開搜尋頁，兩邊講法唔同。字串用簡體原文，經 zh() 跟
+  /// 申報咗 sameCodeVersions 嘅開同番號版本下拉選單，冇申報嘅
+  /// 撳落去開搜尋頁，三邊講法唔同。字串用簡體原文，經 zh() 跟
   /// app 繁簡設定轉換。
-  String _swapTooltip(DramaDetails details) =>
-      _isShortDrama(details) ? zh('同名剧集') : zh('换其他站源');
+  String _swapTooltip(DramaDetails details) {
+    if (_isShortDrama(details)) return zh('同名剧集');
+    if (SourceSite.byId(details.drama.source).sameCodeVersions) {
+      return zh('同番号版本');
+    }
+    return zh('换其他站源');
+  }
 
-  /// 短劇詳情頁嘅 ⇄ icon 係咪顯示：只喺同名查詢完成、而且確實
-  /// 有其他模組同名劇嗰陣先顯示。查詢未完成（_sameTitle 仲係
-  /// null，或者 _sameTitleKey 唔係而家呢套劇）一律唔顯示，唔好
-  /// 未查完就閃現／消失；查完冇結果就繼續隱藏。換劇嗰陣
-  /// _loadSameTitle 會先將舊快照清走（key 唔同），唔會攞舊劇
-  /// 嘅結果頂住新劇個 icon。非短劇詳情頁（影視／漫畫／小說
-  /// 等）唔經同名查詢，保留原有行為——icon 照顯示。
+  /// ⇄ icon 係咪顯示：短劇頁只喺同名查詢完成、而且確實有其他
+  /// 模組同名劇嗰陣先顯示（見 _showSwapIcon 下面短劇分支嘅
+  /// 原有邏輯）。非短劇頁申報咗 sameCodeVersions 嘅一樣：
+  /// 只喺版本查詢完成、而且確實有版本嗰陣先顯示；查詢未完成
+  /// （_relatedVersions 仲係 null，或者 _relatedVersionsKey
+  /// 唔係而家呢套劇）一律唔顯示，唔好未查完就閃現／消失；
+  /// 查完冇結果就繼續隱藏。換劇嗰陣 _loadRelatedVersions 會
+  /// 先將舊清單清走（key 唔同），唔會攞舊劇嘅結果頂住新劇
+  /// 個 icon。非短劇、冇申報嘅模組保留原有行為——icon 照顯示。
   bool _showSwapIcon(DramaDetails details) {
-    if (!_isShortDrama(details)) return true;
-    final drama = details.drama;
-    final key = '${drama.source}\n${drama.title.trim()}';
-    return _sameTitle != null &&
-        _sameTitleKey == key &&
-        _sameTitle!.matches.isNotEmpty;
+    if (_isShortDrama(details)) {
+      final drama = details.drama;
+      final key = '${drama.source}\n${drama.title.trim()}';
+      return _sameTitle != null &&
+          _sameTitleKey == key &&
+          _sameTitle!.matches.isNotEmpty;
+    }
+    if (SourceSite.byId(details.drama.source).sameCodeVersions) {
+      final key = details.drama.id;
+      return _relatedVersions != null &&
+          _relatedVersionsKey == key &&
+          _relatedVersions!.isNotEmpty;
+    }
+    return true;
   }
 
   /// 查跨模組同名劇：快取新鮮（30 分鐘 TTL）直接用，過期自動重查；
@@ -1933,6 +1963,61 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
+  /// 同番號版本快取係咪過期：未查過／超過 30 分鐘 TTL 就要重查。
+  bool get _relatedVersionsStale =>
+      _relatedVersionsFetchedAt == null ||
+      DateTime.now().difference(_relatedVersionsFetchedAt!) >=
+          sameTitleCacheTtl;
+
+  /// 查同一模組嘅同番號版本：只限非短劇、申報咗
+  /// sameCodeVersions 嘅模組。快取新鮮（30 分鐘 TTL）直接用，
+  /// 過期自動重查；[force] 跳過快取（下拉刷新／刷新掣／選單
+  /// 刷新項用）。模組未導出 relatedVersions 或者出錯，回空
+  /// 清單，icon 隱藏，唔阻詳情頁。generation guard 跟
+  /// _loadSameTitle 同一個模式，換劇後舊查詢嘅結果唔會寫入。
+  Future<void> _loadRelatedVersions({bool force = false}) async {
+    final details = _details;
+    if (details == null) return;
+    final drama = details.drama;
+    if (drama.title.trim().isEmpty ||
+        SourceSite.byId(drama.source).shortDrama ||
+        !SourceSite.byId(drama.source).sameCodeVersions ||
+        !details.allowed) {
+      return;
+    }
+    final key = drama.id;
+    if (!force &&
+        key == _relatedVersionsKey &&
+        _relatedVersions != null &&
+        !_relatedVersionsStale) {
+      return;
+    }
+    final repository = AppScope.of(context).repository;
+    final generation = ++_relatedVersionsGeneration;
+    if (mounted) {
+      setState(() {
+        if (key != _relatedVersionsKey) _relatedVersions = null;
+      });
+    }
+    try {
+      final versions = await repository.relatedVersions(drama);
+      if (!mounted || generation != _relatedVersionsGeneration) return;
+      setState(() {
+        _relatedVersionsKey = key;
+        _relatedVersions = versions;
+        _relatedVersionsFetchedAt = DateTime.now();
+      });
+    } catch (_) {
+      if (!mounted || generation != _relatedVersionsGeneration) return;
+      setState(() {
+        // 查失敗當冇版本（icon 隱藏），唔記 fetchedAt，等下次
+        // 觸發（換劇／刷新）再試，唔會鎖死 30 分鐘。
+        _relatedVersionsKey = key;
+        _relatedVersions = const [];
+      });
+    }
+  }
+
   void _openSameTitle(SameTitleMatch match) {
     if (openDramaSearchIfMarked(context, widget.store, match.drama) != null) {
       return;
@@ -1957,31 +2042,22 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  /// 撳 ⇄：短劇頁先查同名劇——有同名劇先彈下拉選單，列出各模組
-  /// 同名劇（模組名＋最新集數＋新鮮度），撳任何一項跳去嗰個模組
-  /// 嘅詳情頁；最底可刷新最新集數。「換其他站源」（開搜尋頁）
-  /// 已經由下拉頂部刪走。冇同名劇嗰陣 icon 根本唔顯示，唔會彈
-  /// 空選單；呢度 matches 為空只係防禦，直接唔做嘢，唔開搜尋頁。
-  /// 非短劇詳情頁保留原有行為，直接開搜尋頁，唔經下拉選單。
-  /// 選單開住嗰陣快照過期會背景重查，舊數字繼續顯示住先。
-  Future<void> _onSwapPressed(
-    BuildContext buttonContext,
-    DramaDetails details,
-  ) async {
-    if (!_isShortDrama(details)) {
-      _openSourceSearch(details);
+  void _openRelatedVersion(Drama version) {
+    if (openDramaSearchIfMarked(context, widget.store, version) != null) {
       return;
     }
-    final snapshot = _sameTitle;
-    final matches = snapshot?.matches ?? const <SameTitleMatch>[];
-    if (matches.isEmpty) {
-      return;
-    }
-    if (snapshot!.isStale) unawaited(_loadSameTitle(force: true));
+    openPage<void>(
+      context,
+      (_) => DetailPage(store: widget.store, drama: version),
+    );
+  }
+
+  /// ⇄ 下拉選單嘅錨點：掣嘅位置，計唔到就退回工具欄下方。
+  RelativeRect _swapMenuPosition(BuildContext buttonContext) {
     final button = buttonContext.findRenderObject() as RenderBox?;
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
-    final position = button == null || overlay == null
+    return button == null || overlay == null
         ? const RelativeRect.fromLTRB(0, kToolbarHeight, 0, 0)
         : RelativeRect.fromRect(
             Rect.fromPoints(
@@ -1993,9 +2069,118 @@ class _DetailPageState extends State<DetailPage> {
             ),
             Offset.zero & overlay.size,
           );
+  }
+
+  /// 非短劇、申報咗 sameCodeVersions 嘅詳情頁 ⇄ 下拉選單：
+  /// 列出同一模組同一番號嘅唔同版本（版本標題＋badges 副行），
+  /// 撳任何一項跳去嗰個版本嘅詳情頁；最底可強制重查版本清單。
+  /// 冇版本嗰陣 icon 根本唔顯示，唔會彈空選單；呢度版本為空
+  /// 只係防禦，直接唔做嘢。選單開住嗰陣快取過期會背景重查，
+  /// 舊清單繼續顯示住先。
+  Future<void> _showRelatedVersionsMenu(
+    BuildContext buttonContext,
+    DramaDetails details,
+  ) async {
+    final versions = _relatedVersions ?? const <Drama>[];
+    if (versions.isEmpty) {
+      return;
+    }
+    if (_relatedVersionsStale) {
+      unawaited(_loadRelatedVersions(force: true));
+    }
     final selected = await showMenu<Object>(
       context: context,
-      position: position,
+      position: _swapMenuPosition(buttonContext),
+      items: [
+        for (final version in versions)
+          PopupMenuItem<Object>(
+            value: version,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Row(
+                spacing: 10,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          version.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        if (version.badges.isNotEmpty)
+                          Text(
+                            zh(version.badges.take(2).join(' · ')),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 20),
+                ],
+              ),
+            ),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem<Object>(
+          value: _SwapMenuAction.refresh,
+          child: Row(
+            spacing: 10,
+            children: [
+              const Icon(Icons.refresh_rounded, size: 20),
+              Text(zh('刷新版本列表')),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+    if (selected == _SwapMenuAction.refresh) {
+      unawaited(_loadRelatedVersions(force: true));
+    } else if (selected is Drama) {
+      _openRelatedVersion(selected);
+    }
+  }
+
+  /// 撳 ⇄：短劇頁先查同名劇——有同名劇先彈下拉選單，列出各模組
+  /// 同名劇（模組名＋最新集數＋新鮮度），撳任何一項跳去嗰個模組
+  /// 嘅詳情頁；最底可刷新最新集數。「換其他站源」（開搜尋頁）
+  /// 已經由下拉頂部刪走。冇同名劇嗰陣 icon 根本唔顯示，唔會彈
+  /// 空選單；呢度 matches 為空只係防禦，直接唔做嘢，唔開搜尋頁。
+  /// 非短劇、申報咗 sameCodeVersions 嘅詳情頁彈同番號版本
+  /// 下拉選單（見 _showRelatedVersionsMenu）；非短劇、冇申報
+  /// 嘅模組保留原有行為，直接開搜尋頁，唔經下拉選單。
+  /// 選單開住嗰陣快照過期會背景重查，舊數字繼續顯示住先。
+  Future<void> _onSwapPressed(
+    BuildContext buttonContext,
+    DramaDetails details,
+  ) async {
+    if (!_isShortDrama(details)) {
+      if (SourceSite.byId(details.drama.source).sameCodeVersions) {
+        await _showRelatedVersionsMenu(buttonContext, details);
+        return;
+      }
+      _openSourceSearch(details);
+      return;
+    }
+    final snapshot = _sameTitle;
+    final matches = snapshot?.matches ?? const <SameTitleMatch>[];
+    if (matches.isEmpty) {
+      return;
+    }
+    if (snapshot!.isStale) unawaited(_loadSameTitle(force: true));
+    final selected = await showMenu<Object>(
+      context: context,
+      position: _swapMenuPosition(buttonContext),
       items: [
         for (final match in matches)
           PopupMenuItem<Object>(

@@ -26,6 +26,7 @@ class SourceModule {
     this.novel = false,
     this.shortDrama = false,
     this.shortVideo = false,
+    this.sameCodeVersions = false,
     this.baseUrl = '',
     this.installed = false,
     this.bundled = false,
@@ -67,6 +68,7 @@ class SourceModule {
     novel: json['novel'] == true,
     shortDrama: json['shortDrama'] == true,
     shortVideo: json['shortVideo'] == true,
+    sameCodeVersions: json['sameCodeVersions'] == true,
     baseUrl: json['baseUrl'] as String? ?? '',
     installed: json['installed'] == true,
     bundled: json['bundled'] == true,
@@ -106,6 +108,9 @@ class SourceModule {
   // 短劇源申報（shortDrama）：分組歸入「短劇」組，語意同
   // SourceSite.shortDrama。
   final bool shortDrama;
+  // 同一番號多版本申報（sameCodeVersions）：語意同
+  // SourceSite.sameCodeVersions。
+  final bool sameCodeVersions;
   // 豎屏短視頻源申報（shortVideo）：入源開豎屏 feed，語意同
   // SourceSite.shortVideo。
   final bool shortVideo;
@@ -167,6 +172,7 @@ class ModuleIndexEntry {
     this.novel = false,
     this.shortDrama = false,
     this.shortVideo = false,
+    this.sameCodeVersions = false,
     this.bundled = false,
     this.locked = false,
     this.encrypted = false,
@@ -193,6 +199,7 @@ class ModuleIndexEntry {
         novel: json['novel'] == true,
         shortDrama: json['shortDrama'] == true,
         shortVideo: json['shortVideo'] == true,
+        sameCodeVersions: json['sameCodeVersions'] == true,
         bundled: json['bundled'] == true,
         locked: json['locked'] == true,
         encrypted: json['encrypted'] == true,
@@ -225,6 +232,10 @@ class ModuleIndexEntry {
   /// 優先於限制級組。舊索引冇此欄位時為 false。
   final bool shortDrama;
 
+  /// 同一番號多版本申報（索引 sameCodeVersions 欄位）：舊索引
+  /// 冇此欄位時為 false。
+  final bool sameCodeVersions;
+
   /// 豎屏短視頻源申報（索引 shortVideo 欄位）：入源開豎屏
   /// feed。舊索引冇此欄位時為 false。
   final bool shortVideo;
@@ -254,6 +265,7 @@ class ModuleIndexEntry {
     novel: novel,
     shortDrama: shortDrama,
     shortVideo: shortVideo,
+    sameCodeVersions: sameCodeVersions,
     bundled: bundled,
     locked: locked ?? this.locked,
     encrypted: encrypted,

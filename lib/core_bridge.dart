@@ -327,6 +327,12 @@ abstract class AppRepository {
     Drama drama,
   ) async => throw AppFailure('当前版本不支持此动作');
 
+  /// 問同一模組攞同一番號嘅唔同版本（manifest
+  /// sameCodeVersions 申報、模組導出 relatedVersions）：回
+  /// catalog-item 形狀嘅版本清單（已濾走當前呢項）。模組未
+  /// 導出時回空清單，唔拋錯。
+  Future<List<Drama>> relatedVersions(Drama drama) async => const [];
+
   /// 拉取漫畫一章的頁圖清單（comic 能力），按閱讀次序。
   Future<List<ComicPage>> comicPages(Drama drama, Episode episode) async =>
       throw AppFailure('当前版本不支持漫画阅读');
@@ -934,6 +940,20 @@ class NativeRepository extends AppRepository {
     'command': actionId,
     'drama': drama.toJson(),
   });
+
+  @override
+  Future<List<Drama>> relatedVersions(Drama drama) async {
+    final result = await _call({
+      'action': 'relatedVersions',
+      'source': drama.source,
+      'drama': drama.toJson(),
+    });
+    return [
+      for (final row in result['items'] as List? ?? const [])
+        if (row is Map)
+          Drama.fromJson(Map<String, dynamic>.from(row)),
+    ].where((version) => version.id != drama.id).toList();
+  }
 
   @override
   Future<void> syncModuleSettings(

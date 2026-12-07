@@ -110,3 +110,46 @@ func (engine *nativeEngine) detailAction(ctx context.Context, input nativeInput)
 	}
 	return result, nil
 }
+
+// relatedVersions 問同一模組攞同一番號嘅唔同版本：來源由
+// drama id 推斷（跟 detailAction 一致）。模組未申報
+// sameCodeVersions、未導出 relatedVersions、或者呼叫出錯，
+// 一律回空清單唔拋錯。回傳前做三重防禦：冇 id／冇標題嘅項
+// 丟走、當前呢項（同 id）濾走、id 冇來源前綴嘅補返當前來源
+// 前綴（否則前端開唔到詳情頁）。
+func (engine *nativeEngine) relatedVersions(ctx context.Context, input nativeInput) (any, error) {
+	source, _, valid := SplitProviderDramaID(input.Drama.ID)
+	if !valid {
+		source = nativeActionSource(input)
+		if !nativeSourceAvailable(source) {
+			return map[string]any{"items": []LibraryDrama{}}, nil
+		}
+	}
+	p, ok := engine.downloader.provider(source)
+	if !ok {
+		return map[string]any{"items": []LibraryDrama{}}, nil
+	}
+	versions, ok := p.(RelatedVersionsProvider)
+	if !ok {
+		return map[string]any{"items": []LibraryDrama{}}, nil
+	}
+	items, err := versions.RelatedVersions(ctx, input.Drama)
+	if err != nil {
+		return map[string]any{"items": []LibraryDrama{}}, nil
+	}
+	out := []LibraryDrama{}
+	for _, item := range items {
+		if strings.TrimSpace(item.ID) == "" {
+			continue
+		}
+		if _, _, ok := SplitProviderDramaID(item.ID); !ok {
+			item.ID = source + ":" + strings.TrimSpace(item.ID)
+		}
+		normalized := NativeNormalize(item)
+		if normalized.ID == input.Drama.ID || strings.TrimSpace(normalized.Title) == "" {
+			continue
+		}
+		out = append(out, normalized)
+	}
+	return map[string]any{"items": out}, nil
+}
