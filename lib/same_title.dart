@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'models.dart';
 import 'zh_script.dart';
@@ -25,13 +26,16 @@ import 'zh_script.dart';
 ///
 /// 快取：同一套劇 30 分鐘內唔重查（[sameTitleCacheTtl]），過期自動
 /// 重查；快取只放記憶體，app 重開即失效，唔會顯示隔夜舊集數。
+/// 有源逾時／出錯嗰輪結果係 partial，唔用 30 分鐘鎖死，只用短
+/// TTL（[sameTitlePartialCacheTtl]），過後補查漏咗嘅源。
 ///
 /// 集數只信詳情頁數出嚟嘅數：搜尋結果自帶嘅 episodes 係站方列表
 /// 數字，有啲模組搵唔到就填 1（例如黃瓜短劇），唔可以頂替；
 /// 詳情攞唔到就顯示「集數未知」，唔好用搜尋數字冒充。
 ///
-/// 漸進式顯示：搜尋結果只帶劇名，集數要逐個命中結果開詳情頁先數到，
-/// 所以先出劇名、集數背景逐個補，補到邊顯示邊，唔等齊先出。
+/// 漸進式顯示：搜尋逐源串流，每查完一個源就經 onProgress 回一次
+/// 增量快照，唔等齊晒先出；集數唔喺搜尋嗰陣補，只喺用戶開 ⇄
+/// 下拉嗰陣先經 [SameTitleFinder.fillCounts] 懶補，補到邊顯示邊。
 
 const sameTitleCacheTtl = Duration(minutes: 30);
 
@@ -43,6 +47,17 @@ const _perSourceTimeout = Duration(seconds: 8);
 /// 15 秒一定斬；Go 側模組呼叫上限 60 秒、Dart _call 詳情上限
 /// 70 秒，呢度取 60 秒，等背景補集數同點入詳情頁嗰次睇齊。
 const _perDetailTimeout = Duration(seconds: 60);
+
+/// 同名查詢限流：同時問嘅源上限 5 個。25 個短劇源一齊出會爭網絡／
+/// CPU／Go 引擎，慢網下集體逾時；限流後慢源拖唔冧成輪查詢。
+const _maxConcurrentSearches = 5;
+
+/// 懶補集數限流：同時開嘅詳情頁上限 4 個。
+const _maxConcurrentDetails = 4;
+
+/// 未完成（有源逾時／出錯）嘅快取短 TTL：唔好用 30 分鐘鎖死
+/// partial 結果；2 分鐘內重入先直接用舊結果，過後補查漏咗嘅源。
+const sameTitlePartialCacheTtl = Duration(minutes: 2);
 
 /// 列出嘅最低可信度。
 const _minConfidence = 0.85;
@@ -195,19 +210,35 @@ class SameTitleMatch {
 /// 介面用佢顯示「更新於 X 分鐘前」；[isStale] 過咗 TTL 就要重查。
 /// [sourceIds] 係查呢批結果嗰陣問過嘅模組 id：快取命中時用嚟判斷
 /// 有冇新裝模組未覆蓋（有就重查）；為空表示未知，視為已覆蓋。
+/// [pendingSourceIds] 係呢輪未成功查完嘅源（逾時／出錯）：結果
+/// 係 partial，唔喺 [matches] 入面，下次補查淨係問返呢啲源。
 class SameTitleSnapshot {
   const SameTitleSnapshot({
     required this.matches,
     required this.fetchedAt,
     this.fromCache = false,
     this.sourceIds = const [],
+    this.pendingSourceIds = const [],
   });
   final List<SameTitleMatch> matches;
   final DateTime fetchedAt;
   final bool fromCache;
   final List<String> sourceIds;
-  bool get isStale =>
-      DateTime.now().difference(fetchedAt) >= sameTitleCacheTtl;
+
+  /// 呢輪未成功查完嘅源（逾時／出錯）。為空即係全部源都查過，
+  /// 結果完整；查完冇同名劇嘅源唔計入度——佢查過，只係冇結果。
+  final List<String> pendingSourceIds;
+
+  /// 全部源都查過，結果完整。
+  bool get complete => pendingSourceIds.isEmpty;
+
+  /// 完整結果 30 分鐘 TTL；partial 結果只用短 TTL，等下次補查
+  /// 漏咗嘅源，唔好鎖死半份結果。
+  bool get isStale {
+    final ttl = complete ? sameTitleCacheTtl : sameTitlePartialCacheTtl;
+    return DateTime.now().difference(fetchedAt) >= ttl;
+  }
+
   Duration get age => DateTime.now().difference(fetchedAt);
 }
 
@@ -262,6 +293,10 @@ class SameTitleFinder {
       fetchedAt: snapshot.fetchedAt,
       fromCache: snapshot.fromCache,
       sourceIds: snapshot.sourceIds,
+      pendingSourceIds: [
+        for (final id in snapshot.pendingSourceIds)
+          if (id != excludeSourceId && currentIds.contains(id)) id,
+      ],
     );
   }
 
@@ -272,23 +307,24 @@ class SameTitleFinder {
   }
 
   /// 查同名劇：新鮮快取直接用；過期／冇快取／有新裝模組未覆蓋就
-  /// 並行問各模組；[force] 跳過快取即查。個別模組出錯／逾時只跳過
-  /// 該模組。
+  /// 逐源串流問各模組；[force] 跳過快取即查。個別模組出錯／逾時
+  /// 只跳過該模組，記入 [SameTitleSnapshot.pendingSourceIds]。
   ///
   /// [sources] 係全部候選模組（包括目前模組，等快取一次過覆蓋晒）；
   /// [excludeSourceId] 係目前模組，只影響顯示，唔影響查詢同快取。
   ///
-  /// 漸進式：[onProgress] 喺搜尋階段完成時先回一次（只有劇名），
-  /// 之後每補到一個集數再回一次；[find] 本身等齊晒先 return。
-  /// 有 [detail] 先補集數；冇就只出劇名。
+  /// 串流：每查完一個源就經 [onProgress] 回一次增量快照（按源次序
+  /// 排列），唔等齊晒先出；快取隨住增量更新。集數唔喺度補——
+  /// [find] 只出劇名，集數等用戶開下拉嗰陣先經 [fillCounts] 懶補。
+  /// [searchTimeout] 只係測試用，預設每源 8 秒。
   Future<SameTitleSnapshot> find({
     required String title,
     required List<SourceSite> sources,
     required SameTitleSearch search,
-    SameTitleDetail? detail,
     String? excludeSourceId,
     void Function(SameTitleSnapshot snapshot)? onProgress,
     bool force = false,
+    Duration searchTimeout = _perSourceTimeout,
   }) async {
     final key = cacheKey(title);
     final query = searchQueryForTitle(title);
@@ -300,108 +336,185 @@ class SameTitleFinder {
           fetchedAt: hit.fetchedAt,
           fromCache: true,
           sourceIds: hit.sourceIds,
+          pendingSourceIds: hit.pendingSourceIds,
         );
         final visible = _visible(cached, excludeSourceId, sources);
-        if (detail == null ||
-            visible.matches.every((match) => match.hasEpisodeCount)) {
-          return visible;
-        }
-        // 快取有劇名但未有集數：即刻回舊結果，背景補集數。
-        // 補集數喺完整快取結果上面做，顯示嗰陣先再濾走目前模組，
-        // 等快取唔會因為由邊個模組入去而蝕咗一項。
+        if (hit.complete) return visible;
+        // Partial 但未過短 TTL：先回舊結果，再只補查漏咗嘅源，
+        // 唔使全部源由頭查過。
         onProgress?.call(visible);
-        final filled = await _fillCounts(
-          key,
-          cached,
-          detail,
-          (full) => onProgress?.call(
-            _visible(full, excludeSourceId, sources),
-          ),
+        final topped = await _topUp(
+          key: key,
+          cached: cached,
+          query: query,
+          sources: sources,
+          search: search,
+          searchTimeout: searchTimeout,
+          onProgress: (full) =>
+              onProgress?.call(_visible(full, excludeSourceId, sources)),
         );
-        return _visible(filled, excludeSourceId, sources);
+        return _visible(topped, excludeSourceId, sources);
       }
     }
     final searched = await _fetch(
+      key: key,
       query: query,
       sources: sources,
       search: search,
+      searchTimeout: searchTimeout,
+      // 強制重查係要最新集數：唔好將舊快取嘅集數合併返入新結果，
+      // 等開下拉嗰陣重新補過。
+      mergeCachedCounts: !force,
+      onProgress: (partial) {
+        // 快取隨住增量更新，唔等成輪查完先寫。
+        _cache[key] = partial;
+        onProgress?.call(_visible(partial, excludeSourceId, sources));
+      },
     );
     _cache[key] = searched;
-    onProgress?.call(_visible(searched, excludeSourceId, sources));
-    if (detail == null) {
-      return _visible(searched, excludeSourceId, sources);
-    }
-    final filled = await _fillCounts(
-      key,
-      searched,
-      detail,
-      (full) =>
-          onProgress?.call(_visible(full, excludeSourceId, sources)),
-    );
-    return _visible(filled, excludeSourceId, sources);
+    return _visible(searched, excludeSourceId, sources);
   }
 
-  /// 背景逐個補集數：每個命中結果開一次詳情頁數集數，補到一個
-  /// 就更新快取並經 [onProgress] 回一次，等介面逐項顯示。
-  /// 個別詳情出錯／逾時只留低該項「集數未知」，唔阻其他項。
+  /// 懶補集數：只喺用戶開 ⇄ 下拉嗰陣先叫，入頁唔補。由快取拎而家
+  /// 呢套劇嘅完整結果，逐個未有集數嘅命中結果開詳情頁數集數
+  /// （同時最多 [_maxConcurrentDetails] 個），補到一個就寫入快取
+  /// 並經 [onProgress] 回一次，等下拉逐行更新。
   /// 集數只數詳情回嚟嘅章節清單長度，唔用搜尋／詳情 drama 自帶
   /// 嘅 episodes 數字頂替（嗰啲數唔可靠）。
-  Future<SameTitleSnapshot> _fillCounts(
-    String key,
-    SameTitleSnapshot snapshot,
-    SameTitleDetail detail,
+  /// [detailTimeout] 只係測試用，預設每詳情 60 秒。
+  Future<SameTitleSnapshot> fillCounts({
+    required String title,
+    required List<SourceSite> sources,
+    required SameTitleDetail detail,
+    String? excludeSourceId,
     void Function(SameTitleSnapshot snapshot)? onProgress,
-  ) async {
-    var current = snapshot;
-    final pending = [
-      for (var i = 0; i < current.matches.length; i++)
-        if (!current.matches[i].hasEpisodeCount) i,
+    Duration detailTimeout = _perDetailTimeout,
+  }) async {
+    final key = cacheKey(title);
+    final cached = _cache[key];
+    if (cached == null) {
+      return SameTitleSnapshot(matches: const [], fetchedAt: DateTime.now());
+    }
+    final pending = <String>[
+      for (final match in cached.matches)
+        if (!match.hasEpisodeCount) match.source.id,
     ];
-    if (pending.isEmpty) return current;
-    await Future.wait(
-      pending.map((index) async {
+    if (pending.isEmpty) {
+      return _visible(cached, excludeSourceId, sources);
+    }
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        final slot = next++;
+        if (slot >= pending.length) return;
+        final sourceId = pending[slot];
+        final drama = cached.matches
+            .firstWhere((match) => match.source.id == sourceId)
+            .drama;
         try {
-          final detailResult = await detail(
-            current.matches[index].drama,
-          ).timeout(_perDetailTimeout);
+          final detailResult = await detail(drama).timeout(detailTimeout);
           final count = detailResult.episodes.isNotEmpty
               ? detailResult.episodes.length
               : null;
-          if (count == null || count <= 0) return;
-          final next = [...current.matches]
-            ..[index] = current.matches[index].copyWith(
+          if (count == null || count <= 0) continue;
+          // 對住最新快取合併，唔好用開始嗰陣嘅舊快照洗走串流搜尋
+          // 啱啱加咗嘅新命中結果。
+          final latest = _cache[key];
+          if (latest == null) continue;
+          final index = latest.matches.indexWhere(
+            (match) => match.source.id == sourceId,
+          );
+          if (index < 0 || latest.matches[index].hasEpisodeCount) continue;
+          final nextMatches = [...latest.matches]
+            ..[index] = latest.matches[index].copyWith(
               episodeCount: count,
             );
-          current = SameTitleSnapshot(
-            matches: next,
-            fetchedAt: current.fetchedAt,
-            fromCache: current.fromCache,
-            sourceIds: current.sourceIds,
+          final merged = SameTitleSnapshot(
+            matches: nextMatches,
+            fetchedAt: latest.fetchedAt,
+            fromCache: latest.fromCache,
+            sourceIds: latest.sourceIds,
+            pendingSourceIds: latest.pendingSourceIds,
           );
-          _cache[key] = current;
-          onProgress?.call(current);
+          _cache[key] = merged;
+          onProgress?.call(_visible(merged, excludeSourceId, sources));
         } catch (_) {}
-      }),
+      }
+    }
+
+    await Future.wait(
+      List.generate(
+        math.min(_maxConcurrentDetails, pending.length),
+        (_) => worker(),
+      ),
     );
-    return current;
+    return _visible(_cache[key] ?? cached, excludeSourceId, sources);
   }
 
-  Future<SameTitleSnapshot> _fetch({
+  /// 將快取入面已知嘅集數合併返入 [snapshot]：搜尋串流嗰陣快取
+  /// 可能已經有另一路（懶補集數）寫入咗嘅集數，唔好因為新一輪
+  /// 搜尋出咗只有劇名嘅快照就洗走佢哋。只合併新鮮快取嘅集數，
+  /// 過期快取嘅舊集數唔合併（等開下拉嗰陣重新補）。
+  SameTitleSnapshot _withCachedCounts(
+    SameTitleSnapshot snapshot,
+    String key,
+  ) {
+    final prev = _cache[key];
+    if (prev == null || prev.isStale) return snapshot;
+    final counts = <String, int>{
+      for (final match in prev.matches)
+        if (match.episodeCount != null)
+          match.source.id: match.episodeCount!,
+    };
+    if (counts.isEmpty) return snapshot;
+    var changed = false;
+    final matches = <SameTitleMatch>[];
+    for (final match in snapshot.matches) {
+      if (!match.hasEpisodeCount && counts.containsKey(match.source.id)) {
+        changed = true;
+        matches.add(match.copyWith(episodeCount: counts[match.source.id]));
+      } else {
+        matches.add(match);
+      }
+    }
+    if (!changed) return snapshot;
+    return SameTitleSnapshot(
+      matches: matches,
+      fetchedAt: snapshot.fetchedAt,
+      fromCache: snapshot.fromCache,
+      sourceIds: snapshot.sourceIds,
+      pendingSourceIds: snapshot.pendingSourceIds,
+    );
+  }
+
+  /// 限流搜尋一批源：同時最多 [_maxConcurrentSearches] 個；每完成
+  /// 一個源就經 [onEach] 回一次。[searched] 為 true 表示該源成功
+  /// 回咗搜尋結果（即使冇同名劇都算查過）；false 表示出錯／逾時，
+  /// 該源未查完，要記入 pending 等下次補查。
+  Future<void> _searchEach({
     required String query,
     required List<SourceSite> sources,
     required SameTitleSearch search,
+    required Duration timeout,
+    required void Function(
+      SourceSite source,
+      SameTitleMatch? match,
+      bool searched,
+    )
+    onEach,
   }) async {
-    if (query.isEmpty || sources.isEmpty) {
-      return SameTitleSnapshot(matches: const [], fetchedAt: DateTime.now());
-    }
-    final results = await Future.wait(
-      sources.map((source) async {
+    if (sources.isEmpty) return;
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        final index = next++;
+        if (index >= sources.length) return;
+        final source = sources[index];
+        SameTitleMatch? best;
+        var searched = false;
         try {
-          final page = await search(
-            source.id,
-            query,
-          ).timeout(_perSourceTimeout);
-          SameTitleMatch? best;
+          final page = await search(source.id, query).timeout(timeout);
+          searched = true;
           for (final item in page.items) {
             if (item.source != source.id) continue;
             // 用標準搜尋名做比對，唔用各模組唔同寫法嘅原始標題。
@@ -418,16 +531,177 @@ class SameTitleFinder {
               );
             }
           }
-          return best;
         } catch (_) {
-          return null;
+          best = null;
         }
-      }),
+        onEach(source, best, searched);
+      }
+    }
+
+    await Future.wait(
+      List.generate(
+        math.min(_maxConcurrentSearches, sources.length),
+        (_) => worker(),
+      ),
     );
-    return SameTitleSnapshot(
-      matches: [for (final match in results) if (match != null) match],
-      fetchedAt: DateTime.now(),
+  }
+
+  /// 全量搜尋：逐源串流出增量快照（按源次序排列，唔按完成次序，
+  /// 等下拉每源行位固定）。出錯／逾時嘅源留喺 pendingSourceIds，
+  /// 成輪結果寫入快取嗰陣都係 partial——只用短 TTL，唔鎖死。
+  Future<SameTitleSnapshot> _fetch({
+    required String key,
+    required String query,
+    required List<SourceSite> sources,
+    required SameTitleSearch search,
+    required Duration searchTimeout,
+    required bool mergeCachedCounts,
+    void Function(SameTitleSnapshot snapshot)? onProgress,
+  }) async {
+    if (query.isEmpty || sources.isEmpty) {
+      return SameTitleSnapshot(
+        matches: const [],
+        fetchedAt: DateTime.now(),
+        sourceIds: sources.map((site) => site.id).toList(),
+      );
+    }
+    final fetchedAt = DateTime.now();
+    final found = <String, SameTitleMatch>{};
+    final searchedIds = <String>{};
+    String? lastEmitted;
+    void emit() {
+      final raw = SameTitleSnapshot(
+        matches: [
+          for (final source in sources)
+            if (found.containsKey(source.id)) found[source.id]!,
+        ],
+        fetchedAt: fetchedAt,
+        sourceIds: sources.map((site) => site.id).toList(),
+        // 未查完嘅源：仲排緊隊／查緊嘅，同埋已出錯／逾時嘅。
+        pendingSourceIds: [
+          for (final source in sources)
+            if (!searchedIds.contains(source.id)) source.id,
+        ],
+      );
+      final merged = mergeCachedCounts
+          ? _withCachedCounts(raw, key)
+          : raw;
+      final signature = [
+        for (final match in merged.matches)
+          '${match.source.id}:${match.episodeCount}',
+        'pending:${merged.pendingSourceIds.join(',')}',
+      ].join('|');
+      // 內容冇變唔重複回（例如某源出錯，matches 同 pending 都唔變），
+      // 免介面無謂重畫。
+      if (signature == lastEmitted) return;
+      lastEmitted = signature;
+      onProgress?.call(merged);
+    }
+
+    await _searchEach(
+      query: query,
+      sources: sources,
+      search: search,
+      timeout: searchTimeout,
+      onEach: (source, match, searched) {
+        if (searched) {
+          searchedIds.add(source.id);
+          if (match != null) found[source.id] = match;
+        }
+        emit();
+      },
+    );
+    final result = SameTitleSnapshot(
+      matches: [
+        for (final source in sources)
+          if (found.containsKey(source.id)) found[source.id]!,
+      ],
+      fetchedAt: fetchedAt,
       sourceIds: sources.map((site) => site.id).toList(),
+      pendingSourceIds: [
+        for (final source in sources)
+          if (!searchedIds.contains(source.id)) source.id,
+      ],
     );
+    return mergeCachedCounts ? _withCachedCounts(result, key) : result;
+  }
+
+  /// 補查：快取係 partial（有源上次逾時／出錯）但未過短 TTL 嗰陣，
+  /// 只問返漏咗嘅源，合併入舊結果，唔使全部源由頭查過。
+  /// 補查嗰陣每完成一個源就回一次增量快照，快取隨住更新。
+  Future<SameTitleSnapshot> _topUp({
+    required String key,
+    required SameTitleSnapshot cached,
+    required String query,
+    required List<SourceSite> sources,
+    required SameTitleSearch search,
+    required Duration searchTimeout,
+    void Function(SameTitleSnapshot snapshot)? onProgress,
+  }) async {
+    final todo = [
+      for (final source in sources)
+        if (cached.pendingSourceIds.contains(source.id)) source,
+    ];
+    if (todo.isEmpty) return cached;
+    final order = <String, int>{
+      for (var i = 0; i < sources.length; i++) sources[i].id: i,
+    };
+    final bySource = <String, SameTitleMatch>{
+      for (final match in cached.matches) match.source.id: match,
+    };
+    final searchedIds = <String>{
+      for (final source in sources)
+        if (!cached.pendingSourceIds.contains(source.id)) source.id,
+    };
+    String? lastEmitted;
+    void emit() {
+      final raw = SameTitleSnapshot(
+        matches: [
+          for (final source in sources)
+            if (bySource.containsKey(source.id)) bySource[source.id]!,
+          // 快取入面有、而家 sources 已經冇嘅源（停用／卸載）照保留
+          // 喺快取，顯示嗰陣先濾走。
+          for (final entry in bySource.entries)
+            if (!order.containsKey(entry.key)) entry.value,
+        ],
+        fetchedAt: cached.fetchedAt,
+        fromCache: cached.fromCache,
+        sourceIds: cached.sourceIds,
+        pendingSourceIds: [
+          for (final source in sources)
+            if (!searchedIds.contains(source.id)) source.id,
+        ],
+      );
+      final merged = _withCachedCounts(raw, key);
+      final signature = [
+        for (final match in merged.matches)
+          '${match.source.id}:${match.episodeCount}',
+        'pending:${merged.pendingSourceIds.join(',')}',
+      ].join('|');
+      if (signature == lastEmitted) return;
+      lastEmitted = signature;
+      _cache[key] = merged;
+      onProgress?.call(merged);
+    }
+
+    await _searchEach(
+      query: query,
+      sources: todo,
+      search: search,
+      timeout: searchTimeout,
+      onEach: (source, match, searched) {
+        if (searched) {
+          searchedIds.add(source.id);
+          if (match != null) {
+            bySource[source.id] = match;
+          } else {
+            bySource.remove(source.id);
+          }
+        }
+        emit();
+      },
+    );
+    // 最後一次 emit 已經寫咗快取；直接由快取拎最終結果。
+    return _cache[key] ?? cached;
   }
 }

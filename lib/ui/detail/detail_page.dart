@@ -195,6 +195,90 @@ String relatedVersionLabel(Drama version) {
 /// 唔會入到下拉選單。
 enum _SwapMenuAction { refresh }
 
+/// ⇄ 下拉用嘅 live 狀態：最新快照＋搜尋／補集數係咪進行中。
+/// 下拉經 ValueListenableBuilder 聽呢個 notifier，結果返到即時加行，
+/// 唔使等 showMenu 嗰種凍結快照。
+class _SameTitleLiveState {
+  const _SameTitleLiveState({
+    this.snapshot,
+    this.searching = false,
+    this.fillingCounts = false,
+  });
+
+  final SameTitleSnapshot? snapshot;
+  final bool searching;
+  final bool fillingCounts;
+
+  _SameTitleLiveState copyWith({
+    SameTitleSnapshot? snapshot,
+    bool? searching,
+    bool? fillingCounts,
+  }) => _SameTitleLiveState(
+    snapshot: snapshot ?? this.snapshot,
+    searching: searching ?? this.searching,
+    fillingCounts: fillingCounts ?? this.fillingCounts,
+  );
+}
+
+/// 短劇 ⇄ 下拉用嘅自訂 PopupRoute：掣出面撳到就關（barrier）、
+/// 返回掣都關到；內容經 [live] 即時重畫，唔似 showMenu 咁定格。
+class _SameTitlePopupRoute extends PopupRoute<void> {
+  _SameTitlePopupRoute({
+    required this.anchor,
+    required this.live,
+    required this.builder,
+  });
+
+  final Rect anchor;
+  final ValueNotifier<_SameTitleLiveState> live;
+  final Widget Function(BuildContext context, _SameTitleLiveState state)
+  builder;
+
+  @override
+  Color? get barrierColor => Colors.transparent;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => '關閉同名劇集選單';
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 120);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final size = MediaQuery.sizeOf(context);
+    const menuWidth = 320.0;
+    final width = math.min(menuWidth, size.width - 16.0);
+    final maxHeight = (size.height * 0.6).clamp(200.0, 480.0).toDouble();
+    final left = (anchor.right - width)
+        .clamp(8.0, math.max(8.0, size.width - width - 8.0))
+        .toDouble();
+    var top = anchor.bottom + 4.0;
+    if (top + 240.0 > size.height) {
+      top = math.max(8.0, anchor.top - 4.0 - maxHeight);
+    }
+    return Stack(
+      children: [
+        Positioned(
+          left: left,
+          top: top,
+          width: width,
+          child: ValueListenableBuilder<_SameTitleLiveState>(
+            valueListenable: live,
+            builder: (context, state, _) => builder(context, state),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class DetailPage extends StatefulWidget {
   const DetailPage({
     super.key,
@@ -222,12 +306,26 @@ class _DetailPageState extends State<DetailPage> {
   var _currentEpisode = GlobalKey();
   String _keyedDrama = '';
   bool _expanded = false;
-  // 跨模組同名劇：查到嘅快照（撳 ⇄ icon 彈下拉選單嗰陣用）；
-  // 快照過期（30 分鐘 TTL）時開選單會背景重查，舊數字繼續顯示住先。
+  // 跨模組同名劇：查到嘅快照（撳 ⇄ icon 彈下拉嗰陣用）；
+  // 查詢唔喺入頁嗰陣即刻跑——等詳情本身載入完成＋首幀畫好先開始
+  // （見 _requestSameTitleLoad），集數唔喺入頁嗰陣補，等用戶開
+  // ⇄ 下拉先懶補（見 _ensureSameTitleCounts）。
   SameTitleSnapshot? _sameTitle;
   bool _sameTitleFilling = false;
   String _sameTitleKey = '';
   int _sameTitleGeneration = 0;
+  // ⇄ 下拉 live 狀態：下拉（PopupRoute）經呢個 notifier 即時更新，
+  // 唔用 showMenu 嗰種開嗰刻定格嘅快照。
+  final _sameTitleLive = ValueNotifier<_SameTitleLiveState>(
+    const _SameTitleLiveState(),
+  );
+  // 自動觸發嘅同名查詢係咪已排／跑緊（入頁嗰陣只排一次）。
+  bool _sameTitleLoadPending = false;
+  // ⇄ 下拉開緊嗰陣為 true：搜尋進度返到有新命中結果未補集數
+  // 就再跑一輪懶補。
+  bool _sameTitleMenuOpen = false;
+  // 懶補集數跑緊嗰陣又有新結果要補：跑完再跑一輪。
+  bool _sameTitleFillRerun = false;
   // 同一番號唔同版本：只限非短劇、申報咗 sameCodeVersions 嘅
   // 模組。null = 未查完，空清單 = 查完冇版本；30 分鐘 TTL
   // （同 sameTitleCacheTtl），per-drama 快取，唔跨模組。
@@ -260,7 +358,9 @@ class _DetailPageState extends State<DetailPage> {
       widget.store,
       widget.drama,
     )..addListener(_detailsChanged);
-    unawaited(_loadSameTitle());
+    // 同名查詢唔好喺度即刻跑：等首幀畫好＋詳情本身載入完成先開始，
+    // 唔好同入頁搶網絡／CPU／Go 引擎（見 _requestSameTitleLoad）。
+    _requestSameTitleLoad();
     unawaited(_loadRelatedVersions());
   }
 
@@ -268,6 +368,7 @@ class _DetailPageState extends State<DetailPage> {
   void dispose() {
     _handle?.dispose();
     _details?.dispose();
+    _sameTitleLive.dispose();
     _groupPager?.dispose();
     _episodeDrawerScroll.dispose();
     super.dispose();
@@ -348,8 +449,9 @@ class _DetailPageState extends State<DetailPage> {
     _handle?.session.syncSeasons(seasons);
     _watched?.session.syncSeasons(seasons);
     // 換季／換劇（標題變咗）先重查同名劇；淨係集數更新唔重查。
+    // 同名查詢照樣延遲觸發，唔好同換劇嗰下搶資源。
     final key = '${_details!.drama.source}\n${_details!.drama.title.trim()}';
-    if (key != _sameTitleKey) unawaited(_loadSameTitle());
+    if (key != _sameTitleKey) _requestSameTitleLoad();
     // 換劇（drama id 變咗）先重查同番號版本；淨係集數更新唔重查。
     if (_details!.drama.id != _relatedVersionsKey) {
       unawaited(_loadRelatedVersions());
@@ -1910,9 +2012,44 @@ class _DetailPageState extends State<DetailPage> {
     return false;
   }
 
-  /// 查跨模組同名劇：快取新鮮（30 分鐘 TTL）直接用，過期自動重查；
-  /// [force] 跳過快取（下拉刷新／刷新掣／展開時過期重查用）。
-  /// 個別模組出錯／逾時由 SameTitleFinder 內部吞掉，唔阻詳情頁。
+  void _updateSameTitleLive({
+    SameTitleSnapshot? snapshot,
+    bool? searching,
+    bool? fillingCounts,
+  }) {
+    _sameTitleLive.value = _sameTitleLive.value.copyWith(
+      snapshot: snapshot,
+      searching: searching,
+      fillingCounts: fillingCounts,
+    );
+  }
+
+  /// 自動同名查詢：等首幀畫好＋詳情本身載入完成先開始，唔好喺
+  /// didChangeDependencies 即刻跑、唔好同入頁搶網絡／CPU／Go 引擎。
+  /// 詳情載入失敗都會將 loading 清走，唔會等死。換劇／換季嗰陣由
+  /// _detailsChanged 再排一次；排緊嗰陣唔重複排。
+  void _requestSameTitleLoad() {
+    if (_sameTitleLoadPending) return;
+    _sameTitleLoadPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 300), () async {
+        while (mounted && _details!.loading) {
+          await Future.delayed(const Duration(milliseconds: 200));
+        }
+        if (!mounted) return;
+        _sameTitleLoadPending = false;
+        unawaited(_loadSameTitle());
+      });
+    });
+  }
+
+  /// 查跨模組同名劇：快取新鮮（完整結果 30 分鐘 TTL，partial
+  /// 結果短 TTL）直接用，過期自動重查；[force] 跳過快取
+  /// （下拉刷新／刷新掣／展開時過期重查用）。
+  /// 個別模組出錯／逾時由 SameTitleFinder 內部吞掉，記入
+  /// pendingSourceIds，唔阻詳情頁。
+  /// 呢度只查劇名：搜尋逐源串流、限流 5 個一齊出；集數唔喺度補，
+  /// 等用戶開 ⇄ 下拉嗰陣先經 _ensureSameTitleCounts 懶補。
   Future<void> _loadSameTitle({bool force = false}) async {
     final details = _details;
     if (details == null) return;
@@ -1936,9 +2073,13 @@ class _DetailPageState extends State<DetailPage> {
     final generation = ++_sameTitleGeneration;
     if (mounted) {
       setState(() {
-        _sameTitleFilling = true;
         if (key != _sameTitleKey) _sameTitle = null;
+        // 新一輪搜尋開始：舊一輪嘅懶補作廢，集數等新結果返到、
+        // 用戶開下拉嗰陣再補。
+        _sameTitleFilling = false;
+        _sameTitleFillRerun = false;
       });
+      _updateSameTitleLive(searching: true, fillingCounts: false);
     }
     try {
       final snapshot = await SameTitleFinder().find(
@@ -1946,18 +2087,12 @@ class _DetailPageState extends State<DetailPage> {
         sources: sources,
         search: (sourceId, query) =>
             repository.catalog(sourceId, query: query, page: 1),
-        // 漸進式：搜尋先出劇名，集數逐個開詳情頁背景補，補到邊顯示邊。
-        detail: (drama) => repository.detail(drama),
         // 目前模組唔列自己，但查詢同快取覆蓋全部模組，等唔同模組
         // 入去見到同一批其餘結果。
         excludeSourceId: drama.source,
         onProgress: (progress) {
           if (!mounted || generation != _sameTitleGeneration) return;
-          setState(() {
-            _sameTitleKey = key;
-            _sameTitle = progress;
-            // 搜尋階段完成、劇名已出，集數繼續背景補。
-          });
+          _applySameTitleProgress(key, progress);
         },
         force: force,
       );
@@ -1965,14 +2100,74 @@ class _DetailPageState extends State<DetailPage> {
       setState(() {
         _sameTitleKey = key;
         _sameTitle = snapshot;
-        _sameTitleFilling = false;
       });
+      _updateSameTitleLive(snapshot: snapshot, searching: false);
     } catch (_) {
       if (!mounted || generation != _sameTitleGeneration) return;
-      setState(() {
-        _sameTitleFilling = false;
-      });
+      _updateSameTitleLive(searching: false);
     }
+  }
+
+  /// 將一輪同名查詢嘅進度寫入頁面狀態＋live notifier（下拉即時
+  /// 更新）；下拉開緊又有未補集數嘅新命中結果，就補埋佢哋。
+  void _applySameTitleProgress(String key, SameTitleSnapshot progress) {
+    setState(() {
+      _sameTitleKey = key;
+      _sameTitle = progress;
+    });
+    _updateSameTitleLive(snapshot: progress);
+    if (!_sameTitleMenuOpen) return;
+    if (_sameTitleFilling) {
+      // 補緊嗰陣有新結果到：跑完再補一輪。
+      if (progress.matches.any((match) => !match.hasEpisodeCount)) {
+        _sameTitleFillRerun = true;
+      }
+      return;
+    }
+    _ensureSameTitleCounts();
+  }
+
+  /// 懶補集數：用戶開咗 ⇄ 下拉先補，唔好入頁嗰陣為全部命中結果
+  /// 一齊開詳情頁。補緊嗰陣又有新命中結果到，就記低，跑完再補一輪。
+  void _ensureSameTitleCounts() {
+    final snapshot = _sameTitle;
+    if (_sameTitleFilling) {
+      _sameTitleFillRerun = true;
+      return;
+    }
+    if (snapshot == null ||
+        snapshot.matches.every((match) => match.hasEpisodeCount)) {
+      return;
+    }
+    _sameTitleFilling = true;
+    _updateSameTitleLive(fillingCounts: true);
+    final generation = _sameTitleGeneration;
+    final title = _details?.drama.title.trim() ?? '';
+    final sources = _sameTitleSources;
+    final excludeSourceId = _details?.drama.source;
+    final repository = AppScope.of(context).repository;
+    unawaited(
+      SameTitleFinder()
+          .fillCounts(
+            title: title,
+            sources: sources,
+            detail: (drama) => repository.detail(drama),
+            excludeSourceId: excludeSourceId,
+            onProgress: (progress) {
+              if (!mounted || generation != _sameTitleGeneration) return;
+              _applySameTitleProgress(_sameTitleKey, progress);
+            },
+          )
+          .then((_) {
+            if (!mounted || generation != _sameTitleGeneration) return;
+            setState(() => _sameTitleFilling = false);
+            _updateSameTitleLive(fillingCounts: false);
+            if (_sameTitleFillRerun) {
+              _sameTitleFillRerun = false;
+              _ensureSameTitleCounts();
+            }
+          }),
+    );
   }
 
   /// 同番號版本快取係咪過期：未查過／超過 30 分鐘 TTL 就要重查。
@@ -2136,16 +2331,11 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
-  /// 撳 ⇄：短劇頁先查同名劇——有同名劇先彈下拉選單，列出各模組
-  /// 同名劇（模組名＋最新集數＋新鮮度），撳任何一項跳去嗰個模組
-  /// 嘅詳情頁；最底可刷新最新集數。「換其他站源」（開搜尋頁）
-  /// 已經由下拉頂部刪走。冇同名劇嗰陣 icon 根本唔顯示，唔會彈
-  /// 空選單；呢度 matches 為空只係防禦，直接唔做嘢，唔開搜尋頁。
+  /// 撳 ⇄：短劇頁彈同名劇下拉（見 _showSameTitleMenu，live 更新）；
   /// 非短劇、申報咗 sameCodeVersions 嘅詳情頁彈同番號版本
   /// 下拉選單（見 _showRelatedVersionsMenu）；非短劇、冇申報
   /// 嘅模組 icon 唔顯示，唔會入到呢度，防禦性直接返回——
   /// 原本「撳 ⇄ 開搜尋頁」嘅功能已刪走，唔保留。
-  /// 選單開住嗰陣快照過期會背景重查，舊數字繼續顯示住先。
   Future<void> _onSwapPressed(
     BuildContext buttonContext,
     DramaDetails details,
@@ -2156,83 +2346,154 @@ class _DetailPageState extends State<DetailPage> {
       }
       return;
     }
+    await _showSameTitleMenu(buttonContext);
+  }
+
+  /// 短劇 ⇄ 下拉：自訂 PopupRoute，唔用 showMenu——showMenu 開嗰刻
+  /// snapshot 定格，之後嘅串流進度傳唔入已開嘅選單。下拉內容經
+  /// _sameTitleLive 即時更新：每查完一個源就加一行、集數補到逐行
+  /// 更新、未查完顯示「搜尋中…」。每行 key 死源 id，行位固定，
+  /// 唔閃爍。撳行跳去嗰模組詳情頁（replace，唔疊加）；最底強制
+  /// 刷新（撳完選單唔關，繼續 live 更新）。
+  /// 選單開住嗰陣快照過期會背景重查，舊數字繼續顯示住先。
+  Future<void> _showSameTitleMenu(BuildContext buttonContext) async {
     final snapshot = _sameTitle;
     final matches = snapshot?.matches ?? const <SameTitleMatch>[];
-    if (matches.isEmpty) {
+    if (matches.isEmpty && !_sameTitleLive.value.searching) {
       return;
     }
-    if (snapshot!.isStale) unawaited(_loadSameTitle(force: true));
-    final selected = await showMenu<Object>(
-      context: context,
-      position: _swapMenuPosition(buttonContext),
-      items: [
-        for (final match in matches)
-          PopupMenuItem<Object>(
-            value: match,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: Row(
-                spacing: 10,
+    if (snapshot != null && snapshot.isStale) {
+      unawaited(_loadSameTitle(force: true));
+    }
+    _sameTitleMenuOpen = true;
+    _ensureSameTitleCounts();
+    final button = buttonContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    final anchor = button == null || overlay == null
+        ? Rect.fromLTWH(0, kToolbarHeight, 48, 48)
+        : Rect.fromPoints(
+            button.localToGlobal(Offset.zero, ancestor: overlay),
+            button.localToGlobal(
+              button.size.bottomRight(Offset.zero),
+              ancestor: overlay,
+            ),
+          );
+    await Navigator.of(context).push<void>(
+      _SameTitlePopupRoute(
+        anchor: anchor,
+        live: _sameTitleLive,
+        builder: (context, state) =>
+            _sameTitleMenuContent(context, state),
+      ),
+    );
+    _sameTitleMenuOpen = false;
+  }
+
+  /// ⇄ 下拉內容：每行一源（模組名＋最新集數＋新鮮度），key 死源 id，
+  /// 串流加行嗰陣舊行唔郁；未查完嗰陣底下顯示「搜尋中…」，查完先停。
+  Widget _sameTitleMenuContent(
+    BuildContext context,
+    _SameTitleLiveState state,
+  ) {
+    final snapshot = state.snapshot;
+    final matches = snapshot?.matches ?? const <SameTitleMatch>[];
+    final maxHeight =
+        (MediaQuery.sizeOf(context).height * 0.6).clamp(200.0, 480.0).toDouble();
+    return Material(
+      elevation: 8,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          match.source.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          _sameTitleMenuSubtitle(match),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                  for (final match in matches)
+                    _sameTitleMenuRow(
+                      match,
+                      snapshot!,
+                      state.fillingCounts,
                     ),
-                  ),
-                  const Icon(Icons.chevron_right_rounded, size: 20),
+                  if (matches.isEmpty && !state.searching)
+                    ListTile(title: Text(zh('未找到同名剧集'))),
+                  if (state.searching)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        spacing: 10,
+                        children: [
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          Text(zh('搜尋中…')),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
-          ),
-        const PopupMenuDivider(),
-        PopupMenuItem<Object>(
-          value: _SwapMenuAction.refresh,
-          child: Row(
-            spacing: 10,
-            children: [
-              const Icon(Icons.refresh_rounded, size: 20),
-              Text(zh('刷新最新集数')),
-            ],
-          ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.refresh_rounded, size: 20),
+              title: Text(zh('刷新最新集数')),
+              onTap: () => unawaited(_loadSameTitle(force: true)),
+            ),
+          ],
         ),
-      ],
+      ),
     );
-    if (!mounted || selected == null) return;
-    if (selected == _SwapMenuAction.refresh) {
-      unawaited(_loadSameTitle(force: true));
-    } else if (selected is SameTitleMatch) {
-      _openSameTitle(selected);
-    }
+  }
+
+  Widget _sameTitleMenuRow(
+    SameTitleMatch match,
+    SameTitleSnapshot snapshot,
+    bool filling,
+  ) {
+    return ListTile(
+      key: ValueKey(match.source.id),
+      title: Text(
+        match.source.displayName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        _sameTitleMenuSubtitle(match, snapshot, filling),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+      onTap: () {
+        Navigator.of(context).pop();
+        _openSameTitle(match);
+      },
+    );
   }
 
   /// 下拉選單入面每項同名劇嘅副行：最新集數＋新鮮度。集數只信詳情頁
   /// 數出嚟嘅數；背景補緊嗰陣未有集數顯示「正在查询集数…」，唔係「集数未知」。
-  String _sameTitleMenuSubtitle(SameTitleMatch match) {
+  String _sameTitleMenuSubtitle(
+    SameTitleMatch match,
+    SameTitleSnapshot snapshot,
+    bool filling,
+  ) {
     final episodes = match.knownEpisodes != null
         ? zh('共 ${match.knownEpisodes} 集')
-        : _sameTitleFilling
+        : filling
         ? zh('正在查询集数…')
         : zh('集数未知');
-    final freshness = zh(sameTitleAgeText(_sameTitle!.fetchedAt));
+    final freshness = zh(sameTitleAgeText(snapshot.fetchedAt));
     return '$episodes · $freshness';
   }
 
