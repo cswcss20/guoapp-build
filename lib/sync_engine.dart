@@ -159,7 +159,7 @@ class SyncEngine extends ChangeNotifier {
     return upper && lower && digit;
   }
 
-  static const passwordPolicyHint = zh('密码至少 8 位，包含大小写字母及数字');
+  static String get passwordPolicyHint => zh('密码至少 8 位，包含大小写字母及数字');
 
   /// 登入時俾伺服器登記嘅裝置名（後台裝置清單顯示用）。
   String get _deviceName => kIsWeb
