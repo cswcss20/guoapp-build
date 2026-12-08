@@ -1360,7 +1360,7 @@ class _DetailPageState extends State<DetailPage> {
     ),
     child: SizedBox.fromSize(
       size: _coverSize(m),
-      child: DramaCover(drama: drama, radius: m.coverRadius, store: widget.store),
+      child: DramaCover(drama: drama, radius: m.coverRadius),
     ),
   );
 

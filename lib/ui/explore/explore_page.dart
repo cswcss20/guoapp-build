@@ -831,7 +831,6 @@ class ExplorePageState extends State<ExplorePage> {
               sliver: DramaSliverGrid(
                 width: constraints.maxWidth - inset * 2,
                 items: items,
-                store: widget.store,
                 coverAspect: widget.store.coverCardAspectFor(
                   explore.source?.id ?? '',
                   tab.id,

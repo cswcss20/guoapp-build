@@ -151,7 +151,6 @@ class _FolderPageState extends State<FolderPage> {
                   widget.source.id,
                   widget.category.id,
                 ),
-                store: widget.store,
                 autofocus: television,
                 onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),

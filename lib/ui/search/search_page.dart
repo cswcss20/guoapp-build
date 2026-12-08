@@ -856,7 +856,6 @@ class _SearchPageState extends State<SearchPage> {
                 // 同系列多季合併成一張卡（模組申報 seriesId 時）。
                 items: mergeSeriesItems(results.items),
                 coverAspect: widget.store.coverCardAspectSearch,
-                store: widget.store,
                 autofocus: television,
                 onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),
@@ -956,7 +955,6 @@ class _SearchPageState extends State<SearchPage> {
               // 跨源唔按標題合併，每源各自一張卡。
               items: mergeSeriesItems(_expandCrossItems(progress.items)),
               coverAspect: widget.store.coverCardAspectSearch,
-              store: widget.store,
               autofocus: television,
               onOpen: (_, drama) => _open(drama),
               onMore: (drama) => quickFollow(context, widget.store, drama),

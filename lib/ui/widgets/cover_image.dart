@@ -3,10 +3,8 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-import '../../code_cover.dart';
 import '../../core_bridge.dart';
 import '../../cover_loader.dart';
-import '../../local_store.dart';
 import '../../models.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
@@ -98,7 +96,6 @@ class DramaCover extends StatelessWidget {
     this.rank,
     this.showScore = false,
     this.exploreBlur = false,
-    this.store,
   });
   final Drama drama;
   final double radius;
@@ -106,9 +103,6 @@ class DramaCover extends StatelessWidget {
   final bool exploreBlur;
   final bool showScore;
   final int? rank;
-  // 番號查封面用：有 store 先會喺冇封面時按標題番號查 MissAV；
-  // 冇 store（例如下載／追劇頁）就唔查，行為不變。
-  final LocalStore? store;
   static const imagesDisabled = bool.fromEnvironment('DISABLE_REMOTE_IMAGES');
 
   @override
@@ -133,7 +127,6 @@ class DramaCover extends StatelessWidget {
             key: ValueKey('${drama.id}\u0000${drama.cover}'),
             drama: drama,
             repository: AppScope.of(context).repository,
-            store: store,
             placeholder: placeholder,
             // 潮流AV 等來源的縮圖是橫幅 DVD 封面（主體在右邊三分一），2:3 直身
             // 卡片置中裁切會切走主體；模組在 manifest 申報 coverAlign 後
@@ -271,15 +264,12 @@ class CoverImage extends StatefulWidget {
     required this.placeholder,
     this.retryable = true,
     this.alignment = Alignment.center,
-    this.store,
   });
   final Drama drama;
   final AppRepository repository;
   final Widget placeholder;
   final bool retryable;
   final AlignmentGeometry alignment;
-  // 番號查封面用：冇封面時先會查；null 就唔查。
-  final LocalStore? store;
 
   @override
   State<CoverImage> createState() => _CoverImageState();
@@ -295,11 +285,6 @@ class _CoverImageState extends State<CoverImage> {
   bool _retryOnFailure = false;
   bool _retryQueued = false;
   String? _failedPath;
-  // 呢張圖係咪番號查返嚟（MissAV jacket）：只有 drama 本身冇封面
-  // 嗰陣先會行 _coverFromCode，所以 drama.cover 為空就係番號封面；
-  // 有封面嘅永遠係模組自己嗰張。直圖卡上面番號封面只顯示右面
-  // （正面主圖），正常封面唔受影響。
-  bool _fromCodeCover = false;
 
   @override
   void initState() {
@@ -337,40 +322,14 @@ class _CoverImageState extends State<CoverImage> {
   void _load() {
     _request?.cancel();
     _request = null;
-    _fromCodeCover = widget.drama.cover.isEmpty;
     _known = widget.repository.knownCover(widget.drama);
     _file = CoverLoader.cached(widget.repository, widget.drama);
     if (_file != null) return;
-    if (widget.drama.cover.isEmpty) {
-      // 冇封面：試下按番號查封面（先睇詳情頁記低嘅 per-drama
-      // 快取，再按標題番號查 MissAV）。查到先顯示，查唔到就
-      // 維持佔位（同以前冇封面一樣）。有封面嘅項目唔行呢度。
-      _file = _coverFromCode(widget.drama);
-      return;
-    }
     final request = _request = CoverLoader.request(
       widget.repository,
       widget.drama,
     );
     _file = request.file;
-  }
-
-  /// 冇封面嗰陣先查：per-drama 快取 → 標題番號 → MissAV。
-  /// 查唔到就拋錯，等 FutureBuilder 出返以前嘅重試掣。
-  Future<String> _coverFromCode(Drama drama) async {
-    final store = widget.store;
-    if (store == null) throw AppFailure('海报暂不可用');
-    final cached = store.dramaCoverCached(
-      CodeCoverResolver.dramaCoverKey(drama),
-    );
-    if (cached != null && cached.isNotEmpty) {
-      return widget.repository.cover(drama.copyWith(cover: cached));
-    }
-    final url = await codeCoverResolver(
-      store,
-    ).resolveFromTitle(drama.title);
-    if (url == null || url.isEmpty) throw AppFailure('海报暂不可用');
-    return widget.repository.cover(drama.copyWith(cover: url));
   }
 
   void _metadataChanged() {
@@ -405,15 +364,15 @@ class _CoverImageState extends State<CoverImage> {
     }
     if (!mounted) return;
     _request?.cancel();
-    final current = widget.repository.catalogUpdates.current(widget.drama);
     setState(() {
       _request = null;
       _known = null;
       _failed = _retryOnFailure = false;
       _failedPath = null;
-      // 重試嗰張圖嘅來源跟返最新嗰個 drama：冇封面就係番號查返嚟嗰張。
-      _fromCodeCover = current.cover.isEmpty;
-      _file = widget.repository.cover(current, force: true);
+      _file = widget.repository.cover(
+        widget.repository.catalogUpdates.current(widget.drama),
+        force: true,
+      );
     });
   }
 
@@ -435,40 +394,22 @@ class _CoverImageState extends State<CoverImage> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      // 直圖容器（闊 < 高）先裁右邊：番號查返嚟嘅成張 jacket 左邊
-      // 係背面文字、右邊先係正面主圖，BoxFit.cover＋centerRight
-      // 等直圖卡淨係見到最右邊。橫圖容器（闊 >= 高）成張啱好
-      // 顯示到，唔裁。約束未定時當直圖（目錄直圖卡係主場景）。
-      final portrait =
-          !constraints.hasBoundedWidth ||
-          !constraints.hasBoundedHeight ||
-          constraints.maxWidth < constraints.maxHeight;
-      return FutureBuilder<String>(
-        future: _file,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            final known = _known;
-            return known == null
-                ? widget.placeholder
-                : _image(known, portrait);
-          }
-          if (snapshot.hasError || !snapshot.hasData) return _failure(null);
-          return _image(snapshot.data!, portrait);
-        },
-      );
+  Widget build(BuildContext context) => FutureBuilder<String>(
+    future: _file,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        final known = _known;
+        return known == null ? widget.placeholder : _image(known);
+      }
+      if (snapshot.hasError || !snapshot.hasData) return _failure(null);
+      return _image(snapshot.data!);
     },
   );
 
-  Widget _image(String path, bool portrait) => Image.file(
+  Widget _image(String path) => Image.file(
     File(path),
     fit: BoxFit.cover,
-    // 只限番號查返嚟嘅封面喺直圖卡裁右邊；正常封面（連模組
-    // 申報嘅 coverAlign）同橫圖模式一律唔受影響。
-    alignment: _fromCodeCover && portrait
-        ? Alignment.centerRight
-        : widget.alignment,
+    alignment: widget.alignment,
     cacheWidth: _decodeWidth,
     excludeFromSemantics: true,
     frameBuilder: fadeInFrameBuilder,
