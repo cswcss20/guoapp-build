@@ -269,6 +269,11 @@ func MergeNativeDrama(previous, fresh LibraryDrama) LibraryDrama {
 	if !fresh.OpenAsSearch {
 		fresh.OpenAsSearch = previous.OpenAsSearch
 	}
+	// Folder 同樣係導航性質（文件夾項目）：新資料未帶標記時沿用舊值，
+	// 否則合併後文件夾鑽入會變回詳情頁。
+	if !fresh.Folder {
+		fresh.Folder = previous.Folder
+	}
 	if fresh.SeriesID == "" {
 		fresh.SeriesID = previous.SeriesID
 	}

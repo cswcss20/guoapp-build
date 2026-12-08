@@ -76,6 +76,10 @@ type LibraryDrama struct {
 	// OpenAsSearch 由模組申報：前端撳入此項目時改開搜尋頁（標題為
 	// 搜尋詞），不入詳情頁。用於女優列表等「撳入即搜尋」項目。
 	OpenAsSearch bool `json:"openAsSearch,omitempty"`
+	// Folder 由模組申報：此項目係文件夾，前端撳入時開文件夾目錄頁
+	// （經 catalogPage opts.folder 鑽入），不入詳情頁。NativeNormalize
+	// 逐欄抄寫，呢欄漏咗就會成個鑽入失效，唔可以唔抄。
+	Folder bool `json:"folder,omitempty"`
 	// SeriesID/SeriesTitle 由模組申報：同一系列（例如同一部劇嘅
 	// 多季）共用同一 SeriesID，前端搜尋結果合併顯示。語意同
 	// Drama.SeriesID。
@@ -266,6 +270,7 @@ func NativeNormalize(drama Drama) LibraryDrama {
 		Heat: drama.Heat, Views: drama.Views, OnlineDate: ProviderReleaseDate(drama.OnlineDate), Score: NativeDramaScore(drama.Score),
 		Tags: append([]string(nil), drama.Tags...), ReleaseStatus: drama.ReleaseStatus, Badge: drama.Badge, Badges: NativeBadges(drama.Badges),
 		Remark: drama.Remark, OpenAsSearch: drama.OpenAsSearch,
+		Folder: drama.Folder,
 		SeriesID: drama.SeriesID, SeriesTitle: drama.SeriesTitle}
 }
 
