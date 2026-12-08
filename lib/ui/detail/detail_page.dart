@@ -535,7 +535,8 @@ class _DetailPageState extends State<DetailPage> {
         !_ready ||
         !details.allowed ||
         _macCmsLocked(details.drama.source) ||
-        _moduleLocked(details.drama.source)) {
+        _moduleLocked(details.drama.source) ||
+        _freeLocked(details.drama.source)) {
       return;
     }
     final index = details.resumeIndex;
@@ -588,13 +589,30 @@ class _DetailPageState extends State<DetailPage> {
       isMacCmsSource(widget.store, source) &&
       !widget.store.syncState.adultUnlocked;
 
+  /// 呢個站源而家用得未（免費名單閘門唯一入口）：有權益任用，
+  /// 否則只用到免費名單。經 [StoreGate.canUseModule]，唔好喺度
+  /// 各自寫判斷。
+  bool _canUseModule(String source) =>
+      StoreGate(
+        widget.store,
+        AppScope.of(context).repository,
+      ).canUseModule(source);
+
   /// 已安裝限制級模組（manifest 申報 adult）：未贊助／試用已到期
   /// 唔播得（同 MacCMS 鎖定共用 adult 權益）。MacCMS 源唔係模組，
   /// 唔經呢度（見 _macCmsLocked），避免同一個源彈兩次提示。
+  /// +202：入咗免費名單嘅限制級模組（例如 xbook）唔鎖——免費
+  /// 名單凌駕成人門檻。
   bool _moduleLocked(String source) =>
       !isMacCmsSource(widget.store, source) &&
       SourceSite.byId(source).adult &&
-      !widget.store.syncState.adultUnlocked;
+      !_canUseModule(source);
+
+  /// 免費名單以外嘅已裝模組：未贊助／試用已到期唔播得（+202）。
+  /// MacCMS 源唔經呢度（見 _macCmsLocked）。限制級模組同時受
+  /// [_moduleLocked] 管，嗰邊先彈限制級提示，呢度唔會重複彈。
+  bool _freeLocked(String source) =>
+      !isMacCmsSource(widget.store, source) && !_canUseModule(source);
 
   Future<bool> _play(
     int index, {
@@ -618,6 +636,27 @@ class _DetailPageState extends State<DetailPage> {
           context,
           widget.store,
           intro: '此限制级站源需赞助后才可播放。兑换成功后，此同步账号在所有设备上都可播放。',
+        );
+        if (!redeemed || !mounted) return false;
+      }
+    }
+    if (_freeLocked(details.drama.source)) {
+      // 免費名單以外嘅模組：試用已到期但模組仲喺機入面，唔可以
+      // 直接播（模組本身唔刪除，追劇／歷史／設定保留，贊助返
+      // 即刻用得返）。先靜默刷新一次權益（啱啱經 bot 兌換／
+      // 另一部機解鎖嘅情況），仲未解鎖先提示；自動播放唔彈窗，
+      // 靜默唔播。限制級模組上面已經彈過限制級提示，唔會入到呢度。
+      await StoreGate(
+        widget.store,
+        AppScope.of(context).repository,
+      ).refreshEntitlements();
+      if (!mounted) return false;
+      if (_freeLocked(details.drama.source)) {
+        if (fromAutoplay) return false;
+        final redeemed = await showRedeemDialog(
+          context,
+          widget.store,
+          intro: '此站源不在免费名单内，需赞助后才可播放。兑换成功后，此同步账号在所有设备上都可播放。',
         );
         if (!redeemed || !mounted) return false;
       }

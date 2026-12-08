@@ -24,7 +24,10 @@ import 'zh_script.dart';
 /// 自然失效。手動加模組（本地檔案/自訂地址）唔經呢度，行為不變。
 ///
 /// 伺服器契約（hopeapp-sync-server，Bearer = 同步 token）：
-///   GET  /entitlements            -> {adult: bool}
+///   GET  /entitlements            -> {adult: bool, freeModuleIds: [id]}
+///                                    （+202：免費模組名單；舊伺服器
+///                                    冇呢個欄位，App 保留舊快取／
+///                                    用內置後備名單）
 ///                                    試用帳號另附 trial 資料（見
 ///                                    trial_status.dart：trial_until /
 ///                                    trial_days_left / trial_expired
@@ -73,6 +76,26 @@ const _requestTimeout = Duration(seconds: 15);
 // 伺服器要先向 GitHub 攞檔再轉發，慢裝置/慢網絡下 15 秒唔夠。
 // 用於連線、回應頭同 body 閒置（逐 chunk 重置）三處。
 const _fileTimeout = Duration(seconds: 60);
+/// 免費模組內置後備名單（+202，唯一寫死名單嘅地方）：伺服器
+/// /entitlements 回 freeModuleIds 之前／未登入／從未攞到名單嗰陣
+/// 用。伺服器快取非空時以快取為準（見 [StoreGate.isFreeModule]）。
+/// 內置三個（baozimh／hongguo／kkys）全部免費；xbook 掛成人標記
+/// 但照入名單，免費凌駕成人門檻。
+const fallbackFreeModuleIds = <String>{
+  'fourkvm',
+  'guipian',
+  'hanxiaoquan',
+  'ikanbot',
+  'baozimh',
+  'fanqie',
+  'xbook',
+  'ptwxz',
+  '69shuba',
+  'wenku8',
+  'hongguo',
+  'kkys',
+};
+
 final _moduleIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,31}$');
 final _repoPattern = RegExp(r'^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$');
 final _tagPattern = RegExp(r'^v\d+\.\d+\.\d+$');
@@ -94,12 +117,33 @@ class StoreGate {
   }
 
   /// 呢個索引項目而家下載得未：內置唔使下載，永遠得；線上項目
-  /// 要已登入且（非限制級或已解鎖）。
+  /// 要已登入且（非限制級或已解鎖）。+202：未解鎖帳號只下載到
+  /// 免費名單內嘅模組（見 [needsRedeem]）。
   bool canDownload(ModuleIndexEntry entry) =>
       entry.bundled || (loggedIn && !needsRedeem(entry));
 
+  /// 呢個索引項目係咪要贊助碼先下載得：非內置、未解鎖、唔係免費
+  /// 模組就要兌換。免費名單凌駕一切——就算模組掛咗 adult 標記
+  /// （例如 xbook）或者伺服器索引標咗 locked，入咗免費名單就
+  /// 唔使兌換。注意：唔好寫成
+  /// `(locked || adult || !isFreeModule(id))`——adult 為 true
+  /// 嗰陣嗰條式永遠為 true，xbook 永遠豁免唔到；免費檢查必須
+  /// 喺最外層先擋走。
   bool needsRedeem(ModuleIndexEntry entry) =>
-      !entry.bundled && (entry.locked || (entry.adult && !adultUnlocked));
+      !entry.bundled && !adultUnlocked && !isFreeModule(entry.id);
+
+  /// 呢個模組 id 係咪免費名單入面：伺服器快取（SyncState
+  /// .freeModuleIds）非空就用快取，否則用內置後備名單。
+  bool isFreeModule(String id) {
+    final cached = store.syncState.freeModuleIds;
+    if (cached.isNotEmpty) return cached.contains(id);
+    return fallbackFreeModuleIds.contains(id);
+  }
+
+  /// 呢個模組而家用得未：有權益（已贊助／試用期內）任用，否則
+  /// 只用到免費名單。下載閘門（[needsRedeem]）、播放閘門同切源
+  /// 閘門一律行呢度，唔好周圍各自寫判斷。
+  bool canUseModule(String id) => adultUnlocked || isFreeModule(id);
 
   // ---- 權益 ----
 
@@ -111,6 +155,9 @@ class StoreGate {
   /// trial 資料一併存入 SyncState（試用顯示 / 提示用）：
   /// 只有伺服器真係俾咗 trial 資料先更新快取，冇 trial 欄位
   /// （舊伺服器）就保留舊快取，唔好用「未知」蓋過已知。
+  /// 免費名單（freeModuleIds）同理：回應有呢個欄位先存入
+  /// SyncState，只收模組 id 格式嘅字串；舊伺服器冇呢個欄位就
+  /// 保留舊快取（未登入／從未攞到時判斷用內置後備名單）。
   Future<void> refreshEntitlements() async {
     if (!loggedIn) return;
     try {
@@ -143,6 +190,20 @@ class StoreGate {
           // 否則到期提示嘅去重標記（以 trialUntilMs 為 key）
           // 會對唔上而不停重彈。
           next = next.copyWith(trialUntilMs: parsedUntilMs);
+        }
+      }
+      final rawFree = result['freeModuleIds'];
+      if (rawFree is List) {
+        final ids = <String>[];
+        for (final value in rawFree) {
+          if (value is String &&
+              _moduleIdPattern.hasMatch(value) &&
+              !ids.contains(value)) {
+            ids.add(value);
+          }
+        }
+        if (!_sameStringList(ids, state.freeModuleIds)) {
+          next = next.copyWith(freeModuleIds: ids);
         }
       }
       if (!identical(next, state)) await store.saveSyncState(next);
@@ -665,6 +726,11 @@ class StoreGate {
 }
 
 // ---- 最小 zip 寫入（stored，無壓縮；核心 zip reader 照收）----
+
+/// 兩個 id 清單內容係咪相同（次序不計）：免費名單快取比對用，
+/// 相同就唔寫 syncState.json，避免每次刷新都觸發寫檔／通知。
+bool _sameStringList(List<String> a, List<String> b) =>
+    a.length == b.length && a.every(b.contains);
 
 final _crcTable = () {
   final table = Uint32List(256);

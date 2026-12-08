@@ -323,6 +323,7 @@ class SyncEngine extends ChangeNotifier {
         trialUntilMs: 0,
         trialExpiredPromptShownForMs: 0,
         trialOneDayPromptShownForMs: 0,
+        freeModuleIds: const [],
         lastError: '',
       ),
     );

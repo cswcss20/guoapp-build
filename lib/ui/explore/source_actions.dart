@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../local_store.dart';
+import '../../maccms_sources.dart';
 import '../../models.dart';
+import '../../store_gate.dart';
 import '../../zh_script.dart';
+import '../app_scope.dart';
+import '../redeem_dialog.dart';
 import '../search/search_page.dart';
 import '../modules/modules_page.dart';
 import '../shell/app_shell.dart';
@@ -98,6 +102,34 @@ Future<void> pickSource(
     ),
   );
   if (value == null || value == current) return;
+  // +202 免費名單閘門：未解鎖帳號只用到免費 12 模組，撳入非免費
+  // 站源唔開目錄，直接彈提示。呢度係切源唯一入口（探索頁／
+  // AppShell／推薦頁都經 pickSource），閘一次覆蓋晒。MacCMS 源
+  // 唔經呢度：scoped 影視庫分頁本身就係 MacCMS 源，佢哋有自己
+  // 嘅 _macCmsLocked 播放閘門；非 scoped 揀到 MacCMS id 都豁免。
+  if (!scoped && !isMacCmsSource(store, value)) {
+    final gate = StoreGate(store, AppScope.of(anchor).repository);
+    if (!gate.canUseModule(value)) {
+      // 先靜默刷新一次權益（啱啱經 bot 兌換／另一部機解鎖嘅情況）。
+      await gate.refreshEntitlements();
+      if (!anchor.mounted) return;
+      if (!gate.canUseModule(value)) {
+        if (!gate.loggedIn) {
+          // 未登入先請登入（同模組頁下載閘門一致）：贊助碼要登入
+          // 先兌換到，登入後再撳一次就會行下面嘅贊助提示。
+          await showLoginPromptDialog(anchor, store);
+          return;
+        }
+        final redeemed = await showRedeemDialog(
+          anchor,
+          store,
+          intro: '此站源不在免费名单内，需赞助后才可使用。兑换成功后，此同步账号在所有设备上都可使用。',
+        );
+        // 兌換成功就繼續切源；取消／失敗就留喺原本嘅站源。
+        if (!redeemed || !anchor.mounted) return;
+      }
+    }
+  }
   try {
     if (scoped) {
       await store.setScopedSource(scopeKey, value);

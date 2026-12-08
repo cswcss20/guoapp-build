@@ -311,6 +311,10 @@ class SyncMeta {
   }
 }
 
+/// 模組 id 格式（同 StoreGate 的 _moduleIdPattern 一致）：免費
+/// 名單快取寫入／讀取時只收呢個格式，避免舊檔／伺服器壞數據入庫。
+final _freeModuleIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,31}$');
+
 /// 同步連線狀態（syncState.json）：配對憑證同同步進度。
 /// 唔入備份；備份還原後會重置（見 LocalStore）。
 class SyncState {
@@ -328,7 +332,8 @@ class SyncState {
     this.trialUntilMs = 0,
     this.trialExpiredPromptShownForMs = 0,
     this.trialOneDayPromptShownForMs = 0,
-  });
+    List<String>? freeModuleIds,
+  }) : freeModuleIds = freeModuleIds ?? <String>[];
 
   String token;
 
@@ -353,6 +358,11 @@ class SyncState {
   /// 由伺服器刷新，離線時用快取判斷鎖定顯示；真正下載仍以伺服器
   /// /store/file 的 403 為準。解除配對時重置。
   bool adultUnlocked;
+
+  /// 免費模組名單快取（GET /entitlements 的 freeModuleIds，+202）：
+  /// 伺服器為準；未登入／從未攞到（舊伺服器）時為空，判斷改用
+  /// StoreGate 的內置後備名單。登出時清除。
+  List<String> freeModuleIds;
 
   /// 帳號模組密鑰（base64，GET /store/key）：解密加密派送的限制級
   /// 模組檔案。登入後攞取並傳俾核心，登出時清除。
@@ -390,6 +400,7 @@ class SyncState {
     int? trialUntilMs,
     int? trialExpiredPromptShownForMs,
     int? trialOneDayPromptShownForMs,
+    List<String>? freeModuleIds,
   }) => SyncState(
     token: token ?? this.token,
     username: username ?? this.username,
@@ -406,6 +417,7 @@ class SyncState {
         trialExpiredPromptShownForMs ?? this.trialExpiredPromptShownForMs,
     trialOneDayPromptShownForMs:
         trialOneDayPromptShownForMs ?? this.trialOneDayPromptShownForMs,
+    freeModuleIds: freeModuleIds ?? this.freeModuleIds,
   );
 
   Map<String, dynamic> toJson() => {
@@ -423,6 +435,7 @@ class SyncState {
     'trialUntilMs': trialUntilMs,
     'trialExpiredPromptShownForMs': trialExpiredPromptShownForMs,
     'trialOneDayPromptShownForMs': trialOneDayPromptShownForMs,
+    'freeModuleIds': freeModuleIds,
   };
 
   factory SyncState.fromJson(Map<String, dynamic> json) => SyncState(
@@ -448,6 +461,17 @@ class SyncState {
         (json['trialExpiredPromptShownForMs'] as num?)?.toInt() ?? 0,
     trialOneDayPromptShownForMs:
         (json['trialOneDayPromptShownForMs'] as num?)?.toInt() ?? 0,
+    freeModuleIds: () {
+      final ids = <String>[];
+      for (final value in json['freeModuleIds'] as List? ?? const []) {
+        if (value is String &&
+            _freeModuleIdPattern.hasMatch(value) &&
+            !ids.contains(value)) {
+          ids.add(value);
+        }
+      }
+      return ids;
+    }(),
   );
 }
 

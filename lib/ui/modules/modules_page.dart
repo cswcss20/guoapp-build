@@ -220,16 +220,21 @@ class _ModulesPageState extends State<ModulesPage>
 
   bool _lastPaired = false;
   bool _lastAdult = false;
+  String _lastFreeIds = '';
 
-  /// 登入狀態或權益變咗（例如喺帳號頁登入/兌換完返嚟）就刷新
-  /// 索引，鎖定標記先跟得上。
+  /// 登入狀態、權益或免費名單變咗（例如喺帳號頁登入/兌換完返嚟，
+  /// 或者伺服器改咗免費名單）就刷新索引，鎖定標記先跟得上。
   void _onStoreChanged() {
     final state = _store.syncState;
-    if (state.paired == _lastPaired && state.adultUnlocked == _lastAdult) {
+    final freeIds = state.freeModuleIds.join(',');
+    if (state.paired == _lastPaired &&
+        state.adultUnlocked == _lastAdult &&
+        freeIds == _lastFreeIds) {
       return;
     }
     _lastPaired = state.paired;
     _lastAdult = state.adultUnlocked;
+    _lastFreeIds = freeIds;
     if (mounted) unawaited(_loadIndex());
   }
 
@@ -252,6 +257,7 @@ class _ModulesPageState extends State<ModulesPage>
     super.initState();
     _lastPaired = _store.syncState.paired;
     _lastAdult = _store.syncState.adultUnlocked;
+    _lastFreeIds = _store.syncState.freeModuleIds.join(',');
     _store.addListener(_onStoreChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refresh();
