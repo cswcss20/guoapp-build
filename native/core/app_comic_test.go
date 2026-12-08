@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -236,6 +237,29 @@ func TestComicDownloadDoesNotRetryForbidden(t *testing.T) {
 	}
 	if got := hits.Load(); got != 1 {
 		t.Fatalf("hits = %d, want 1 (no retry on 403)", got)
+	}
+}
+
+func TestComicDownloadReportsActualAttemptsOn404(t *testing.T) {
+	fastComicBackoff(t)
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	cache := comicTestCache(&http.Client{Timeout: 5 * time.Second})
+	_, err := cache.downloadWithRetry(context.Background(), server.URL+"/page.png", "")
+	if err == nil {
+		t.Fatal("404 should fail")
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("hits = %d, want 1 (no retry on 404)", got)
+	}
+	// 404 第一次就停：訊息要報實際次數，唔好話試咗 3 次
+	// （at-home 連結過期就係呢種情況，之前誤導用戶以為重試過）。
+	if !strings.Contains(err.Error(), "共尝试 1 次") {
+		t.Fatalf("error should report 1 attempt, got %v", err)
 	}
 }
 

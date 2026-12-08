@@ -381,7 +381,8 @@ class _DetailPageState extends State<DetailPage> {
   bool get _canDownload =>
       AppScope.of(context).repository.supportsDownloads &&
       widget.store.canDownload &&
-      SourceSite.byId(widget.drama.source).download;
+      SourceSite.byId(widget.drama.source).download &&
+      !_macCmsLocked(widget.drama.source);
 
   String get _coverAspect {
     final value = widget.coverAspect;
@@ -533,7 +534,8 @@ class _DetailPageState extends State<DetailPage> {
         !mounted ||
         !_ready ||
         !details.allowed ||
-        _macCmsLocked(details.drama.source)) {
+        _macCmsLocked(details.drama.source) ||
+        _moduleLocked(details.drama.source)) {
       return;
     }
     final index = details.resumeIndex;
@@ -586,12 +588,40 @@ class _DetailPageState extends State<DetailPage> {
       isMacCmsSource(widget.store, source) &&
       !widget.store.syncState.adultUnlocked;
 
+  /// 已安裝限制級模組（manifest 申報 adult）：未贊助／試用已到期
+  /// 唔播得（同 MacCMS 鎖定共用 adult 權益）。MacCMS 源唔係模組，
+  /// 唔經呢度（見 _macCmsLocked），避免同一個源彈兩次提示。
+  bool _moduleLocked(String source) =>
+      !isMacCmsSource(widget.store, source) &&
+      SourceSite.byId(source).adult &&
+      !widget.store.syncState.adultUnlocked;
+
   Future<bool> _play(
     int index, {
     bool resume = false,
     bool fromAutoplay = false,
   }) async {
     final details = _details!;
+    if (_moduleLocked(details.drama.source)) {
+      // 下載／安裝嗰陣 needsRedeem 已經閘咗，呢度補返播放嗰陣
+      // 嘅檢查：試用已到期但模組仲喺機入面，唔可以直接播。
+      // 先靜默刷新一次權益（啱啱經 bot 兌換／另一部機解鎖嘅
+      // 情況），仲未解鎖先提示；自動播放唔彈窗，靜默唔播。
+      await StoreGate(
+        widget.store,
+        AppScope.of(context).repository,
+      ).refreshEntitlements();
+      if (!mounted) return false;
+      if (_moduleLocked(details.drama.source)) {
+        if (fromAutoplay) return false;
+        final redeemed = await showRedeemDialog(
+          context,
+          widget.store,
+          intro: '此限制级站源需赞助后才可播放。兑换成功后，此同步账号在所有设备上都可播放。',
+        );
+        if (!redeemed || !mounted) return false;
+      }
+    }
     if (_comic) {
       await _read(index, resume: resume);
       return true;

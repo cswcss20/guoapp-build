@@ -54,6 +54,11 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   DateTime? _lastWheelTurn;
   int _currentPage = 0;
   int _generation = 0;
+
+  /// 呢一章已經因為頁圖 404 自動重攞過一次連結：at-home 連結過期
+  /// 嗰陣先至用，一章只做一次，唔好喺同一批死連結上面無限循環。
+  /// 換章／手動重試嗰陣由 _loadChapter 重置。
+  bool _urlRefreshDone = false;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _drawerScrollController = ScrollController();
   final _scrollController = ScrollController();
@@ -98,8 +103,11 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     super.dispose();
   }
 
-  Future<void> _loadChapter({bool resume = false}) async {
+  Future<void> _loadChapter({bool resume = false, int? keepPage}) async {
     final generation = ++_generation;
+    // keepPage == null 先係正常載入（開章／換章／手動重試）：重置
+    // 404 自動刷新標記；keepPage 嗰次本身就係自動刷新，唔重置。
+    if (keepPage == null) _urlRefreshDone = false;
     setState(() {
       _loading = true;
       _error = null;
@@ -117,7 +125,10 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
       ).repository.comicPages(widget.drama, _episode);
       if (!mounted || generation != _generation) return;
       var startPage = 0;
-      if (resume) {
+      if (keepPage != null) {
+        // 404 自動刷新：保留用戶而家睇緊嗰頁，唔好跳返第一頁。
+        startPage = keepPage.clamp(0, pages.length - 1);
+      } else if (resume) {
         final watch = widget.store.watched(widget.drama.id);
         if (watch != null && watch.episode == _episode.number) {
           startPage = watch.position.round().clamp(0, pages.length - 1);
@@ -172,7 +183,17 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
       });
     } catch (error) {
       if (!mounted || generation != _generation) return;
-      setState(() => _errors[index] = error.toString());
+      final message = error.toString();
+      if (!_urlRefreshDone && message.contains('HTTP 404')) {
+        // at-home 連結約 15 分鐘過期：舊 URL 已經死咗，重試同一
+        // 條 URL（_retryPage）無用；成章重攞新一批連結再試，
+        // 保留頁碼。只自動做一次，再 404 就顯示單頁錯誤，等
+        // 用戶手動重試。
+        _urlRefreshDone = true;
+        unawaited(_loadChapter(keepPage: _currentPage));
+        return;
+      }
+      setState(() => _errors[index] = message);
     } finally {
       _loadingPages.remove(index);
     }

@@ -115,11 +115,19 @@ class StoreGate {
     try {
       final result = await _getJson('/entitlements');
       final adult = result['adult'] == true;
+      final wasAdult = adultUnlocked;
       final trial = TrialStatus.fromEntitlements(result);
       final state = store.syncState;
       var next = state;
       if (adult != adultUnlocked) {
         next = next.copyWith(adultUnlocked: adult);
+      }
+      if (wasAdult && !adult) {
+        // 試用／贊助到期：清走本地帳號密鑰，等同登出（見
+        // SyncEngine.logout），加密模組即時變不可用。只喺由有
+        // 變冇嗰陣清一次，唔好每次刷新都清，否則正常用戶每次
+        // 同步都要重新攞 key。
+        next = next.copyWith(moduleKey: '');
       }
       final parsedUntilMs = trial.trialUntilMs;
       if (trial.hasTrial && parsedUntilMs != 0) {
@@ -137,6 +145,14 @@ class StoreGate {
         }
       }
       if (!identical(next, state)) await store.saveSyncState(next);
+      if (wasAdult && !adult) {
+        // 通知核心忘記舊密鑰：本地檔案清咗都唔夠，核心記憶體入面
+        // 嘅 key 唔清，加密模組照樣解密到。
+        try {
+          await repository.setModuleKey('');
+        } catch (_) {}
+        DiaryService.add('[權益] 試用／贊助已到期，已清除本地模組密鑰');
+      }
     } catch (_) {}
   }
 

@@ -288,7 +288,9 @@ func (cache *nativeComicCache) fetch(key string, input nativeInput, call *native
 
 func (cache *nativeComicCache) downloadWithRetry(ctx context.Context, address, referer string) ([]byte, error) {
 	var err error
+	attempts := 0
 	for attempt := 1; attempt <= nativeComicAttempts; attempt++ {
+		attempts = attempt
 		var data []byte
 		data, err = cache.download(ctx, address, referer)
 		if err == nil {
@@ -303,7 +305,9 @@ func (cache *nativeComicCache) downloadWithRetry(ctx context.Context, address, r
 		case <-time.After(nativeComicBackoff[attempt-1]):
 		}
 	}
-	return nil, fmt.Errorf("页面图片下载失败（共尝试 %d 次）：%w", nativeComicAttempts, err)
+	// 報實際嘗試次數：404/403 等唔重試嘅錯誤第一次就停，唔好寫死
+	// nativeComicAttempts（之前一律話「共嘗試 3 次」，誤導）。
+	return nil, fmt.Errorf("页面图片下载失败（共尝试 %d 次）：%w", attempts, err)
 }
 
 func (cache *nativeComicCache) download(ctx context.Context, address, referer string) ([]byte, error) {

@@ -31,8 +31,8 @@ var USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 var CLASS_CACHE_KEY = "maccms:tree1";
 var CLASS_CACHE_TTL = 12 * 60 * 60 * 1000;
 var PROBE_CACHE_KEY = "maccms:probe1";
-var PROBE_BUDGET_MS = 2200;
-var PROBE_TIMEOUT_MS = 900;
+var PROBE_BUDGET_MS = 4000;
+var PROBE_TIMEOUT_MS = 2500;
 
 function loadProbeTotals() {
   try {
@@ -217,9 +217,12 @@ function buildTree(entries) {
   // ones whose t=<id> returns total==0 or an empty list (MacCMS
   // parents like 连续剧/综艺/动漫 return nothing flat). Probe
   // totals are cached with the tree cache; probing is budgeted
-  // to stay inside the categories() 5s quick-call limit, and
-  // unprobed categories stay visible until a later call probes
-  // them (complete=false makes loadTree rebuild next time).
+  // (PROBE_BUDGET_MS, plus one probe timeout at most — a probe
+  // started just inside budget still runs to its own timeout),
+  // and unprobed categories stay visible until a later call
+  // probes them (complete=false makes loadTree rebuild next
+  // time, and categories() reports incomplete so the core never
+  // caches the partial list).
   // Network errors keep the tab (fail-open) and are not cached.
   var totals = loadProbeTotals();
   var changed = false;
@@ -283,7 +286,18 @@ function validCategory(category) {
 }
 
 function categories() {
-  return loadTree().tops.slice();
+  var tree = loadTree();
+  var items = tree.tops.slice();
+  if (tree.complete === false) {
+    // 探測未完成：話俾核心知呢份係未完成嘅部分清單，等核心唔好
+    // 將佢快取（Go 側 Categories() 收到 {items, incomplete}
+    // 會回 ErrCategoriesIncomplete，nativeCategories 唔入
+    // rememberCategories）；下次再攞分類嗰陣繼續探測剩低嘅，
+    // 探測完成後 tabs 自動刷新，空分類先至隱藏。未探測嘅分類
+    // 呢次照舊顯示（fail-open），只係唔會再被快取鎖死。
+    return { items: items, incomplete: true };
+  }
+  return items;
 }
 
 function filters(category) {
