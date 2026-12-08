@@ -52,6 +52,7 @@ enum StoreGateFailure {
   serverUnconfigured,
   unreachable,
   authFailed,
+  updateRequired,
   other,
 }
 
@@ -566,6 +567,10 @@ class StoreGate {
         StoreGateFailure.serverUnconfigured,
         zh('伺服器未設定完成，請稍後再試'),
       ),
+      426 => StoreGateException(
+        StoreGateFailure.updateRequired,
+        zh('需要更新 Hopeapp 至最新版本先可以繼續用'),
+      ),
       401 => StoreGateException(
         StoreGateFailure.authFailed,
         zh('登入已失效，請重新登入同步帳號'),
@@ -603,6 +608,12 @@ class StoreGate {
       request.headers.set(
         HttpHeaders.authorizationHeader,
         'Bearer ${store.syncState.token}',
+      );
+      // 逼更新標記：伺服器開咗最低版本檢查嗰陣，冇標記／舊 build
+      // 會回 426。標記由 +197 起送出。
+      request.headers.set(
+        'X-Hopeapp-Build',
+        '${await currentBuildNumber()}',
       );
       if (body != null) {
         final bytes = utf8.encode(jsonEncode(body));

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'app_device.dart';
 import 'app_http.dart';
+import 'app_update.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'local_store.dart';
@@ -26,6 +27,7 @@ class SyncEngine extends ChangeNotifier {
 
   bool _busy = false;
   bool _authFailed = false;
+  bool _updateRequired = false;
   bool _disposed = false;
   Timer? _debounce;
   Timer? _periodic;
@@ -43,8 +45,18 @@ class SyncEngine extends ChangeNotifier {
     return true;
   }
 
+  /// 攞走「伺服器要求更新」旗標（收到 426 嗰陣用）：第一次回 true，
+  /// 之後回 false，確保更新提示唔會同一次同步重複彈；下次同步
+  /// 再收到 426 會再 set 旗標。
+  bool consumeUpdateRequired() {
+    if (!_updateRequired) return false;
+    _updateRequired = false;
+    return true;
+  }
+
   bool get busy => _busy;
   bool get authFailed => _authFailed;
+  bool get updateRequired => _updateRequired;
   SyncState get state => store.syncState;
   bool get paired => state.paired;
 
@@ -370,6 +382,11 @@ class SyncEngine extends ChangeNotifier {
       );
       _authFailed = false;
       _refreshEntitlements();
+    } on _SyncUpdateRequired {
+      // 伺服器逼更新（426）：set 旗標等 AppShell 彈更新提示，
+      // 同步錯誤欄都寫明要更新，唔靜默失敗。
+      _updateRequired = true;
+      await _recordError('需要更新 Hopeapp 至最新版本先可以繼續同步');
     } on _SyncAuthFailure {
       _authFailed = true;
       await _recordError('登入已失效，請重新登入');
@@ -552,6 +569,12 @@ class SyncEngine extends ChangeNotifier {
           'Bearer ${state.token}',
         );
       }
+      // 逼更新標記：伺服器開咗最低版本檢查嗰陣，冇標記／舊 build
+      // 會回 426。標記由 +197 起送出。
+      request.headers.set(
+        'X-Hopeapp-Build',
+        '${await currentBuildNumber()}',
+      );
       if (body != null) {
         // Explicit Content-Length: some servers (incl. Python
         // BaseHTTPRequestHandler) do not decode chunked request bodies.
@@ -565,6 +588,9 @@ class SyncEngine extends ChangeNotifier {
       );
       final text = await response.transform(utf8.decoder).join();
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (response.statusCode == 426) {
+          throw _SyncUpdateRequired();
+        }
         if (auth &&
             (response.statusCode == 401 || response.statusCode == 403)) {
           throw const _SyncAuthFailure();
@@ -594,4 +620,11 @@ class SyncEngine extends ChangeNotifier {
 
 class _SyncAuthFailure implements Exception {
   const _SyncAuthFailure();
+}
+
+/// 伺服器要求更新（HTTP 426：冇版本標記／build 低過最低要求）。
+/// 用 StateError 子類，等登入／註冊嗰邊嘅 _friendlyAuthError 照
+/// 原文顯示「需要更新」提示，唔會被改寫做登入失敗。
+class _SyncUpdateRequired extends StateError {
+  _SyncUpdateRequired() : super('需要更新 Hopeapp 至最新版本先可以繼續用');
 }

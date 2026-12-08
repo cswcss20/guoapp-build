@@ -199,6 +199,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final _explore = GlobalKey<ExplorePageState>();
   final _maccms = GlobalKey<ExplorePageState>();
   static const _revealVelocity = 400.0;
+  ChangeNotifier? _engineListenable;
   final _barsShown = ValueNotifier(true);
   final _scrollClock = Stopwatch()..start();
   var _scrollVelocity = VelocityTracker.withKind(PointerDeviceKind.touch);
@@ -250,6 +251,8 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       unawaited(_checkAutoCleanCache());
       final engine = AppScope.of(context).syncEngine;
       engine?.start();
+      _engineListenable = engine;
+      engine?.addListener(_onEngineChanged);
       if (engine != null && engine.paired) {
         unawaited(engine.syncNow());
       }
@@ -321,6 +324,17 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
           AppScope.of(context).repository,
         ).fetchMacCmsSources(),
       );
+    }
+  }
+
+  /// 伺服器逼更新（426）：同步嗰陣收到就彈一次更新提示
+  ///（checkUpdateManually 會經公開路徑搵新版）。用戶撳「忽略」
+  ///嘅話，下次同步（15 分鐘）再收到 426 會再彈。
+  void _onEngineChanged() {
+    final engine = AppScope.of(context).syncEngine;
+    if (engine == null || !mounted) return;
+    if (engine.consumeUpdateRequired()) {
+      unawaited(checkUpdateManually(context));
     }
   }
 
@@ -404,6 +418,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _engineListenable?.removeListener(_onEngineChanged);
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_followFocus);
     widget.store.removeListener(_onStoreChanged);
