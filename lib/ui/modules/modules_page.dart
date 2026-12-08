@@ -405,7 +405,7 @@ class _ModulesPageState extends State<ModulesPage>
         entries: downloadable,
         title: '安装 ${downloadable.length} 个站源？',
         message: lockedCount > 0
-            ? '這些站源會逐個安裝並啟用。另有 $lockedCount 個需要贊助碼解鎖，本次將跳過。'
+            ? zh('这些站源会逐个安装并启用。另有 $lockedCount 个需要赞助码解锁，本次将跳过。')
             : '这些站源会逐个安装并启用。',
       ),
     );

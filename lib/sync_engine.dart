@@ -158,7 +158,7 @@ class SyncEngine extends ChangeNotifier {
     return upper && lower && digit;
   }
 
-  static const passwordPolicyHint = '密碼至少 8 位，包含大小寫字母及數字';
+  static const passwordPolicyHint = zh('密码至少 8 位，包含大小写字母及数字');
 
   /// 登入時俾伺服器登記嘅裝置名（後台裝置清單顯示用）。
   String get _deviceName => kIsWeb
@@ -204,8 +204,8 @@ class SyncEngine extends ChangeNotifier {
     String newPassword,
   ) async {
     final name = username.trim();
-    if (name.isEmpty) throw StateError('請輸入用戶名');
-    if (resetCode.trim().isEmpty) throw StateError('請輸入重設碼');
+    if (name.isEmpty) throw StateError(zh('请输入用户名'));
+    if (resetCode.trim().isEmpty) throw StateError(zh('请输入重设码'));
     if (!passwordMeetsPolicy(newPassword)) {
       throw StateError(passwordPolicyHint);
     }
@@ -237,8 +237,8 @@ class SyncEngine extends ChangeNotifier {
     bool isRegister = false,
   }) async {
     final name = username.trim();
-    if (name.isEmpty) throw StateError('請輸入用戶名');
-    if (password.isEmpty) throw StateError('請輸入密碼');
+    if (name.isEmpty) throw StateError(zh('请输入用户名'));
+    if (password.isEmpty) throw StateError(zh('请输入密码'));
     final Map<String, dynamic> result;
     try {
       result = await _request(
@@ -268,7 +268,7 @@ class SyncEngine extends ChangeNotifier {
     bool isRegister = false,
   }) async {
     final token = result['token'] as String? ?? '';
-    if (token.isEmpty) throw StateError('登入失敗，請稍後再試');
+    if (token.isEmpty) throw StateError(zh('登录失败，请稍后再试'));
     await store.saveSyncState(
       state.copyWith(
         token: token,
@@ -287,21 +287,21 @@ class SyncEngine extends ChangeNotifier {
   /// 將伺服器錯誤訊息轉成人話俾帳號頁 inline 顯示。
   String _friendlyAuthError(String message, String path) {
     if (message.contains('device limit')) {
-      return '已達裝置上限（最多 5 部裝置），請聯絡管理員移除舊裝置後再登入';
+      return zh('已达装置上限（最多 5 部装置），请联系管理员移除旧装置后再登录');
     }
-    if (message.contains('409')) return '用戶名已被使用';
-    if (message.contains('429')) return '嘗試太多次，請稍後再試';
+    if (message.contains('409')) return zh('用户名已被使用');
+    if (message.contains('429')) return zh('尝试太多次，请稍后再试');
     if (message.contains('401')) {
       if (path == '/reset-password') {
-        if (message.contains('expired')) return '重設碼已過期，請向管理員索取新碼';
-        if (message.contains('already used')) return '重設碼已使用，請向管理員索取新碼';
-        return '用戶名或重設碼不正確';
+        if (message.contains('expired')) return zh('重设码已过期，请向管理员索取新码');
+        if (message.contains('already used')) return zh('重设码已使用，请向管理员索取新码');
+        return zh('用户名或重设码不正确');
       }
-      return '登入失敗，請檢查用戶名同密碼';
+      return zh('登录失败，请检查用户名同密码');
     }
     if (message.contains('400')) {
       return path == '/login'
-          ? '登入失敗，請檢查用戶名同密碼'
+          ? zh('登录失败，请检查用户名同密码')
           : passwordPolicyHint;
     }
     return message;
@@ -386,10 +386,10 @@ class SyncEngine extends ChangeNotifier {
       // 伺服器逼更新（426）：set 旗標等 AppShell 彈更新提示，
       // 同步錯誤欄都寫明要更新，唔靜默失敗。
       _updateRequired = true;
-      await _recordError('需要更新 Hopeapp 至最新版本先可以繼續同步');
+      await _recordError(zh('需要更新 Hopeapp 至最新版本先可以继续同步'));
     } on _SyncAuthFailure {
       _authFailed = true;
-      await _recordError('登入已失效，請重新登入');
+      await _recordError(zh('登录已失效，请重新登录'));
     } catch (error) {
       await _recordError('同步失败：$error');
     } finally {
@@ -626,5 +626,5 @@ class _SyncAuthFailure implements Exception {
 /// 用 StateError 子類，等登入／註冊嗰邊嘅 _friendlyAuthError 照
 /// 原文顯示「需要更新」提示，唔會被改寫做登入失敗。
 class _SyncUpdateRequired extends StateError {
-  _SyncUpdateRequired() : super('需要更新 Hopeapp 至最新版本先可以繼續用');
+  _SyncUpdateRequired() : super(zh('需要更新 Hopeapp 至最新版本先可以继续用'));
 }

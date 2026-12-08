@@ -203,17 +203,17 @@ class _FollowPageState extends State<FollowPage> {
         message.contains('未支援') ||
         message.contains('不支持') ||
         message.contains('notImplemented') ||
-        message.contains('收藏種類') ||
+        message.contains(zh('收藏种类')) ||
         message.contains('收藏种类');
     if (unsupported) {
-      return '此模組版本未支援「${kind.name}」列表，請更新模組後再試。';
+      return zh('此模块版本未支援「${kind.name}」列表，请更新模块后再试。');
     }
     if (code == 'source_login' ||
         message.contains('登入') ||
         message.contains('登录')) {
-      return '$message\n請到「我的 › 模組 › $name」登入後再試。';
+      return zh('$message\n请到「我的 › 模块 › $name」登录后再试。');
     }
-    return '「${kind.name}」列表載入失敗：$message\n如未登入，請到「我的 › 模組 › $name」登入後再試。';
+    return zh('「${kind.name}」列表载入失败：$message\n如未登录，请到「我的 › 模块 › $name」登录后再试。');
   }
 
   void _retryLive(String source, LibraryKind kind) {
@@ -1504,10 +1504,10 @@ class _FollowPageState extends State<FollowPage> {
         ),
         builder: (context, snapshot) => StatusView(
           key: ValueKey(('library-empty', snapshot.data)),
-          title: snapshot.data == true ? '帳號還沒有收藏' : '還沒有同步的收藏',
+          title: snapshot.data == true ? zh('账号还没有收藏') : zh('还没有同步的收藏'),
           message: snapshot.data == true
-              ? '在詳情頁按「收藏」加入帳號收藏，或在站源網站收藏後按上方「同步收藏」。'
-              : '如未登入，請先到「我的 › 模組 › $name」登入，再点上方「同步收藏」。',
+              ? zh('在详情页按「收藏」加入账号收藏，或在站源网站收藏后按上方「同步收藏」。')
+              : zh('如未登录，请先到「我的 › 模块 › $name」登录，再点上方「同步收藏」。'),
           icon: Icons.bookmark_border_rounded,
         ),
       );
@@ -1559,10 +1559,10 @@ class _FollowPageState extends State<FollowPage> {
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: StatusView(
-                  title: '「${kind.name}」列表載入失敗',
+                  title: zh('「${kind.name}」列表载入失败'),
                   message: error,
                   icon: Icons.cloud_off_rounded,
-                  action: '重試',
+                  action: zh('重试'),
                   onAction: () => _retryLive(source, kind),
                 ),
               )
@@ -1570,8 +1570,8 @@ class _FollowPageState extends State<FollowPage> {
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: StatusView(
-                  title: '還沒有收藏的${kind.name}',
-                  message: '在站源網站收藏後，回到這裡即可看到。',
+                  title: zh('还没有收藏的${kind.name}'),
+                  message: zh('在站源网站收藏后，回到这里即可看到。'),
                   icon: kind.isAvatar
                       ? Icons.person_outline_rounded
                       : Icons.bookmark_border_rounded,

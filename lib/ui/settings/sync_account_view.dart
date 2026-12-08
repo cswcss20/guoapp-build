@@ -188,7 +188,7 @@ class _LoginFormState extends State<_LoginForm> {
             ),
             if (_error != null) _errorText(context),
             _actionButton(register: false, label: '登入'),
-            _actionButton(register: true, label: '創建帳號'),
+            _actionButton(register: true, label: zh('创建账号')),
             FocusRing(
               radius: 20,
               child: TextButton(
@@ -320,7 +320,7 @@ class _LoggedInState extends State<_LoggedIn> {
     final state = engine.state;
     final trial = state.trialStatus;
     final counts = store.syncCounts();
-    final username = state.username.isEmpty ? '同步帳號' : state.username;
+    final username = state.username.isEmpty ? zh('同步账号') : state.username;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -330,7 +330,7 @@ class _LoggedInState extends State<_LoggedIn> {
             SettingsTile(
               icon: Icons.person_rounded,
               title: username,
-              subtitle: state.adultUnlocked ? '贊助狀態：已贊助' : '贊助狀態：未贊助',
+              subtitle: state.adultUnlocked ? zh('赞助状态：已赞助') : zh('赞助状态：未赞助'),
             ),
             // 試用期內顯示剩餘日數（經 SettingsTile 內部 zh() 跟繁簡）；
             // 到期後 / 冇試用資料唔顯示。
@@ -342,8 +342,8 @@ class _LoggedInState extends State<_LoggedIn> {
               ),
             if (!state.adultUnlocked)
               SettingsTile(
-                title: '輸入贊助碼',
-                subtitle: '兌換後此帳號在所有裝置上都可解鎖限制級站源',
+                title: zh('输入赞助码'),
+                subtitle: zh('兑换后此账号在所有装置上都可解锁限制级站源'),
                 trailing: const Icon(Icons.card_giftcard_rounded),
                 onTap: () => _redeem(context),
               ),
@@ -351,10 +351,10 @@ class _LoggedInState extends State<_LoggedIn> {
             // 用戶要用 bot 嘅 /reset 自助重設密碼，唔可以贊助後收埋。
             SettingsTile(
               icon: Icons.telegram,
-              title: 'Telegram 贊助/找回密碼',
+              title: zh('Telegram 赞助/找回密码'),
               subtitle: state.adultUnlocked
-                  ? '忘記密碼可在 bot 使用 /reset 自助重設'
-                  : '在 Telegram 贊助後即時取得贊助碼',
+                  ? zh('忘记密码可在 bot 使用 /reset 自助重设')
+                  : zh('在 Telegram 赞助后即时取得赞助码'),
               onTap: () => openSponsorBot(context),
             ),
           ],
@@ -385,7 +385,7 @@ class _LoggedInState extends State<_LoggedIn> {
             if (engine.authFailed)
               SettingsTile(
                 title: '登入已失效',
-                subtitle: '伺服器不接受目前登入，請登出後重新登入',
+                subtitle: zh('服务器不接受目前登录，请登出后重新登录'),
                 trailing: Icon(
                   Icons.error_outline_rounded,
                   color: Theme.of(context).colorScheme.error,
@@ -406,7 +406,7 @@ class _LoggedInState extends State<_LoggedIn> {
           children: [
             SettingsTile(
               title: '登出',
-              subtitle: '只清除登入狀態，本機資料保留',
+              subtitle: zh('只清除登录状态，本机资料保留'),
               trailing: const Icon(Icons.logout_rounded),
               onTap: () => _logout(context),
             ),

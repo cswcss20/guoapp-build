@@ -146,7 +146,7 @@ class _SettingsPageState extends State<SettingsPage> {
         themeModes[store.themeMode],
         scope.systemColorAvailable && store.followSystemColor
             ? '系统取色'
-            : store.themeColor.label,
+            : zh(store.themeColor.label),
         displayModes[platformDisplayMode(store.displayMode)],
       ].join(' · '),
       SettingsGroup.playback => '倍速、清晰度、解码与手势',

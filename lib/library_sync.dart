@@ -41,7 +41,7 @@ class LibrarySync {
     String source, {
     String kind = 'favorites',
   }) async {
-    if (_running) return const LibrarySyncResult(error: '同步進行中');
+    if (_running) return LibrarySyncResult(error: zh('同步进行中'));
     final site = SourceSite.byId(source);
     if (!site.library || !store.allowsSource(source) || store.locked) {
       return const LibrarySyncResult(error: '站源未支援收藏同步');
@@ -49,7 +49,7 @@ class LibrarySync {
     // 協議約定：只有申報了 favorites kind 的來源先有同步對象；
     // 冇申報時同步對該來源無動作。
     if (!site.hasFavoritesKind) {
-      return const LibrarySyncResult(error: '站源未宣告 favorites 收藏種類');
+      return LibrarySyncResult(error: zh('站源未宣告 favorites 收藏种类'));
     }
     _running = true;
     final epoch = store.profileEpoch;
@@ -66,7 +66,7 @@ class LibrarySync {
           page: page,
         );
         if (store.profileEpoch != epoch) {
-          return const LibrarySyncResult(error: '用戶已切換，同步取消');
+          return LibrarySyncResult(error: zh('用户已切换，同步取消'));
         }
         for (final drama in result.items) {
           if (drama.id.isNotEmpty && seen.add(drama.id)) siteItems.add(drama);
@@ -79,7 +79,7 @@ class LibrarySync {
         page++;
       }
       if (!complete) {
-        return const LibrarySyncResult(error: '站方收藏未能拉齊，同步取消');
+        return LibrarySyncResult(error: zh('站方收藏未能拉齐，同步取消'));
       }
       final previousIds = {
         for (final drama in store.librarySiteItems(source)) drama.id,
@@ -87,7 +87,7 @@ class LibrarySync {
       final siteIds = {for (final drama in siteItems) drama.id};
       await store.saveLibrarySite(source, siteItems, epoch: epoch);
       if (store.profileEpoch != epoch) {
-        return const LibrarySyncResult(error: '用戶已切換，同步取消');
+        return LibrarySyncResult(error: zh('用户已切换，同步取消'));
       }
       return LibrarySyncResult(
         added: siteIds.difference(previousIds).length,

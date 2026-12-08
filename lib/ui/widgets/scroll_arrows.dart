@@ -148,14 +148,14 @@ class _HorizontalScrollArrowsState extends State<HorizontalScrollArrows> {
       children: [
         _chevron(
           icon: Icons.chevron_left,
-          tooltip: '向左捲動',
+          tooltip: zh('向左卷动'),
           enabled: _canLeft,
           onPressed: () => _scroll(-1),
         ),
         Expanded(child: widget.builder(context, _controller)),
         _chevron(
           icon: Icons.chevron_right,
-          tooltip: '向右捲動',
+          tooltip: zh('向右卷动'),
           enabled: _canRight,
           onPressed: () => _scroll(1),
         ),

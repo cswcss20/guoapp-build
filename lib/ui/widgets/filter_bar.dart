@@ -62,7 +62,7 @@ class _FilterBarState extends State<FilterBar> {
               child: Row(
             children: [
               Text(
-                '篩選',
+                zh('筛选'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -72,7 +72,7 @@ class _FilterBarState extends State<FilterBar> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  active.isEmpty ? '未篩選' : active.join(' · '),
+                  active.isEmpty ? zh('未筛选') : active.join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -249,7 +249,7 @@ class _FilterGroupRowState extends State<_FilterGroupRow> {
         ),
         _chevron(
           icon: Icons.chevron_left,
-          tooltip: '向左捲動',
+          tooltip: zh('向左卷动'),
           enabled: _canLeft,
           onPressed: () => _scroll(-1),
         ),
@@ -275,7 +275,7 @@ class _FilterGroupRowState extends State<_FilterGroupRow> {
         ),
         _chevron(
           icon: Icons.chevron_right,
-          tooltip: '向右捲動',
+          tooltip: zh('向右卷动'),
           enabled: _canRight,
           onPressed: () => _scroll(1),
         ),

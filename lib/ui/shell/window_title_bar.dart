@@ -168,7 +168,7 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
                         ? Icons.dark_mode_outlined
                         : Icons.light_mode_outlined,
                   },
-                  tooltip: '主題',
+                  tooltip: zh('主题'),
                   onPressed: _toggleTheme,
                 ),
               _TitleBarButton(
@@ -180,12 +180,12 @@ class _WindowTitleBarState extends State<WindowTitleBar> with WindowListener {
                 icon: _maximized
                     ? Icons.filter_none_outlined
                     : Icons.crop_square_outlined,
-                tooltip: _maximized ? '還原' : '最大化',
+                tooltip: _maximized ? zh('恢复') : '最大化',
                 onPressed: () => unawaited(_toggleMaximize()),
               ),
               _TitleBarButton(
                 icon: Icons.close,
-                tooltip: '關閉',
+                tooltip: zh('关闭'),
                 danger: true,
                 onPressed: () => unawaited(windowManager.close()),
               ),

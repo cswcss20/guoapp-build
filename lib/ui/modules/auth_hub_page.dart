@@ -112,7 +112,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
           outcome = await repository.verifySourceDetailed(
             module.id,
             timeout: _verifyTimeout,
-            progressLabel: '正在驗證 ${i + 1}/${queue.length} · ${module.displayName}',
+            progressLabel: zh('正在验证 ${i + 1}/${queue.length} · ${module.displayName}'),
           );
         } catch (_) {
           outcome = VerifyOutcome.unavailable;
@@ -163,7 +163,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
           padding: const EdgeInsets.only(bottom: 24),
           children: [
             PageHeader(
-              title: '登入與驗證',
+              title: zh('登录与验证'),
               onBack: () => Navigator.of(context).maybePop(),
             ),
             if (_error != null)
@@ -179,8 +179,8 @@ class _AuthHubPageState extends State<AuthHubPage> {
             else ...[
               _section(
                 context,
-                '模組登入',
-                '${logins.length} 個支援登入的模組',
+                zh('模块登录'),
+                zh('${logins.length} 个支援登录的模块'),
                 [
                   for (final module in logins)
                     _LoginCard(
@@ -193,8 +193,8 @@ class _AuthHubPageState extends State<AuthHubPage> {
               if (verifies.isNotEmpty)
                 _section(
                   context,
-                  '瀏覽器驗證',
-                  '${verifies.length} 個需要驗證的模組',
+                  zh('浏览器验证'),
+                  zh('${verifies.length} 个需要验证的模块'),
                   [
                     for (final module in verifies)
                       _VerifyCard(
@@ -274,18 +274,18 @@ class _AuthHubPageState extends State<AuthHubPage> {
 String _authTypeLabel(SourceModule module) {
   final auth = module.effectiveAuth;
   if (auth == null) return '';
-  if (auth.isCaptcha) return '驗證碼登入';
-  if (auth.isForm) return '帳號密碼登入';
-  if (auth.isQr) return '掃碼登入';
-  return auth.autoSave ? '瀏覽器驗證登入' : '瀏覽器登入';
+  if (auth.isCaptcha) return zh('验证码登录');
+  if (auth.isForm) return zh('账号密码登录');
+  if (auth.isQr) return zh('扫码登录');
+  return auth.autoSave ? zh('浏览器验证登录') : zh('浏览器登录');
 }
 
 /// 相對時間顯示（剛剛 / X 分鐘前 / X 小時前 / X 日前 / 日期）。
 String _relativeTime(DateTime time) {
   final diff = DateTime.now().difference(time);
-  if (diff.inMinutes < 1) return '剛剛';
-  if (diff.inMinutes < 60) return '${diff.inMinutes} 分鐘前';
-  if (diff.inHours < 24) return '${diff.inHours} 小時前';
+  if (diff.inMinutes < 1) return zh('刚刚');
+  if (diff.inMinutes < 60) return zh('${diff.inMinutes} 分钟前');
+  if (diff.inHours < 24) return zh('${diff.inHours} 小时前');
   if (diff.inDays < 30) return '${diff.inDays} 日前';
   return '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
 }
@@ -338,10 +338,10 @@ class _LoginCard extends StatelessWidget {
                   final state = loggedIn == true
                       ? '已登入'
                       : savedAt != null
-                      ? '已保存登入狀態 · ${_relativeTime(savedAt)}'
+                      ? zh('已保存登录状态 · ${_relativeTime(savedAt)}')
                       : loggedIn == false
-                      ? '未登入'
-                      : '登入狀態未知';
+                      ? zh('未登录')
+                      : zh('登录状态未知');
                   Widget? button;
                   if (auth.isCaptcha) {
                     button = captchaAccountAvailable(module.id)

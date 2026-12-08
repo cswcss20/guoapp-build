@@ -81,7 +81,7 @@ class MinePage extends StatelessWidget {
       ),
       _Entry(
         icon: Icons.key_outlined,
-        title: '登入與驗證',
+        title: zh('登录与验证'),
         onTap: () =>
             openPage<void>(context, (_) => AuthHubPage(store: store)),
       ),
@@ -117,7 +117,7 @@ class MinePage extends StatelessWidget {
       ),
       _Entry(
         icon: Icons.key_outlined,
-        title: '登入與驗證',
+        title: zh('登录与验证'),
         onTap: () =>
             openPage<void>(context, (_) => AuthHubPage(store: store)),
       ),

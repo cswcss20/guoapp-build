@@ -190,7 +190,7 @@ class ExplorePageState extends State<ExplorePage> {
           title: '需要登入',
           message: explore.categoriesError.isNotEmpty
               ? '「${source.displayName}」${explore.categoriesError}'
-              : '「${source.displayName}」需登入後才可查看內容。',
+              : zh('「${source.displayName}」需登录后才可查看内容。'),
           icon: Icons.lock_outline_rounded,
           action: '刷新',
           onAction: () => unawaited(explore.refresh()),

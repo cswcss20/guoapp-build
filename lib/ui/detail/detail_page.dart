@@ -241,7 +241,7 @@ class _SameTitlePopupRoute extends PopupRoute<void> {
   bool get barrierDismissible => true;
 
   @override
-  String? get barrierLabel => '關閉同名劇集選單';
+  String? get barrierLabel => zh('关闭同名剧集选单');
 
   @override
   Duration get transitionDuration => const Duration(milliseconds: 120);

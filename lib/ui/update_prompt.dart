@@ -387,7 +387,7 @@ Future<void> _installWindows(File setup) async {
     }
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
-  throw '更新助手未能啟動，請稍後再試或手動下載安裝程式';
+  throw zh('更新助手未能启动，请稍后再试或手动下载安装程式');
 }
 
 Future<void> _installAndroid(File apk) async {
