@@ -15,6 +15,7 @@ import 'source_modules.dart';
 import 'store_gate.dart';
 import 'sync_models.dart';
 import 'ui/modules/module_install.dart';
+import 'zh_script.dart';
 
 /// 帳號同步引擎：pull→套用→push 循環。失敗一律靜默重試
 /// （寫診斷日誌 + lastError），唔阻 UI。下載檔案唔同步。

@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../app_build.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
+import '../../zh_script.dart';
 import '../player/window_fullscreen.dart';
 import '../widgets/glass.dart';
 

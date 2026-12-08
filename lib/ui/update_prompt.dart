@@ -13,6 +13,7 @@ import '../app_update.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
 import '../store_gate.dart';
+import '../zh_script.dart';
 import 'app_scope.dart';
 import 'modules/module_update_prompt.dart';
 import 'widgets/focus_ring.dart';

@@ -1,6 +1,7 @@
 import 'core_bridge.dart';
 import 'local_store.dart';
 import 'models.dart';
+import 'zh_script.dart';
 
 class LibrarySyncResult {
   const LibrarySyncResult({
