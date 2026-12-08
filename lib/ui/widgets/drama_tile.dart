@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../local_store.dart';
 import '../../models.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
@@ -140,12 +141,15 @@ class DramaTile extends StatelessWidget {
     this.showScore = false,
     this.exploreBlur = false,
     this.coverAspect = 'portrait',
+    this.store,
   });
   final Drama drama;
   final VoidCallback onTap;
   final bool showScore;
   final bool exploreBlur;
   final String coverAspect;
+  // 番號查封面用：冇封面時先會查；null 就唔查。
+  final LocalStore? store;
   final String? subtitle;
   final int? rank;
   final VoidCallback? onMore;
@@ -185,6 +189,7 @@ class DramaTile extends StatelessWidget {
       rank: rank,
       showScore: showScore,
       exploreBlur: exploreBlur,
+      store: store,
     ),
     label:
         '${rank == null ? '' : '第$rank名，'}'

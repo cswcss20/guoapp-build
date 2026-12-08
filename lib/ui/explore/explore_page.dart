@@ -37,6 +37,7 @@ import '../modules/modules_page.dart';
 import '../settings/captcha_account_view.dart';
 import '../shortvideo/short_video_feed_page.dart';
 import 'explore_hero.dart';
+import 'folder_page.dart';
 import 'source_actions.dart';
 
 class ExplorePage extends StatefulWidget {
@@ -288,8 +289,17 @@ class ExplorePageState extends State<ExplorePage> {
   }
 
   void _open(Drama drama, {bool autoplay = false}) {
-    if (openDramaSearchIfMarked(context, widget.store, drama) != null) return;
     final explore = _explore;
+    if (openFolderIfMarked(
+      context,
+      widget.store,
+      explore?.source ?? SourceSite.byId(drama.source),
+      explore?.tab,
+      drama,
+    )) {
+      return;
+    }
+    if (openDramaSearchIfMarked(context, widget.store, drama) != null) return;
     openPage<void>(
       context,
       (_) => DetailPage(
@@ -821,6 +831,7 @@ class ExplorePageState extends State<ExplorePage> {
               sliver: DramaSliverGrid(
                 width: constraints.maxWidth - inset * 2,
                 items: items,
+                store: widget.store,
                 coverAspect: widget.store.coverCardAspectFor(
                   explore.source?.id ?? '',
                   tab.id,

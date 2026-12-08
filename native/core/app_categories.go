@@ -82,6 +82,19 @@ func (engine *nativeEngine) nativeFilters(ctx context.Context, input nativeInput
 
 // nativeCleanFilters drops empty group ids and empty picks (an empty pick
 // means "全部/預設" and is never sent to the module).
+// nativeKeepFolderFilter 只保留文件夾導航鍵（opts.folder），其餘篩選
+// 選擇全部丟棄。本機側載模組唔支援篩選 UI，但文件夾鑽入係導航
+// 行為而唔係篩選，本地測試都要行得通。
+func nativeKeepFolderFilter(raw map[string]string) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	if value, ok := raw["folder"]; ok && strings.TrimSpace(value) != "" {
+		return map[string]string{"folder": strings.TrimSpace(value)}
+	}
+	return nil
+}
+
 func nativeCleanFilters(raw map[string]string) map[string]string {
 	if len(raw) == 0 {
 		return nil

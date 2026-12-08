@@ -120,6 +120,7 @@ class _ActorCatalogPageState extends State<ActorCatalogPage> {
                 width: constraints.maxWidth - inset * 2,
                 items: _feed.items,
                 coverAspect: widget.store.coverCardAspectSearch,
+                store: widget.store,
                 autofocus: television,
                 onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../drama_feed.dart';
+import '../../local_store.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../theme/motion.dart';
@@ -101,11 +102,14 @@ class DramaSliverGrid extends StatelessWidget {
     this.showScore = false,
     this.exploreBlur = false,
     this.coverAspect = 'portrait',
+    this.store,
   });
   final bool exploreBlur;
   final String coverAspect;
   final double width;
   final List<Drama> items;
+  // 番號查封面用：冇封面時先會查；null 就唔查。
+  final LocalStore? store;
 
   /// 撳卡回調，帶埋卡片自己嘅 [BuildContext]：呼叫方要開
   /// 錨定面板（如跨源選源）時用卡片做錨點，唔好用成頁
@@ -156,6 +160,7 @@ class DramaSliverGrid extends StatelessWidget {
             autofocus: autofocus && index == 0,
             showScore: showScore,
             exploreBlur: exploreBlur,
+            store: store,
             onTap: () => onOpen(context, drama),
             onMore: onMore == null ? null : () => onMore!(drama),
           ),

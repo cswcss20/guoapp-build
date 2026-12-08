@@ -11,6 +11,7 @@ import '../../source_catalog.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
+import '../explore/folder_page.dart';
 import '../shell/app_shell.dart';
 import '../shortvideo/short_video_feed_page.dart';
 import '../theme/motion.dart';
@@ -449,6 +450,19 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _open(Drama drama) {
+    // 搜尋結果嘅文件夾：有分類先入文件夾目錄頁；冇分類就照舊
+    // 開文件夾詳情頁（模組詳情頁列出入面檔案做集數）。
+    if (drama.folder &&
+        drama.category.isNotEmpty &&
+        openFolderIfMarked(
+          context,
+          widget.store,
+          SourceSite.byId(drama.source),
+          CatalogCategory(drama.category, drama.category),
+          drama,
+        )) {
+      return;
+    }
     if (openDramaSearchIfMarked(context, widget.store, drama) != null) return;
     final site = SourceSite.byId(drama.source);
     if (site.shortVideo) {
@@ -842,6 +856,7 @@ class _SearchPageState extends State<SearchPage> {
                 // 同系列多季合併成一張卡（模組申報 seriesId 時）。
                 items: mergeSeriesItems(results.items),
                 coverAspect: widget.store.coverCardAspectSearch,
+                store: widget.store,
                 autofocus: television,
                 onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),
@@ -941,6 +956,7 @@ class _SearchPageState extends State<SearchPage> {
               // 跨源唔按標題合併，每源各自一張卡。
               items: mergeSeriesItems(_expandCrossItems(progress.items)),
               coverAspect: widget.store.coverCardAspectSearch,
+              store: widget.store,
               autofocus: television,
               onOpen: (_, drama) => _open(drama),
               onMore: (drama) => quickFollow(context, widget.store, drama),

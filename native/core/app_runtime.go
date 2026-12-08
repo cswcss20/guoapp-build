@@ -660,9 +660,11 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 	}
 	filters := nativeCleanFilters(input.Filters)
 	// 篩選功能只支援商店/內置模組：本機側載模組的篩選選擇一律
-	// 忽略，行返無篩選的舊行為（唔傳第三參數俾模組）。
+	// 忽略，行返無篩選的舊行為（唔傳第三參數俾模組）。但 folder
+	// 係文件夾導航鍵（唔係用戶篩選選擇），要保留——否則本地
+	// 側載測試文件夾鑽入會靜默跌回根目錄。
 	if engine.downloader.moduleOrigin(source) == moduleOriginLocal {
-		filters = nil
+		filters = nativeKeepFolderFilter(filters)
 	}
 	cacheKey := nativeCatalogKey(source, category)
 	if len(filters) > 0 {

@@ -60,6 +60,11 @@ type Drama struct {
 	// OpenAsSearch 由模組在目錄項目上申報：前端撳入此項目時改開搜尋頁
 	//（以標題為搜尋詞），不入詳情頁。用於女優列表等「撳入即搜尋」項目。
 	OpenAsSearch bool `json:"openAsSearch,omitempty"`
+	// Folder 由模組在目錄項目上申報：前端撳入此項目時開文件夾目錄頁
+	//（經 catalogPage 第三參數 opts.folder 傳文件夾 id，見
+	// CatalogPageFiltered），不入詳情頁。文件夾嘅 sourceId 慣例係
+	// "folder:<id>"，app 剝走前綴傳 id 俾模組。未申報時為 false。
+	Folder bool `json:"folder,omitempty"`
 	// SeriesID/SeriesTitle 由模組在目錄/搜尋項目上申報：同一系列
 	// （例如同一部劇嘅多季）共用同一 SeriesID，前端搜尋結果會將
 	// 同 SeriesID 嘅項目合併成一張卡（標題用 SeriesTitle，顯示

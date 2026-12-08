@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'code_cover.dart';
 import 'core_bridge.dart';
 import 'follow_state.dart';
 import 'local_store.dart';
@@ -87,6 +88,7 @@ class DramaDetails extends ChangeNotifier {
       _notify();
       repository.catalogUpdates.publish(_drama, retryCover: true);
       unawaited(store.refreshDrama(_drama).catchError((Object _) {}));
+      unawaited(_resolveShareCover(generation));
       unawaited(_supplement(generation));
     } catch (error) {
       if (!_current(generation)) return;
@@ -115,6 +117,38 @@ class DramaDetails extends ChangeNotifier {
     _group = 0;
     _notify();
     await load();
+  }
+
+  /// 分享封面補完：目錄標題入面冇番號嘅項目（例如 PikPak 分享
+  /// 連接，標題只係「分享 <id>」），詳情頁載入後用第一集標題
+  /// （檔名入面有番號）去查封面，查到就當係呢個項目嘅封面，
+  /// 記入 per-drama 快取（等下次喺目錄見到都有封面），同時
+  /// publish 俾探索頁 feed 同詳情頁封面更新。一個分享通常得
+  /// 一段片，第一集嘅封面就係代表；多段唔同番號嘅片唔做每集
+  /// 封面（集數結構冇封面欄位，嗰個係更大嘅改動）。
+  Future<void> _resolveShareCover(int generation) async {
+    if (_drama.cover.isNotEmpty || _episodes.isEmpty) return;
+    final firstTitle = _episodes.first.title.trim();
+    if (firstTitle.isEmpty) return;
+    String? url;
+    try {
+      url = await codeCoverResolver(store).resolveFromTitle(firstTitle);
+    } catch (_) {
+      return;
+    }
+    if (url == null || url.isEmpty || !_current(generation)) return;
+    if (_drama.cover.isNotEmpty) return;
+    try {
+      await store.cacheDramaCover(
+        CodeCoverResolver.dramaCoverKey(_drama),
+        url,
+      );
+    } catch (_) {}
+    if (!_current(generation)) return;
+    _drama = _drama.copyWith(cover: url);
+    _notify();
+    repository.catalogUpdates.publish(_drama, retryCover: true);
+    unawaited(store.refreshDrama(_drama).catchError((Object _) {}));
   }
 
   Future<void> _supplement(int generation) async {

@@ -3,8 +3,10 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+import '../../code_cover.dart';
 import '../../core_bridge.dart';
 import '../../cover_loader.dart';
+import '../../local_store.dart';
 import '../../models.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
@@ -96,6 +98,7 @@ class DramaCover extends StatelessWidget {
     this.rank,
     this.showScore = false,
     this.exploreBlur = false,
+    this.store,
   });
   final Drama drama;
   final double radius;
@@ -103,6 +106,9 @@ class DramaCover extends StatelessWidget {
   final bool exploreBlur;
   final bool showScore;
   final int? rank;
+  // 番號查封面用：有 store 先會喺冇封面時按標題番號查 MissAV；
+  // 冇 store（例如下載／追劇頁）就唔查，行為不變。
+  final LocalStore? store;
   static const imagesDisabled = bool.fromEnvironment('DISABLE_REMOTE_IMAGES');
 
   @override
@@ -127,6 +133,7 @@ class DramaCover extends StatelessWidget {
             key: ValueKey('${drama.id}\u0000${drama.cover}'),
             drama: drama,
             repository: AppScope.of(context).repository,
+            store: store,
             placeholder: placeholder,
             // 潮流AV 等來源的縮圖是橫幅 DVD 封面（主體在右邊三分一），2:3 直身
             // 卡片置中裁切會切走主體；模組在 manifest 申報 coverAlign 後
@@ -264,12 +271,15 @@ class CoverImage extends StatefulWidget {
     required this.placeholder,
     this.retryable = true,
     this.alignment = Alignment.center,
+    this.store,
   });
   final Drama drama;
   final AppRepository repository;
   final Widget placeholder;
   final bool retryable;
   final AlignmentGeometry alignment;
+  // 番號查封面用：冇封面時先會查；null 就唔查。
+  final LocalStore? store;
 
   @override
   State<CoverImage> createState() => _CoverImageState();
@@ -325,11 +335,36 @@ class _CoverImageState extends State<CoverImage> {
     _known = widget.repository.knownCover(widget.drama);
     _file = CoverLoader.cached(widget.repository, widget.drama);
     if (_file != null) return;
+    if (widget.drama.cover.isEmpty) {
+      // 冇封面：試下按番號查封面（先睇詳情頁記低嘅 per-drama
+      // 快取，再按標題番號查 MissAV）。查到先顯示，查唔到就
+      // 維持佔位（同以前冇封面一樣）。有封面嘅項目唔行呢度。
+      _file = _coverFromCode(widget.drama);
+      return;
+    }
     final request = _request = CoverLoader.request(
       widget.repository,
       widget.drama,
     );
     _file = request.file;
+  }
+
+  /// 冇封面嗰陣先查：per-drama 快取 → 標題番號 → MissAV。
+  /// 查唔到就拋錯，等 FutureBuilder 出返以前嘅重試掣。
+  Future<String> _coverFromCode(Drama drama) async {
+    final store = widget.store;
+    if (store == null) throw AppFailure('海报暂不可用');
+    final cached = store.dramaCoverCached(
+      CodeCoverResolver.dramaCoverKey(drama),
+    );
+    if (cached != null && cached.isNotEmpty) {
+      return widget.repository.cover(drama.copyWith(cover: cached));
+    }
+    final url = await codeCoverResolver(
+      store,
+    ).resolveFromTitle(drama.title);
+    if (url == null || url.isEmpty) throw AppFailure('海报暂不可用');
+    return widget.repository.cover(drama.copyWith(cover: url));
   }
 
   void _metadataChanged() {

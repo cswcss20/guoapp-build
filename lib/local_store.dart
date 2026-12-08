@@ -937,6 +937,75 @@ class LocalStore extends ChangeNotifier {
     return _setting('castAvatarCache', all);
   }
 
+  /// 番號查封面快取（番號大寫 → 封面 URL），同演員頭像快取一樣：
+  /// 負結果存 `@<epochMs>`，7 日後過期自動重查。裝置本地、
+  /// 唔同步，上限 500 條，超出淘汰最舊。
+  static const _codeCoverNegativeTtl = Duration(days: 7);
+
+  Map<String, String> get _codeCoverCache =>
+      switch (_settings['codeCoverCache']) {
+        final Map raw => {
+          for (final entry in raw.entries)
+            if (entry.key is String && entry.value is String)
+              entry.key as String: entry.value as String,
+        },
+        _ => const {},
+      };
+
+  /// 未查過（或負快取已過期）回 null；查過冇回空字串；有回 URL。
+  String? codeCoverCached(String code) {
+    final value = _codeCoverCache[code.trim().toUpperCase()];
+    if (value == null) return null;
+    if (!value.startsWith('@')) return value.isEmpty ? null : value;
+    final at = int.tryParse(value.substring(1));
+    if (at == null) return null;
+    final age = DateTime.now().millisecondsSinceEpoch - at;
+    return age < _codeCoverNegativeTtl.inMilliseconds ? '' : null;
+  }
+
+  Future<void> cacheCodeCover(String code, String url) {
+    final key = code.trim().toUpperCase();
+    if (key.isEmpty) return Future<void>.value();
+    final value = url.isEmpty
+        ? '@${DateTime.now().millisecondsSinceEpoch}'
+        : url;
+    final all = {..._codeCoverCache, key: value};
+    while (all.length > 500) {
+      all.remove(all.keys.first);
+    }
+    return _setting('codeCoverCache', all);
+  }
+
+  /// 詳情頁查到嘅封面（項目 sourceId → 封面 URL，正結果 only）：
+  /// 分享連接目錄標題入面冇番號，詳情頁由第一集標題查到封面後
+  /// 按 sourceId 記住，等下次喺目錄見到呢個項目都有封面。
+  /// 裝置本地、唔同步，上限 500 條，超出淘汰最舊。
+  Map<String, String> get _dramaCoverCache =>
+      switch (_settings['dramaCoverCache']) {
+        final Map raw => {
+          for (final entry in raw.entries)
+            if (entry.key is String && entry.value is String)
+              entry.key as String: entry.value as String,
+        },
+        _ => const {},
+      };
+
+  String? dramaCoverCached(String key) {
+    final value = _dramaCoverCache[key.trim()];
+    if (value == null || value.isEmpty) return null;
+    return value;
+  }
+
+  Future<void> cacheDramaCover(String key, String url) {
+    final k = key.trim();
+    if (k.isEmpty || url.isEmpty) return Future<void>.value();
+    final all = {..._dramaCoverCache, k: url};
+    while (all.length > 500) {
+      all.remove(all.keys.first);
+    }
+    return _setting('dramaCoverCache', all);
+  }
+
   Future<void> setSourceOrder(List<String> order) {
     if (order.any((id) => !validSourceId(id))) {
       return Future.error(StateError('站源无效'));

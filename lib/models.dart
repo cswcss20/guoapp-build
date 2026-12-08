@@ -625,6 +625,7 @@ class Drama {
     this.badges = const [],
     this.remark = '',
     this.openAsSearch = false,
+    this.folder = false,
     this.seriesId = '',
     this.seriesTitle = '',
     this.seriesSeasons = 0,
@@ -657,6 +658,11 @@ class Drama {
   // 模組申報的導航標記：撳入此項目時改開搜尋頁（標題為搜尋詞），
   // 不入詳情頁。用於女優列表等「撳入即搜尋」項目。
   final bool openAsSearch;
+  // 模組申報的文件夾標記：撳入此項目時開文件夾目錄頁（經
+  // catalogPage 第三參數 opts.folder 傳文件夾 id），不入詳情頁。
+  // 文件夾嘅 sourceId 慣例係 "folder:<id>"，app 剝走前綴傳 id
+  // 俾模組。未申報時為 false。
+  final bool folder;
   // 模組申報的系列標識：同一系列（例如同一部劇嘅多季）共用同一
   // seriesId，搜尋結果會將同 seriesId 嘅項目合併成一張卡。
   // seriesTitle 係系列名（唔帶季數後綴），合併卡用佢做標題。
@@ -710,6 +716,7 @@ class Drama {
     ],
     remark: stringValue(json['remark']),
     openAsSearch: json['openAsSearch'] == true,
+    folder: json['folder'] == true,
     seriesId: stringValue(json['seriesId']),
     seriesTitle: stringValue(json['seriesTitle']),
     peers: [
@@ -738,18 +745,25 @@ class Drama {
     if (badges.isNotEmpty) 'badges': badges,
     if (remark.isNotEmpty) 'remark': remark,
     if (openAsSearch) 'openAsSearch': true,
+    if (folder) 'folder': true,
     if (seriesId.isNotEmpty) 'seriesId': seriesId,
     if (seriesTitle.isNotEmpty) 'seriesTitle': seriesTitle,
   };
 
-  Drama copyWith({String? title, int? seriesSeasons, List<Drama>? peers}) =>
+  Drama copyWith({
+    String? title,
+    String? cover,
+    bool? folder,
+    int? seriesSeasons,
+    List<Drama>? peers,
+  }) =>
       Drama(
     id: id,
     source: source,
     sourceId: sourceId,
     title: title ?? this.title,
     description: description,
-    cover: cover,
+    cover: cover ?? this.cover,
     episodes: episodes,
     category: category,
     vip: vipStatus,
@@ -763,6 +777,7 @@ class Drama {
     badges: badges,
     remark: remark,
     openAsSearch: openAsSearch,
+    folder: folder ?? this.folder,
     seriesId: seriesId,
     seriesTitle: seriesTitle,
     seriesSeasons: seriesSeasons ?? this.seriesSeasons,
