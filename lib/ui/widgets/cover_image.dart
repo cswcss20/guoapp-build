@@ -295,6 +295,11 @@ class _CoverImageState extends State<CoverImage> {
   bool _retryOnFailure = false;
   bool _retryQueued = false;
   String? _failedPath;
+  // 呢張圖係咪番號查返嚟（MissAV jacket）：只有 drama 本身冇封面
+  // 嗰陣先會行 _coverFromCode，所以 drama.cover 為空就係番號封面；
+  // 有封面嘅永遠係模組自己嗰張。直圖卡上面番號封面只顯示右面
+  // （正面主圖），正常封面唔受影響。
+  bool _fromCodeCover = false;
 
   @override
   void initState() {
@@ -332,6 +337,7 @@ class _CoverImageState extends State<CoverImage> {
   void _load() {
     _request?.cancel();
     _request = null;
+    _fromCodeCover = widget.drama.cover.isEmpty;
     _known = widget.repository.knownCover(widget.drama);
     _file = CoverLoader.cached(widget.repository, widget.drama);
     if (_file != null) return;
@@ -399,15 +405,15 @@ class _CoverImageState extends State<CoverImage> {
     }
     if (!mounted) return;
     _request?.cancel();
+    final current = widget.repository.catalogUpdates.current(widget.drama);
     setState(() {
       _request = null;
       _known = null;
       _failed = _retryOnFailure = false;
       _failedPath = null;
-      _file = widget.repository.cover(
-        widget.repository.catalogUpdates.current(widget.drama),
-        force: true,
-      );
+      // 重試嗰張圖嘅來源跟返最新嗰個 drama：冇封面就係番號查返嚟嗰張。
+      _fromCodeCover = current.cover.isEmpty;
+      _file = widget.repository.cover(current, force: true);
     });
   }
 
@@ -429,22 +435,40 @@ class _CoverImageState extends State<CoverImage> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<String>(
-    future: _file,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        final known = _known;
-        return known == null ? widget.placeholder : _image(known);
-      }
-      if (snapshot.hasError || !snapshot.hasData) return _failure(null);
-      return _image(snapshot.data!);
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      // 直圖容器（闊 < 高）先裁右邊：番號查返嚟嘅成張 jacket 左邊
+      // 係背面文字、右邊先係正面主圖，BoxFit.cover＋centerRight
+      // 等直圖卡淨係見到最右邊。橫圖容器（闊 >= 高）成張啱好
+      // 顯示到，唔裁。約束未定時當直圖（目錄直圖卡係主場景）。
+      final portrait =
+          !constraints.hasBoundedWidth ||
+          !constraints.hasBoundedHeight ||
+          constraints.maxWidth < constraints.maxHeight;
+      return FutureBuilder<String>(
+        future: _file,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            final known = _known;
+            return known == null
+                ? widget.placeholder
+                : _image(known, portrait);
+          }
+          if (snapshot.hasError || !snapshot.hasData) return _failure(null);
+          return _image(snapshot.data!, portrait);
+        },
+      );
     },
   );
 
-  Widget _image(String path) => Image.file(
+  Widget _image(String path, bool portrait) => Image.file(
     File(path),
     fit: BoxFit.cover,
-    alignment: widget.alignment,
+    // 只限番號查返嚟嘅封面喺直圖卡裁右邊；正常封面（連模組
+    // 申報嘅 coverAlign）同橫圖模式一律唔受影響。
+    alignment: _fromCodeCover && portrait
+        ? Alignment.centerRight
+        : widget.alignment,
     cacheWidth: _decodeWidth,
     excludeFromSemantics: true,
     frameBuilder: fadeInFrameBuilder,
