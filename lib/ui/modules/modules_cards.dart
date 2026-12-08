@@ -311,7 +311,14 @@ class _InstalledCard extends StatelessWidget {
             ),
           ),
         if (module.error.isNotEmpty)
-          Text(module.error, style: TextStyle(color: colors.error))
+          Text(
+            displayModuleError(
+              module.error,
+              loggedIn: store.syncState.paired,
+              adultUnlocked: store.syncState.adultUnlocked,
+            ),
+            style: TextStyle(color: colors.error),
+          )
         else ...[
           if (module.description.isNotEmpty) Text(zh(module.description)),
           if (update case final update?)

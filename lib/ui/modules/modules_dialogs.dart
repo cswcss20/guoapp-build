@@ -244,7 +244,14 @@ class _ModuleMenu extends StatelessWidget {
         install: false,
         notes: [
           if (module.error.isNotEmpty)
-            Text(module.error, style: TextStyle(color: colors.error)),
+            Text(
+              displayModuleError(
+                module.error,
+                loggedIn: store.syncState.paired,
+                adultUnlocked: store.syncState.adultUnlocked,
+              ),
+              style: TextStyle(color: colors.error),
+            ),
           if (update case final update?)
             Text(
               zh('可更新到 ${update.version}'),

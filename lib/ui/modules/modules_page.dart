@@ -13,6 +13,7 @@ import '../../library_sync.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../module_updates.dart';
+import '../../module_errors.dart';
 import '../../source_modules.dart';
 import '../../store_gate.dart';
 import '../../webview_bridge.dart';
