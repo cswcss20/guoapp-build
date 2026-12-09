@@ -154,3 +154,60 @@ func TestPrepareModulePreservesConcurrentStagedTokens(t *testing.T) {
 		t.Fatalf("second token failed: %v", err)
 	}
 }
+
+func TestClearSourceCatalogCache(t *testing.T) {
+	engine := &nativeEngine{
+		downloader:       &Downloader{cfg: Config{dataDir: t.TempDir()}},
+		cacheDirectory:   t.TempDir(),
+		catalogs:         map[string][]LibraryDrama{},
+		catalogStates:    map[string]nativeCatalogState{},
+		categoryOptions:  map[string][]Category{},
+		categoryVersions: map[string]string{},
+		recommendations:  map[string]nativeRecommendationState{},
+	}
+	stale := LibraryDrama{ID: "nunuyy-1", Source: "nunuyy", Title: "舊版殘留", Episodes: 1, Badges: []string{"2030"}}
+	other := LibraryDrama{ID: "mutefun-1", Source: "mutefun", Title: "唔關事", Episodes: 10}
+	engine.catalogs["nunuyy"] = []LibraryDrama{stale}
+	engine.catalogs["nunuyy|dianshiju"] = []LibraryDrama{stale}
+	engine.catalogs["mutefun"] = []LibraryDrama{other}
+	engine.catalogStates["nunuyy"] = nativeCatalogState{Page: 1, HasMore: true}
+	engine.catalogStates["nunuyy|dianshiju"] = nativeCatalogState{Page: 1}
+	engine.catalogStates["mutefun"] = nativeCatalogState{Page: 2}
+	engine.categoryOptions["nunuyy"] = []Category{{ID: "dianshiju", Name: "電視劇"}}
+	engine.categoryVersions["nunuyy"] = "v1"
+	engine.recommendations[nativeRecommendationKey("nunuyy", "find_drama")] = nativeRecommendationState{Page: 1}
+	engine.recommendations[nativeRecommendationKey("mutefun", "find_drama")] = nativeRecommendationState{Page: 1}
+
+	// 空字串／唔存在嘅源唔應該郁到任何嘢。
+	engine.clearSourceCatalogCache("")
+	engine.clearSourceCatalogCache("missing")
+	if len(engine.catalogs) != 3 || len(engine.catalogStates) != 3 {
+		t.Fatalf("clearing a missing source touched the cache: %v / %v", engine.catalogs, engine.catalogStates)
+	}
+
+	engine.clearSourceCatalogCache("nunuyy")
+	if len(engine.catalogs) != 1 || len(engine.catalogs["mutefun"]) != 1 {
+		t.Fatalf("catalogs after clear = %v", engine.catalogs)
+	}
+	if len(engine.catalogStates) != 1 || engine.catalogStates["mutefun"].Page != 2 {
+		t.Fatalf("states after clear = %v", engine.catalogStates)
+	}
+	if len(engine.categoryOptions) != 0 || len(engine.categoryVersions) != 0 {
+		t.Fatalf("categories after clear = %v / %v", engine.categoryOptions, engine.categoryVersions)
+	}
+	if len(engine.recommendations) != 1 {
+		t.Fatalf("recommendations after clear = %v", engine.recommendations)
+	}
+
+	// 盤檔都要同步清走：冷啟動讀返唔到舊數。
+	body, err := os.ReadFile(filepath.Join(engine.cacheDirectory, "catalogs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "nunuyy") {
+		t.Fatalf("disk cache still mentions nunuyy: %s", body)
+	}
+	if !strings.Contains(string(body), "mutefun") {
+		t.Fatalf("disk cache lost the untouched source: %s", body)
+	}
+}

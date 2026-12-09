@@ -127,6 +127,16 @@ abstract class AppRepository {
   ) async => throw AppFailure(zh('当前环境不支持资源设置'));
   final catalogUpdates = CatalogUpdates();
 
+  /// 每個站源嘅目錄世代：模組安裝／更新／卸載嗰陣加一。
+  /// SourceCatalog 用佢嚟判斷自己手上嘅 _library 係咪舊版模組
+  /// 攞返嚟嘅——世代唔同就先清空再記新項目，否則 Drama.merge
+  /// 會將舊集數／徽章合併入新目錄（見 source_catalog.dart）。
+  final _catalogEpochs = <String, int>{};
+  int catalogEpoch(String source) => _catalogEpochs[source] ?? 0;
+  void bumpCatalogEpoch(String source) {
+    _catalogEpochs[source] = catalogEpoch(source) + 1;
+  }
+
   /// Bumped every time the core (re)installs the source registry
   /// (initialize, module install/uninstall, setModuleKey after the
   /// account key arrives). Pages that resolved a source before the
@@ -1307,14 +1317,22 @@ class NativeRepository extends AppRepository {
       'token': token,
       if (origin.isNotEmpty) 'origin': origin,
     });
+    final source = result['source'] as String;
+    // 模組裝完／更新完，清走該站源喺 Dart 側合併快取入面嘅舊
+    // 項目同埋加一目錄世代，等新目錄唔會再同舊集數／徽章合併；
+    // Go 側 catalogs.json 由核心喺安裝嗰陣一併清（見 app_runtime）。
+    catalogUpdates.clearSource(source);
+    bumpCatalogEpoch(source);
     _installSources(result['sources']);
-    return result['source'] as String;
+    return source;
   }
 
   @override
   Future<void> uninstallModule(String id) async {
     _adminPermission();
     final result = await _call({'action': 'uninstallModule', 'source': id});
+    catalogUpdates.clearSource(id);
+    bumpCatalogEpoch(id);
     _installSources(result['sources']);
   }
 

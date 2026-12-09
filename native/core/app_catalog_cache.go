@@ -191,6 +191,47 @@ func (engine *nativeEngine) nativeCached(source string) nativeCatalogResult {
 	return result
 }
 
+// clearSourceCatalogCache 清走一個站源嘅全部目錄快取：目錄項目
+// （本身個 key 加 `source|category` 分類 key）、分頁狀態、分類
+// 選項／版本同推薦狀態，然後將修整後嘅 catalogs.json 寫返落磁碟。
+// 模組安裝／更新／卸載嗰陣由動作分派呼叫（見 app_runtime）：新版
+// 模組唔可以繼承舊版合併返嚟嘅集數／徽章——MergeNativeDrama 將
+// 新值 0 當成「未知，保留舊值」，舊數會無限期自我延續（例如
+// 1.0.410 寫死嘅 episodes=1，升到 1.0.413 之後目錄仲係顯示
+// 「共 1 集」）。合併語義本身唔郁：詳情頁帶返嚟嘅真實集數照常
+// 經 MergeNativeDrama 入快取，只係唔會再有舊版殘留數俾佢合併。
+// 寫盤失敗唔阻安裝／卸載：記憶體已經清咗，呢個 session 嘅目錄
+// 會由新模組重新攞；下次冷啟動先會再讀到舊盤檔。
+func (engine *nativeEngine) clearSourceCatalogCache(source string) {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	for key := range engine.catalogs {
+		if base, _, _ := strings.Cut(key, "|"); base == source {
+			delete(engine.catalogs, key)
+		}
+	}
+	for key := range engine.catalogStates {
+		if base, _, _ := strings.Cut(key, "|"); base == source {
+			delete(engine.catalogStates, key)
+		}
+	}
+	delete(engine.categoryOptions, source)
+	delete(engine.categoryVersions, source)
+	for key := range engine.recommendations {
+		owner, _, current := strings.Cut(key, "|recommendation:")
+		if (current && owner == source) || (!current && source == "hongguo") {
+			delete(engine.recommendations, key)
+		}
+	}
+	if engine.cacheDirectory != "" {
+		_ = engine.writeCatalogDiskLocked()
+	}
+}
+
 func mergeNativeCatalog(first, second []LibraryDrama) []LibraryDrama {
 	items := append([]LibraryDrama{}, first...)
 	indices := make(map[string]int, len(items))

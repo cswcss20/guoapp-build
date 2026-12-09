@@ -24,6 +24,9 @@ class SourceCatalog {
   List<RankingBoard> _boards = const [];
   final _library = <String, Drama>{};
 
+  /// 呢個站源而家嘅目錄世代：模組安裝／更新／卸載嗰陣會加一。
+  int _epoch = -1;
+
   /// 商店索引 id 快取（全域共用，30 分鐘）：舊安裝冇來源記錄時
   /// 用嚟推斷模組係咪商店模組。攞唔到索引唔快取失敗，下次再試。
   static Set<String>? _storeIds;
@@ -110,6 +113,14 @@ class SourceCatalog {
   }) => repository.rankings(board, page: page, force: force);
 
   void remember(Iterable<Drama> items) {
+    // 世代唔同即係手上嘅 _library 係舊版模組攞返嚟嘅：先清空，
+    // 否則下面嘅 merge 會將舊集數／徽章合併入新目錄（見
+    // catalogEpoch／bumpCatalogEpoch）。
+    final epoch = repository.catalogEpoch(source.id);
+    if (epoch != _epoch) {
+      _library.clear();
+      _epoch = epoch;
+    }
     for (final drama in items) {
       if (drama.source != source.id) continue;
       _library[drama.id] = _library[drama.id]?.merge(drama) ?? drama;

@@ -493,9 +493,21 @@ func nativeDispatch(input nativeInput) (any, error) {
 	case "prepareModule":
 		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
 	case "installModule":
-		return engine.installModule(input.Token, input.Origin)
+		result, err := engine.installModule(input.Token, input.Origin)
+		if err == nil {
+			// 模組裝完／更新完，清走該站源嘅目錄快取，等新版唔會
+			// 繼承舊版合併返嚟嘅集數／徽章（見 clearSourceCatalogCache）。
+			if id, ok := result["source"].(string); ok {
+				engine.clearSourceCatalogCache(id)
+			}
+		}
+		return result, err
 	case "uninstallModule":
-		return engine.uninstallModule(input.Source)
+		result, err := engine.uninstallModule(input.Source)
+		if err == nil {
+			engine.clearSourceCatalogCache(input.Source)
+		}
+		return result, err
 	case "setModuleKey":
 		if err := setModuleKey(input.ModuleKey); err != nil {
 			return nil, err

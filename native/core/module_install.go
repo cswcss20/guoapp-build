@@ -207,6 +207,9 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 }
 
 func (engine *nativeEngine) installModule(token string, origin string) (map[string]any, error) {
+	// 注意：裝完／更新完，動作分派（app_runtime）會呼叫
+	// clearSourceCatalogCache 清走該站源嘅目錄快取；直接呼叫
+	// 呢個函數（例如測試）唔會自動清，須自行呼叫。
 	if !modulePackageToken.MatchString(token) {
 		return nil, errors.New("安装包已失效，请重新选择")
 	}
