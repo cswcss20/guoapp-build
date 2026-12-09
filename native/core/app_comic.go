@@ -322,6 +322,14 @@ func (cache *nativeComicCache) download(ctx context.Context, address, referer st
 	request.Header.Set("Accept", "image/webp,image/jpeg,image/png,image/gif,*/*;q=0.5")
 	request.Header.Set("Sec-Fetch-Mode", "no-cors")
 	request.Header.Set("Sec-Fetch-Dest", "image")
+	// 模組媒體授權（同封面一樣）：頁圖 URL 屬於申報
+	// mediaAuth 的模組時帶上授權頭；公開頁圖無授權模組，行為不變。
+	// 憑證攞唔到係設定問題，唔值得用 downloadWithRetry 重試三次，
+	// 直接當永久錯誤。
+	authorizer, authValue, err := cache.downloader.attachMediaAuthorization(request, referer)
+	if err != nil {
+		return nil, &comicPermanentError{err: fmt.Errorf("获取页面凭证失败: %w", err)}
+	}
 	base := cache.downloader.comicClient
 	if base == nil {
 		base = cache.downloader.client
@@ -339,6 +347,19 @@ func (cache *nativeComicCache) download(ctx context.Context, address, referer st
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
+	}
+	if authorizer != nil && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
+		// 憑證過期／被拒：按播放路徑做法 reject 後重取憑證再試一次。
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+		response.Body.Close()
+		authorizer.RejectMediaAuthorization(request.URL, authValue)
+		if _, _, err := cache.downloader.attachMediaAuthorization(request, referer); err != nil {
+			return nil, &comicPermanentError{err: fmt.Errorf("获取页面凭证失败: %w", err)}
+		}
+		response, err = client.Do(request)
+		if err != nil {
+			return nil, err
+		}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {

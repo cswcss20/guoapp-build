@@ -344,3 +344,21 @@ func (d *Downloader) mediaAuthorizer(address *url.URL) MediaAuthorizer {
 	}
 	return nil
 }
+
+// attachMediaAuthorization：URL 屬於申報 mediaAuth 的模組時，
+// 向模組攞授權頭並附加到請求（同播放路徑一樣做法）；無授權
+// 模組時回 nil，不改請求。回傳 authorizer 同已發送嘅值，供
+// 401/403 時 reject 後重取憑證再試。憑證唔會寫入 URL
+//（ValidNativeCoverURL 本來就拒絕帶 userinfo 的地址）。
+func (d *Downloader) attachMediaAuthorization(request *http.Request, referer string) (MediaAuthorizer, string, error) {
+	authorizer := d.mediaAuthorizer(request.URL)
+	if authorizer == nil {
+		return nil, "", nil
+	}
+	header, value, err := authorizer.MediaAuthorization(request.Context(), request.URL, referer)
+	if err != nil {
+		return nil, "", err
+	}
+	request.Header.Set(header, value)
+	return authorizer, value, nil
+}

@@ -217,6 +217,13 @@ func (cache *nativeCoverCache) downloadOnce(ctx context.Context, address, refere
 	}
 	request.Header.Set("Referer", referer)
 	request.Header.Set("Accept", "image/webp,image/jpeg,image/png,image/gif,*/*;q=0.5")
+	// 模組媒體授權（同播放路徑一樣）：封面 URL 屬於申報
+	// mediaAuth 的模組（如 WebDAV）時帶上授權頭，AList 嗰類
+	// 要登入嘅伺服器先攞到海報；公開封面無授權模組，行為不變。
+	authorizer, authValue, err := cache.downloader.attachMediaAuthorization(request, referer)
+	if err != nil {
+		return nil, fmt.Errorf("获取海报凭证失败: %w", err)
+	}
 	client := *cache.downloader.client
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || !ValidNativeCoverURL(request.URL) {
@@ -228,6 +235,19 @@ func (cache *nativeCoverCache) downloadOnce(ctx context.Context, address, refere
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
+	}
+	if authorizer != nil && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
+		// 憑證過期／被拒：按播放路徑做法 reject 後重取憑證再試一次。
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+		response.Body.Close()
+		authorizer.RejectMediaAuthorization(request.URL, authValue)
+		if _, _, err := cache.downloader.attachMediaAuthorization(request, referer); err != nil {
+			return nil, fmt.Errorf("获取海报凭证失败: %w", err)
+		}
+		response, err = client.Do(request)
+		if err != nil {
+			return nil, err
+		}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
