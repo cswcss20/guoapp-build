@@ -457,7 +457,7 @@ func (d *Downloader) downloadAuthorizedFile(ctx context.Context, rawURL, referer
 	if err != nil {
 		return "", err
 	}
-	if len(data) > maxBytes {
+	if int64(len(data)) > maxBytes {
 		return "", errors.New("文件过大")
 	}
 	if err := writeNativeCacheFile(path, data); err != nil {
