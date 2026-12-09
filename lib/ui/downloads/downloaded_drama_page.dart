@@ -243,6 +243,150 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     }
   }
 
+  Future<String?> _pollUpload(
+    AppRepository repository,
+    String uploadId,
+    void Function(double) onProgress,
+    bool Function() isCancelled,
+  ) async {
+    while (true) {
+      if (isCancelled()) return zh('上传已取消');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (isCancelled()) return zh('上传已取消');
+      final Map<String, dynamic> status;
+      try {
+        status = await repository.webdavUploadStatus(uploadId);
+      } catch (error) {
+        return '$error';
+      }
+      final totalBytes = intValue(status['totalBytes']);
+      final uploadedBytes = intValue(status['uploadedBytes']);
+      if (totalBytes > 0) {
+        onProgress((uploadedBytes / totalBytes).clamp(0.0, 1.0));
+      }
+      final state = status['state'] as String? ?? '';
+      if (state == 'done') return null;
+      if (state == 'failed') {
+        final error = status['error'] as String? ?? '';
+        return error.isEmpty ? zh('上传失败，请重试') : error;
+      }
+    }
+  }
+
+  Future<void> _uploadToWebDAV(DownloadedDrama item, Set<String> ids) async {
+    final repository = AppScope.of(context).repository;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final jobs = [
+      for (final job in item.episodes)
+        if (ids.contains(job.id)) job,
+    ];
+    setState(() => _busy = true);
+    // （已完成數，總數，當前檔案進度 0..1；-1 = 未知，顯示不確定進度條）
+    final progress = ValueNotifier((0, jobs.length, -1.0));
+    final cancelled = ValueNotifier(false);
+    String? currentUploadId;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: Text(zh('上传到 WebDAV')),
+          content: ValueListenableBuilder(
+            valueListenable: progress,
+            builder: (context, value, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 16,
+              children: [
+                Text(
+                  zh(
+                    '正在上传第 ${min(value.$1 + 1, value.$2)} / ${value.$2} 个',
+                  ),
+                ),
+                LinearProgressIndicator(
+                  value: value.$3 >= 0 ? value.$3 : null,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                cancelled.value = true;
+                final id = currentUploadId;
+                if (id != null) {
+                  unawaited(repository.cancelWebDAVUpload(id));
+                }
+              },
+              child: Text(zh('取消')),
+            ),
+          ],
+        ),
+      ),
+    );
+    var done = 0;
+    final failures = <String>[];
+    var aborted = false;
+    for (final job in jobs) {
+      if (cancelled.value) {
+        aborted = true;
+        break;
+      }
+      progress.value = (done, jobs.length, -1.0);
+      String uploadId;
+      try {
+        uploadId = await repository.startWebDAVUpload(job.id);
+      } catch (error) {
+        failures.add('$error');
+        if ('$error'.contains('WebDAV 模块设置')) {
+          aborted = true;
+          break;
+        }
+        continue;
+      }
+      currentUploadId = uploadId;
+      final failure = await _pollUpload(
+        repository,
+        uploadId,
+        (fileProgress) =>
+            progress.value = (done, jobs.length, fileProgress),
+        () => cancelled.value,
+      );
+      currentUploadId = null;
+      if (failure != null) {
+        if (cancelled.value) {
+          aborted = true;
+          break;
+        }
+        failures.add(failure);
+        continue;
+      }
+      done++;
+      progress.value = (done, jobs.length, 1.0);
+    }
+    navigator.pop();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _selection = null;
+    });
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          zh(
+            failures.isEmpty && !aborted
+                ? '已上传 $done 个到 WebDAV'
+                : failures.isEmpty
+                ? '上传已取消'
+                : '${failures.length} 个未能上传：${failures.first}',
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _play(DownloadedDrama item, int index) async {
     if (_playing) return;
     _playing = true;
@@ -371,6 +515,18 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
         ),
       );
 
+  Widget _uploadButton(DownloadedDrama item, Set<String> selection) =>
+      FocusRing(
+        radius: 20,
+        child: FilledButton.tonalIcon(
+          onPressed: selection.isEmpty || _busy
+              ? null
+              : () => _uploadToWebDAV(item, selection),
+          icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+          label: Text(zh('上传到 WebDAV')),
+        ),
+      );
+
   Widget _deleteButton(DownloadedDrama item, Set<String> selection) {
     final colors = Theme.of(context).colorScheme;
     return FocusRing(
@@ -438,6 +594,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                         Expanded(child: _mergeButton(item, selection)),
                       if (Platform.isAndroid || _comic(item))
                         Expanded(child: _exportButton(item, selection)),
+                      Expanded(child: _uploadButton(item, selection)),
                       Expanded(child: _deleteButton(item, selection)),
                     ],
                   ),
@@ -512,6 +669,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                                   _mergeButton(item, selection),
                                 if (Platform.isAndroid || _comic(item))
                                   _exportButton(item, selection),
+                                _uploadButton(item, selection),
                                 _deleteButton(item, selection),
                                 _textButton(
                                   '完成',

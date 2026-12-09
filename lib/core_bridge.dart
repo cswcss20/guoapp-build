@@ -251,6 +251,14 @@ abstract class AppRepository {
   /// 將已下載漫畫一話打包成 CBZ，回傳檔案路徑。
   Future<String> exportComicCBZ(String jobId) async =>
       throw AppFailure(zh('当前环境不支持导出'));
+
+  /// 開始上傳一個已下載任務到 WebDAV，回傳上傳 id；上傳喺背景做，
+  /// 經 webdavUploadStatus 輪詢進度。
+  Future<String> startWebDAVUpload(String jobId) async =>
+      throw AppFailure(zh('当前环境不支持上传'));
+  Future<Map<String, dynamic>> webdavUploadStatus(String uploadId) async =>
+      throw AppFailure(zh('当前环境不支持上传'));
+  Future<void> cancelWebDAVUpload(String uploadId) async {}
   Future<void> controlDownloads(String command, {String id = ''}) async {}
   Future<DownloadConversion> beginConversion(String id) async =>
       throw AppFailure(zh('当前环境不支持处理下载'));
@@ -1143,6 +1151,9 @@ class NativeRepository extends AppRepository {
             'downloadDirectory',
             'moveDownloads',
             'workLease',
+            'startWebDAVUpload',
+            'webdavUploadStatus',
+            'cancelWebDAVUpload',
           }.contains(action)) {
         _downloadPermission();
       }
@@ -1718,6 +1729,24 @@ class NativeRepository extends AppRepository {
     final file = result['path'] as String? ?? '';
     if (file.isEmpty) throw AppFailure(zh('导出失败，请重试'));
     return file;
+  }
+
+  @override
+  Future<String> startWebDAVUpload(String jobId) async {
+    final result =
+        await _call({'action': 'startWebDAVUpload', 'jobId': jobId});
+    final id = result['uploadId'] as String? ?? '';
+    if (id.isEmpty) throw AppFailure(zh('上传失败，请重试'));
+    return id;
+  }
+
+  @override
+  Future<Map<String, dynamic>> webdavUploadStatus(String uploadId) async =>
+      _call({'action': 'webdavUploadStatus', 'uploadId': uploadId});
+
+  @override
+  Future<void> cancelWebDAVUpload(String uploadId) async {
+    await _call({'action': 'cancelWebDAVUpload', 'uploadId': uploadId});
   }
 
   @override

@@ -71,6 +71,8 @@ type nativeDownloads struct {
 	concurrency int
 	bySource    bool
 	resolve     func(context.Context, nativeDownloadJob) (ProviderMedia, error)
+	uploadsMu   sync.Mutex
+	uploads     map[string]*webdavUpload
 }
 
 func nativeDownloadID(drama string, episode int) string {
@@ -90,7 +92,8 @@ func (manager *nativeDownloads) unarchivedCountLocked() int {
 
 func newNativeDownloads(engine *nativeEngine) *nativeDownloads {
 	manager := &nativeDownloads{root: nativeDownloadLocation(engine.directory, engine.defaultDownloads), engine: engine,
-		jobs: map[string]*nativeDownloadRecord{}, active: map[string]context.CancelFunc{}, converting: map[string]bool{}}
+		jobs: map[string]*nativeDownloadRecord{}, active: map[string]context.CancelFunc{}, converting: map[string]bool{},
+		uploads: map[string]*webdavUpload{}}
 	settings := engine.resourceSettings()
 	manager.concurrency, manager.bySource = settings.DownloadConcurrency, settings.DownloadBySource
 	manager.resolve = func(ctx context.Context, job nativeDownloadJob) (ProviderMedia, error) {

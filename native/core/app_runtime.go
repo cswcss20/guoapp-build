@@ -100,6 +100,7 @@ type nativeInput struct {
 	Board           string                    `json:"board"`
 	Entries         []nativeDownloadEpisode   `json:"entries"`
 	JobID           string                    `json:"jobId"`
+	UploadID        string                    `json:"uploadId"`
 	Command         string                    `json:"command"`
 	Action          string                    `json:"action"`
 	Directory       string                    `json:"directory"`
@@ -591,6 +592,13 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return map[string]int{"added": added}, err
 	case "exportComicCBZ":
 		return engine.downloads.exportComicCBZ(input.JobID)
+	case "startWebDAVUpload":
+		id, err := engine.downloads.startWebDAVUpload(input.JobID)
+		return map[string]any{"uploadId": id}, err
+	case "webdavUploadStatus":
+		return engine.downloads.webdavUploadStatus(input.UploadID)
+	case "cancelWebDAVUpload":
+		return true, engine.downloads.cancelWebDAVUpload(input.UploadID)
 	case "controlDownloads":
 		return true, engine.downloads.control(input.JobID, input.Command)
 	case "beginConversion":
