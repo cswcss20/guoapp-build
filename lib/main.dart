@@ -25,6 +25,7 @@ import 'ui/theme/app_theme.dart';
 import 'window_frame.dart';
 import 'window_on_top.dart';
 import 'windows_data_migration.dart';
+import 'zh_script.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -89,8 +90,8 @@ Future<void> main() async {
       ? ', 渲染: ${await AppDevice.compatibleRendering() ? 'skia' : 'impeller'}'
       : '';
   DiaryService.add(
-    '[App] 应用启动，版本: ${device.version}, '
-    '平台: ${Platform.operatingSystem}$rendering',
+    zh('[App] 应用启动，版本: ${device.version}, '
+    '平台: ${Platform.operatingSystem}$rendering'),
   );
   runApp(AppBootstrap(device: device));
 }
@@ -127,7 +128,7 @@ class _AppBootstrapState extends State<AppBootstrap>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    DiaryService.add('[App] 生命周期：${state.name}');
+    DiaryService.add(zh('[App] 生命周期：${state.name}'));
     if (state == AppLifecycleState.resumed) syncEngine?.onResume();
     if (state == AppLifecycleState.paused) syncEngine?.flush();
     if (state == AppLifecycleState.resumed && Platform.isAndroid) {

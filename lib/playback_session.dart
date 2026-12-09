@@ -356,13 +356,13 @@ class PlaybackSession extends ChangeNotifier {
   String get qualityLabel {
     final plan = _plan;
     if (plan != null && plan.local) {
-      return plan.quality > 0 ? '本地 ${plan.quality}P' : '本地';
+      return plan.quality > 0 ? zh('本地 ${plan.quality}P') : zh('本地');
     }
     final routeLabel = plan?.label ?? '';
     if (_quality > 0) {
       return routeLabel.isNotEmpty && plan?.quality == _quality
-          ? '${_quality}P · $routeLabel'
-          : '${_quality}P';
+          ? zh('${_quality}P · $routeLabel')
+          : zh('${_quality}P');
     }
     return plan != null && plan.quality > 0
         ? (routeLabel.isNotEmpty
@@ -373,7 +373,9 @@ class PlaybackSession extends ChangeNotifier {
 
   String qualityText(int value) {
     final label = _plan?.qualityLabels[value];
-    return label == null || label.isEmpty ? '${value}P' : '${value}P · $label';
+    return label == null || label.isEmpty
+        ? zh('${value}P')
+        : zh('${value}P · $label');
   }
 
   double get currentPosition =>

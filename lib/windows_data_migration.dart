@@ -4,6 +4,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import 'diary_service.dart';
+import 'zh_script.dart';
 
 const legacyDataFolder = '真果鉴';
 
@@ -15,9 +16,9 @@ Future<void> migrateWindowsData() async {
   final legacy = Directory(path.join(legacyParent.path, legacyDataFolder));
   try {
     if (!await moveLegacyData(legacy, target)) return;
-    DiaryService.add('[App] 已迁移旧数据目录: ${legacy.path} -> ${target.path}');
+    DiaryService.add(zh('[App] 已迁移旧数据目录: ${legacy.path} -> ${target.path}'));
   } catch (failure) {
-    DiaryService.add('[App] 旧数据目录迁移失败: $failure');
+    DiaryService.add(zh('[App] 旧数据目录迁移失败: $failure'));
     return;
   }
   try {

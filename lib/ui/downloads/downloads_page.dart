@@ -1096,7 +1096,8 @@ class _MergeRow extends StatelessWidget {
     };
     final secondary = TextStyle(fontSize: 12, color: colors.onSurfaceVariant);
     return Semantics(
-      label: '${task.fileName}，$state${detail.isEmpty ? '' : '，$detail'}',
+      label:
+          '${task.fileName}，${zh(state)}${detail.isEmpty ? '' : '，${zh(detail)}'}',
       child: GlassMaterial(
         color: colors.surfaceContainer,
         borderRadius: BorderRadius.circular(16),
