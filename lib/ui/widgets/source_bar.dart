@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import 'bar_button.dart';
 import 'glass.dart';
@@ -34,11 +35,11 @@ class SourceBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final form = AppScope.formFactorOf(context);
-    final hint = '在 $source 中搜索';
+    final hint = zh('在 $source 中搜索');
     final switcher = Builder(
       builder: (anchor) => BarButton(
         icon: Icons.public_rounded,
-        tooltip: '切换站源',
+        tooltip: zh('切换站源'),
         onPressed: () => onSwitchSource(anchor),
       ),
     );
@@ -76,7 +77,7 @@ class SourceBar extends StatelessWidget {
             ?televisionLeading,
             const Spacer(),
             Text(
-              source,
+              zhContent(source),
               style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
             ),
             switcher,
@@ -166,7 +167,7 @@ class _RecentSearchFieldState extends State<_RecentSearchField> {
                                 size: 17,
                               ),
                               title: Text(
-                                query,
+                                zh(query),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

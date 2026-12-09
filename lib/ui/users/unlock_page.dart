@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../local_store.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../settings/backup_actions.dart';
 import '../widgets/focus_ring.dart';
@@ -31,7 +32,7 @@ class _UnlockPageState extends State<UnlockPage> {
     if (message != null && mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ).showSnackBar(SnackBar(content: Text(zh(message))));
     }
   }
 
@@ -69,7 +70,7 @@ class _UnlockPageState extends State<UnlockPage> {
                     id: 'heading',
                     played: _entered,
                     index: 1,
-                    child: _Heading(title: '本地记录已锁定', message: error),
+                    child: _Heading(title: zh('本地记录已锁定'), message: error),
                   ),
                   ...[
                     FocusRing(
@@ -81,7 +82,7 @@ class _UnlockPageState extends State<UnlockPage> {
                             ? null
                             : () =>
                                   _run(() => recoverBackupFile(context, store)),
-                        child: const Text('从备份恢复'),
+                        child: Text(zh('从备份恢复')),
                       ),
                     ),
                     FocusRing(
@@ -91,7 +92,7 @@ class _UnlockPageState extends State<UnlockPage> {
                         onPressed: _busy
                             ? null
                             : () => _run(() => exportRecoveryFile(store)),
-                        child: const Text('导出原始配置'),
+                        child: Text(zh('导出原始配置')),
                       ),
                     ),
                     FocusRing(
@@ -104,7 +105,7 @@ class _UnlockPageState extends State<UnlockPage> {
                                 await store.reload();
                                 return null;
                               }),
-                        child: const Text('重新读取'),
+                        child: Text(zh('重新读取')),
                       ),
                     ),
                   ],

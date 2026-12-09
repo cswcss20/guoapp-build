@@ -182,7 +182,7 @@ class PlaybackSettingsList extends StatelessWidget {
             children: session.local
                 ? [
                     _Choice(
-                      label: session.qualityLabel,
+                      label: zh(session.qualityLabel),
                       selected: true,
                       onSelected: null,
                     ),
@@ -192,7 +192,7 @@ class PlaybackSettingsList extends StatelessWidget {
                       _Choice(
                         label: quality == 0
                             ? (session.quality == 0
-                                  ? session.qualityLabel
+                                  ? zh(session.qualityLabel)
                                   : zh('自动'))
                             : session.qualityText(quality),
                         selected: quality == session.quality,
@@ -349,17 +349,17 @@ class PlaybackSettingsList extends StatelessWidget {
 
 String _audioTrackLabel(AudioTrack track, int index) {
   final title = track.title;
-  if (title != null && title.isNotEmpty) return title;
+  if (title != null && title.isNotEmpty) return zhContent(title);
   final language = track.language;
-  if (language != null && language.isNotEmpty) return language;
+  if (language != null && language.isNotEmpty) return zhContent(language);
   return zh('音轨 ${index + 1}');
 }
 
 String _subtitleTrackLabel(SubtitleTrack track, int index) {
   final title = track.title;
-  if (title != null && title.isNotEmpty) return title;
+  if (title != null && title.isNotEmpty) return zhContent(title);
   final language = track.language;
-  if (language != null && language.isNotEmpty) return language;
+  if (language != null && language.isNotEmpty) return zhContent(language);
   return zh('字幕 ${index + 1}');
 }
 
@@ -390,12 +390,12 @@ final List<SleepChoice> sleepChoices = [
 ];
 
 String sleepTimerLabel(PlaybackSession session) {
-  if (session.sleepAtEpisodeEnd) return '定时停止 · 本集播完后暂停';
+  if (session.sleepAtEpisodeEnd) return zh('定时停止 · 本集播完后暂停');
   final at = session.sleepAt;
-  if (at == null) return '定时停止';
+  if (at == null) return zh('定时停止');
   final time =
       '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-  return '定时停止 · $time 暂停';
+  return zh('定时停止 · $time 暂停');
 }
 
 class _Choice extends StatelessWidget {

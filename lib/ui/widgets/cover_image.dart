@@ -171,7 +171,7 @@ class DramaCover extends StatelessWidget {
               left: 9,
               bottom: 9,
               child: Text(
-                drama.badge.isNotEmpty ? drama.badge : '共 ${drama.episodes} 集',
+                zhContent(drama.badge.isNotEmpty ? drama.badge : '共 ${drama.episodes} 集'),
                 style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
             ),
@@ -383,7 +383,7 @@ class _CoverImageState extends State<CoverImage> {
     if (!widget.retryable) return widget.placeholder;
     return Center(
       child: IconButton(
-        tooltip: '重试海报',
+        tooltip: zh('重试海报'),
         onPressed: () => _retry(path),
         icon: Icon(
           Icons.refresh_rounded,

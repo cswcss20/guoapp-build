@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'core_bridge.dart';
 import 'local_store.dart';
 import 'models.dart';
+import 'zh_script.dart';
 
 class DownloadBatchResult {
   const DownloadBatchResult({
@@ -164,7 +165,7 @@ class DownloadCollectionUpdater extends ChangeNotifier {
       !_disposed && store.canDownload && store.profileEpoch == _epoch;
   void _check(String source) {
     if (!valid || _stop || !store.allowsSource(source)) {
-      throw AppFailure('更新已停止；已加入的任务保留');
+      throw AppFailure(zh('更新已停止；已加入的任务保留'));
     }
   }
 
@@ -179,7 +180,7 @@ class DownloadCollectionUpdater extends ChangeNotifier {
   Future<DownloadFill> inspect(Drama drama, Iterable<DownloadJob> jobs) async {
     void allowed() {
       if (!valid || !store.allowsSource(drama.source)) {
-        throw AppFailure('当前用户无法下载此剧');
+        throw AppFailure(zh('当前用户无法下载此剧'));
       }
     }
 
@@ -187,10 +188,10 @@ class DownloadCollectionUpdater extends ChangeNotifier {
     final fresh = await repository.detail(drama);
     allowed();
     if (fresh.drama.id != drama.id || fresh.drama.source != drama.source) {
-      throw AppFailure('剧集信息不匹配，请重试');
+      throw AppFailure(zh('剧集信息不匹配，请重试'));
     }
     final detail = DramaDetail(drama.merge(fresh.drama), fresh.episodes);
-    if (detail.episodes.isEmpty) throw AppFailure('暂未取得分集，请更新资料后重试');
+    if (detail.episodes.isEmpty) throw AppFailure(zh('暂未取得分集，请更新资料后重试'));
     repository.catalogUpdates.publish(detail.drama);
     await store.refreshDrama(detail.drama);
     allowed();
@@ -235,7 +236,7 @@ class DownloadCollectionUpdater extends ChangeNotifier {
       for (var offset = 0; offset < episodes.length; offset += 500) {
         _check(drama.source);
         status =
-            '正在补齐 ${drama.title} · ${min(offset + 500, episodes.length)}/${episodes.length} 集';
+            zh('正在补齐 ${drama.title} · ${min(offset + 500, episodes.length)}/${episodes.length} 集');
         _notify();
         added += await repository.updateDownloadCollection(
           detail,
@@ -244,7 +245,7 @@ class DownloadCollectionUpdater extends ChangeNotifier {
         );
       }
       _check(drama.source);
-      status = added == 0 ? '没有需要补齐的集' : '已加入下载 $added 集';
+      status = added == 0 ? zh('没有需要补齐的集') : zh('已加入下载 $added 集');
     } catch (value) {
       error = value.toString();
     } finally {

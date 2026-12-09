@@ -10,6 +10,7 @@ import 'download_export.dart';
 import 'download_overview.dart';
 import 'media_pipeline.dart';
 import 'models.dart';
+import 'zh_script.dart';
 
 class DownloadConverter extends ChangeNotifier {
   DownloadConverter(this.repository, this.downloads, {MediaExecutor? executor})
@@ -111,7 +112,7 @@ class DownloadConverter extends ChangeNotifier {
         result = 'cancel';
       } else if (result == 'failed') {
         DiaryService.add(
-          '[下载] ${job.drama.title} 第 ${job.episode.number} 集转换失败：$error',
+          zh('[下载] ${job.drama.title} 第 ${job.episode.number} 集转换失败：$error'),
         );
       }
     } finally {
@@ -139,7 +140,7 @@ class DownloadConverter extends ChangeNotifier {
       );
     } catch (error) {
       DiaryService.add(
-        '[下载] ${job.drama.title} 第 ${job.episode.number} 集导出失败：$error',
+        zh('[下载] ${job.drama.title} 第 ${job.episode.number} 集导出失败：$error'),
       );
     }
     if (!_disposed) await downloads.refresh();

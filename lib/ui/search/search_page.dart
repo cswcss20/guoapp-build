@@ -156,7 +156,7 @@ class _SearchPageState extends State<SearchPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('$failure')));
+      ).showSnackBar(SnackBar(content: Text(zh('$failure'))));
     }
   }
 
@@ -631,7 +631,7 @@ class _SearchPageState extends State<SearchPage> {
                 builder: (focusNode) => ListTile(
                   focusNode: focusNode,
                   leading: const Icon(Icons.search_rounded),
-                  title: Text(item),
+                  title: Text(zhContent(item)),
                   onTap: () => _submit(item),
                 ),
               ),

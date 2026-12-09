@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../diary_service.dart';
+import '../../zh_script.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/status_view.dart';
 import '../widgets/glass.dart';
@@ -57,7 +58,7 @@ class _DiaryViewState extends State<DiaryView> {
     if (mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('日记已复制')));
+      ).showSnackBar(SnackBar(content: Text(zh('日记已复制'))));
     }
   }
 
@@ -77,7 +78,7 @@ class _DiaryViewState extends State<DiaryView> {
                 child: TextButton.icon(
                   onPressed: _copy,
                   icon: const Icon(Icons.copy_rounded),
-                  label: const Text('复制全部'),
+                  label: Text(zh('复制全部')),
                 ),
               ),
               FocusRing(

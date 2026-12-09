@@ -331,7 +331,7 @@ class _ModulesPageState extends State<ModulesPage>
     try {
       await work();
     } catch (failure) {
-      _show('$failure');
+      _show(zh('$failure'));
     } finally {
       if (mounted) setState(() => _busy = false);
       await _refresh();

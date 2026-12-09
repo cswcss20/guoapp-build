@@ -174,14 +174,14 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     _close();
     unawaited(HapticFeedback.selectionClick());
     _session.setLocked(true);
-    widget.onSay('已锁定，点屏幕显示锁图标');
+    widget.onSay(zh('已锁定，点屏幕显示锁图标'));
   }
 
   void _unlock() {
     unawaited(HapticFeedback.selectionClick());
     _session.setLocked(false);
     _show();
-    widget.onSay('已解锁');
+    widget.onSay(zh('已解锁'));
   }
 
   void _scheduleHide() {
@@ -375,7 +375,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('播放偏好未能保存，请重试')));
+    ).showSnackBar(SnackBar(content: Text(zh('播放偏好未能保存，请重试'))));
   }
 
   Future<void> _openSettings() async {
@@ -538,7 +538,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               alignments: [Alignment.centerLeft, Alignment.centerRight],
               padding: const EdgeInsets.only(left: 20, right: 20),
               onUnlock: _unlock,
-              onBlocked: () => widget.onSay('已锁定，点击锁图标解锁'),
+              onBlocked: () => widget.onSay(zh('已锁定，点击锁图标解锁')),
             ),
           ],
         ),
@@ -600,7 +600,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                 color: Colors.white,
               ),
               Text(
-                '${forward ? '快进' : '快退'} ${_streak.abs() * 10} 秒',
+                zh('${forward ? '快进' : '快退'} ${_streak.abs() * 10} 秒'),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 14,
@@ -820,7 +820,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
         if (showSeek) _seekButton(forward: false),
         _icon(
           playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          playing ? '暂停' : '播放',
+          playing ? zh('暂停') : '播放',
           ready ? _session.togglePlayback : null,
           size: 48,
           iconSize: 30,
@@ -839,7 +839,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             _session.danmakuEnabled
                 ? Icons.subtitles_rounded
                 : Icons.subtitles_off_rounded,
-            _session.danmakuEnabled ? '关闭弹幕' : '打开弹幕',
+            _session.danmakuEnabled ? zh('关闭弹幕') : zh('打开弹幕'),
             () => _change(_session.toggleDanmaku),
             color: _session.danmakuEnabled ? colors.primary : null,
           ),
@@ -859,7 +859,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             _Popup.route,
             _text(
               zh('线路 ${_session.routeIndex + 1}'),
-              '播放线路',
+              zh('播放线路'),
               ready ? () => _open(_Popup.route) : null,
             ),
           ),
@@ -878,7 +878,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
             _Popup.fit,
             _icon(
               Icons.aspect_ratio_rounded,
-              '画面比例 · ${_session.videoFit.label}',
+              zh('画面比例 · ${_session.videoFit.label}'),
               () => _open(_Popup.fit),
               color: _session.videoFit == VideoFit.auto ? null : colors.primary,
             ),
@@ -900,14 +900,14 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               state.volume == 0
                   ? Icons.volume_off_rounded
                   : Icons.volume_up_rounded,
-              state.volume == 0 ? '取消静音' : '静音',
+              state.volume == 0 ? zh('取消静音') : zh('静音'),
               () => _session.toggleMute(),
             ),
           ),
         if (showMiniWindow)
           _icon(
             Icons.picture_in_picture_alt_rounded,
-            '画中画',
+            zh('画中画'),
             widget.onMiniWindow,
           ),
         if (showCast)
@@ -918,14 +918,14 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
         if (showWide)
           _icon(
             Icons.width_wide_rounded,
-            widget.wide ? '退出宽屏' : '宽屏',
+            widget.wide ? zh('退出宽屏') : zh('宽屏'),
             widget.onWide,
             color: widget.wide ? colors.primary : null,
           ),
         if (showSettings)
           _icon(
             Icons.settings_rounded,
-            '播放设置',
+            zh('播放设置'),
             () => unawaited(_openSettings()),
           ),
         _icon(
@@ -944,7 +944,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     const iconSize = 28.0;
     final arrow = Icon(Icons.replay_rounded, size: iconSize);
     return Semantics(
-      label: forward ? '快进 $seconds 秒' : '快退 $seconds 秒',
+      label: forward ? zh('快进 $seconds 秒') : '快退 $seconds 秒',
       button: true,
       excludeSemantics: true,
       child: _HoverScale(
@@ -1063,7 +1063,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
       _Popup.quality => _options<int>(
         values: [..._session.qualities, 0],
         selected: _session.quality,
-        label: (value) => value == 0 ? '自动' : _session.qualityText(value),
+        label: (value) => value == 0 ? zh('自动') : _session.qualityText(value),
         onSelected: (value) => _change(() => _session.setQuality(value)),
       ),
       _Popup.route => _routeOptions(),
@@ -1151,7 +1151,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 alignment: Alignment.center,
                 child: Text(
-                  label(value),
+                  zh(label(value)),
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: value == selected
@@ -1281,7 +1281,7 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               ),
               TextButton(
                 onPressed: _session.saveProgress,
-                child: const Text('重试保存'),
+                child: Text(zh('重试保存')),
               ),
             ],
           ),
@@ -1430,8 +1430,8 @@ class PlaybackFailure extends StatelessWidget {
                 color: colors.primary,
               ),
               const SizedBox(height: 16),
-              const Text(
-                '暂时无法播放',
+              Text(
+                zh('暂时无法播放'),
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 18,
@@ -1442,7 +1442,7 @@ class PlaybackFailure extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Text(
-                  error,
+                  zh(error),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: .78),
@@ -1491,23 +1491,23 @@ class PlaybackFailure extends StatelessWidget {
                         }
                         if (loggedIn) await session.retry();
                       },
-                      child: const Text('去登录'),
+                      child: Text(zh('去登录')),
                     )
                   else
                     FilledButton(
                       focusNode: retryFocus,
                       onPressed: session.retry,
-                      child: Text(session.localFailure ? '重试本地播放' : '重试'),
+                      child: Text(session.localFailure ? zh('重试本地播放') : zh('重试')),
                     ),
                   if (!session.loginRequired && session.currentPosition > 0)
                     TextButton(
                       onPressed: session.retryFromStart,
-                      child: const Text('从头播放'),
+                      child: Text(zh('从头播放')),
                     ),
                   if (session.localFailure)
                     TextButton(
                       onPressed: session.switchOnline,
-                      child: const Text('改为在线播放'),
+                      child: Text(zh('改为在线播放')),
                     ),
                   // 所有线路都失败时最常见的两个原因是「该走代理的走了直连」或
                   // 反过来，直接给个入口，省得用户翻设置。

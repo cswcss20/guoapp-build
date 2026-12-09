@@ -213,7 +213,7 @@ class StoreGate {
         try {
           await repository.setModuleKey('');
         } catch (_) {}
-        DiaryService.add('[權益] 試用／贊助已到期，已清除本地模組密鑰');
+        DiaryService.add(zh('[权益] 试用／赞助已到期，已清除本地模块密钥'));
       }
     } catch (_) {}
   }
@@ -327,7 +327,7 @@ class StoreGate {
               warning: zh('登入已失效，請到「設定 → 帳號同步」重新登入後再下載'),
             );
           default:
-            DiaryService.add('[商店] 伺服器索引失敗，改用公開倉庫：$failure');
+            DiaryService.add(zh('[商店] 服务器索引失败，改用公开仓库：$failure'));
             return _publicIndex();
         }
       }
@@ -414,7 +414,7 @@ class StoreGate {
       return await _prepareViaServer(entry);
     } on StoreGateException catch (failure) {
       if (failure.failure == StoreGateFailure.unreachable) {
-        DiaryService.add('[商店] 伺服器下載失敗，改用公開倉庫：${entry.id}');
+        DiaryService.add(zh('[商店] 服务器下载失败，改用公开仓库：${entry.id}'));
         return repository.prepareModule(indexed: entry.id);
       }
       rethrow;
@@ -525,7 +525,7 @@ class StoreGate {
       }
       return AppUpdate(version: version, url: page, assets: assets);
     } catch (failure) {
-      DiaryService.add('[更新] 伺服器查更新失敗，改用公開路徑：$failure');
+      DiaryService.add(zh('[更新] 服务器查更新失败，改用公开路径：$failure'));
       return repository.checkUpdate(currentVersion);
     }
   }

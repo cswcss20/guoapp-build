@@ -7,6 +7,7 @@ import 'core_bridge.dart';
 import 'download_collections.dart';
 import 'download_merge.dart';
 import 'models.dart';
+import 'zh_script.dart';
 
 String exportFileName(String title, int number, int episodes) {
   final width = max(2, '${max(number, episodes)}'.length);
@@ -23,7 +24,7 @@ Future<void> exportDownload(
       !plan.local ||
       plan.decryptionKey.isNotEmpty ||
       path.extension(plan.url).toLowerCase() != '.mp4') {
-    throw AppFailure('第 ${job.episode.number} 集还没有处理成 mp4，暂时不能导出');
+    throw AppFailure(zh('第 ${job.episode.number} 集还没有处理成 mp4，暂时不能导出'));
   }
   await AppDevice.exportVideo(
     plan.url,
@@ -33,6 +34,6 @@ Future<void> exportDownload(
   if (!delete) return;
   final result = await controlDownloadJobs(repository, 'remove', [job.id]);
   if (result.failures.isNotEmpty) {
-    throw AppFailure('已导出，但 App 内副本未能删除：${result.failures.values.first}');
+    throw AppFailure(zh('已导出，但 App 内副本未能删除：${result.failures.values.first}'));
   }
 }

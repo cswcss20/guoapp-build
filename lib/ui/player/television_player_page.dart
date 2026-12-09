@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
@@ -232,7 +233,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('播放偏好未能保存，请重试')));
+      ).showSnackBar(SnackBar(content: Text(zh('播放偏好未能保存，请重试'))));
     }
   }
 
@@ -564,7 +565,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
               _round(
                 _play,
                 playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                playing ? '暂停' : '播放',
+                playing ? zh('暂停') : '播放',
                 _session.togglePlayback,
                 strong: true,
               ),
@@ -573,8 +574,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
               if (_session.danmakuSupported)
                 _pill(
                   _danmaku,
-                  _session.danmakuEnabled ? '弹幕 开' : '弹幕 关',
-                  _session.danmakuEnabled ? '关闭弹幕' : '打开弹幕',
+                  _session.danmakuEnabled ? zh('弹幕 开') : zh('弹幕 关'),
+                  _session.danmakuEnabled ? zh('关闭弹幕') : zh('打开弹幕'),
                   () => unawaited(_change(_session.toggleDanmaku)),
                   color: _session.danmakuEnabled ? colors.primary : null,
                 ),
@@ -602,7 +603,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                   child: _pill(
                     _fit,
                     '比例 ${_session.videoFit.label}',
-                    '画面比例',
+                    zh('画面比例'),
                     () => _openMenu(_Menu.fit),
                   ),
                 ),
@@ -643,7 +644,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         icon: forward
             ? Icons.fast_forward_rounded
             : Icons.fast_rewind_rounded,
-        label: '${forward ? '快进' : '快退'} ${_seekOffset.abs()} 秒',
+        label: zh('${forward ? '快进' : '快退'} ${_seekOffset.abs()} 秒'),
         height: 48,
         iconSize: 24,
         fontSize: 18,
@@ -798,7 +799,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         Expanded(
           child: focusable
               ? Semantics(
-                  label: '播放进度',
+                  label: zh('播放进度'),
                   value: formatClock(position),
                   child: Focus(focusNode: _bar, child: track),
                 )
@@ -947,8 +948,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     final selected = _selected(menu);
     String label(Object value) => switch (menu) {
       _Menu.speed => '${value}x',
-      _Menu.quality => value == 0 ? '自动' : _session.qualityText(value as int),
-      _Menu.fit => (value as VideoFit).label,
+      _Menu.quality => value == 0 ? zh('自动') : _session.qualityText(value as int),
+      _Menu.fit => zh((value as VideoFit).label),
     };
     return Container(
       padding: const EdgeInsets.all(8),

@@ -320,8 +320,8 @@ class ExplorePageState extends State<ExplorePage> {
     final explore = _explore!;
     final value = await showChoicePanel<String>(
       context: anchor,
-      title: '全部分类',
-      options: [for (final tab in explore.tabs) ChoiceOption(tab.id, tab.name)],
+      title: zh('全部分类'),
+      options: [for (final tab in explore.tabs) ChoiceOption(tab.id, zhContent(tab.name))],
       selected: explore.tab.id,
       grid: ChoiceGrid.categories,
     );
@@ -509,7 +509,7 @@ class ExplorePageState extends State<ExplorePage> {
         child: CategoryTabs<String>(
           key: _tabsKey,
           options: [
-            for (final tab in explore.tabs) ChoiceOption(tab.id, tab.name),
+            for (final tab in explore.tabs) ChoiceOption(tab.id, zhContent(tab.name)),
           ],
           selected: explore.tab.id,
           pager: _paged && !source.shortVideo ? _pagerFor(explore) : null,

@@ -18,6 +18,7 @@ import 'playback_loader.dart';
 import 'playback_preferences.dart';
 import 'playback_preloader.dart';
 import 'playback_recovery.dart';
+import 'zh_script.dart';
 
 const _swapChromaSource = '''
 //!HOOK NATIVE
@@ -121,8 +122,8 @@ class PlaybackSession extends ChangeNotifier {
         now: DateTime.now(),
       )) {
         DiaryService.add(
-          '[Play] 停滞检测 位置=${player.state.position.inSeconds}s '
-          '播放=${player.state.playing} 缓冲=${player.state.buffering}',
+          zh('[Play] 停滞检测 位置=${player.state.position.inSeconds}s '
+              '播放=${player.state.playing} 缓冲=${player.state.buffering}'),
         );
         unawaited(_recover('position_stalled_20s'));
       }
@@ -280,7 +281,7 @@ class PlaybackSession extends ChangeNotifier {
   bool _staleAudio = false;
   bool _audioDetected = false;
   bool _stalled = false;
-  String _loadingMessage = '正在准备播放';
+  String _loadingMessage = zh('正在准备播放');
   String? _error;
   String? _routeNotice;
   Timer? _routeNoticeTimer;
@@ -318,7 +319,7 @@ class PlaybackSession extends ChangeNotifier {
   int get routeCount => _plan?.routeCount ?? 1;
   bool get hasRoutes => !local && routeCount > 1;
   bool get switchingRoute => _switchingRoute;
-  String get routeLabel => '线路 ${routeIndex + 1}/$routeCount';
+  String get routeLabel => zh('线路 ${routeIndex + 1}/$routeCount');
   String? get error => _error;
   bool get localFailure => _localFailure;
   bool get loginRequired => _loginRequired;
@@ -365,9 +366,9 @@ class PlaybackSession extends ChangeNotifier {
     }
     return plan != null && plan.quality > 0
         ? (routeLabel.isNotEmpty
-              ? '自动（${plan.quality}P · $routeLabel）'
-              : '自动（${plan.quality}P）')
-        : '自动';
+              ? zh('自动（${plan.quality}P · $routeLabel）')
+              : zh('自动（${plan.quality}P）'))
+        : zh('自动');
   }
 
   String qualityText(int value) {
@@ -589,8 +590,8 @@ class PlaybackSession extends ChangeNotifier {
         ? 'local_file'
         : _diagnosticPlaybackTarget(plan?.url);
     DiaryService.add(
-      '[Play] 播放器报错：${_diagnostic(error)} '
-      'error_target=${_diagnosticPlaybackTarget(target)} plan_target=$planned',
+      zh('[Play] 播放器报错：${_diagnostic(error)} '
+          'error_target=${_diagnosticPlaybackTarget(target)} plan_target=$planned'),
     );
     _queueRecovery('player_error');
   }
@@ -646,13 +647,13 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> _playNextSeason() async {
     final season = detail.nextSeason;
     if (season == null) return;
-    DiaryService.add('[Play] 本季播完，切换到${season.label}');
+    DiaryService.add(zh('[Play] 本季播完，切换到${season.label}'));
     await _switchSeason(season, resume: false);
   }
 
   Future<bool> playSeason(DramaSeason season) async {
     if (season.drama.id == detail.drama.id) return true;
-    DiaryService.add('[Play] 手动切换到${season.label}');
+    DiaryService.add(zh('[Play] 手动切换到${season.label}'));
     return _switchSeason(season, resume: true);
   }
 
@@ -667,7 +668,7 @@ class PlaybackSession extends ChangeNotifier {
       await saveProgress();
       final next = await repository.detail(season.drama);
       if (!_current(ticket) || !_foreground) return false;
-      if (next.episodes.isEmpty) throw AppFailure('${season.label}暂时没有可播放的分集');
+      if (next.episodes.isEmpty) throw AppFailure(zh('${season.label}暂时没有可播放的分集'));
       final watch = resume ? store.watched(season.drama.id) : null;
       final index = resumeEpisodeIndex(next.episodes, watch);
       final position =
@@ -689,7 +690,7 @@ class PlaybackSession extends ChangeNotifier {
       await play(index, position: position);
       return true;
     } catch (error) {
-      DiaryService.add('[Play] 切换${season.label}失败：${_diagnostic(error)}');
+      DiaryService.add(zh('[Play] 切换${season.label}失败：${_diagnostic(error)}'));
       if (_current(ticket)) _stop();
       _notify();
       return false;
@@ -762,16 +763,16 @@ class PlaybackSession extends ChangeNotifier {
         ? PlaybackRecoveryAction.stop
         : _recovery.next(current);
     DiaryService.add(
-      '[Play] 自动恢复 原因=$reason 处理=${action.name} 线路=${current.routeIndex + 1}/${current.routeCount}',
+      zh('[Play] 自动恢复 原因=$reason 处理=${action.name} 线路=${current.routeIndex + 1}/${current.routeCount}'),
     );
     if (action != PlaybackRecoveryAction.stop) {
       if (action == PlaybackRecoveryAction.alternative) {
         _setRouteNotice(
-          '当前线路异常，已自动切换至线路 ${current.routeIndex + 2}/'
-          '${current.routeCount}',
+          zh('当前线路异常，已自动切换至线路 ${current.routeIndex + 2}/'
+              '${current.routeCount}'),
         );
       } else if (action == PlaybackRecoveryAction.refresh) {
-        _setRouteNotice('当前线路卡顿，正在刷新播放地址…');
+        _setRouteNotice(zh('当前线路卡顿，正在刷新播放地址…'));
       }
       await play(_index, position: position, recovery: action);
       return;
@@ -794,15 +795,15 @@ class PlaybackSession extends ChangeNotifier {
     _loading = false;
     _localFailure = current.local;
     _loginRequired = false;
-    final symptom = switch (reason) {
+    final symptom = zh(switch (reason) {
       'position_stalled_20s' => '画面长时间没有进度',
       'early_completion' => '视频提前结束',
       'open_exception' => '视频打开失败',
       _ => '播放器报错',
-    };
+    });
     _error = current.local
-        ? '$symptom，本地视频没能播放。可重试或重新下载，也可以改为在线播放。'
-        : '$symptom，自动恢复未成功。可重试、换一集或选择其他清晰度。';
+        ? zh('$symptom，本地视频没能播放。可重试或重新下载，也可以改为在线播放。')
+        : zh('$symptom，自动恢复未成功。可重试、换一集或选择其他清晰度。');
     _notify();
   }
 
@@ -922,12 +923,12 @@ class PlaybackSession extends ChangeNotifier {
     _error = null;
     _localFailure = false;
     _loginRequired = false;
-    _loadingMessage = switch (recovery) {
+    _loadingMessage = zh(switch (recovery) {
       PlaybackRecoveryAction.alternative when _routeRequest != null => '正在切换线路',
       PlaybackRecoveryAction.alternative => '正在切换备用线路',
       PlaybackRecoveryAction.refresh => '正在重新获取播放地址',
       _ => '正在准备播放',
-    };
+    });
     _notify();
     PlaybackPlan? prepared;
     PlaybackPlan? retained;
@@ -969,7 +970,7 @@ class PlaybackSession extends ChangeNotifier {
           await _release(plan.session);
           return;
         }
-        if (plan.url.isEmpty) throw AppFailure('站源未返回播放地址，请重试');
+        if (plan.url.isEmpty) throw AppFailure(zh('站源未返回播放地址，请重试'));
         await _configure(player, plan);
         await _limitCache(player, !_engaged);
         await _selectAudio(player, true);
@@ -1004,12 +1005,12 @@ class PlaybackSession extends ChangeNotifier {
         } else {
           if (prepared != null) await _release(prepared.session);
           if (_current(ticket)) {
-            DiaryService.add('[Play] 无法播放：${_diagnostic(error)}');
+            DiaryService.add(zh('[Play] 无法播放：${_diagnostic(error)}'));
             _loading = false;
             _localFailure = error is AppFailure && error.code == 'local_media';
             _loginRequired =
                 error is AppFailure && error.code == 'source_login';
-            _error = error is AppFailure ? error.message : '无法播放这一集，请重试或换一集。';
+            _error = error is AppFailure ? error.message : zh('无法播放这一集，请重试或换一集。');
             _notify();
           }
         }
@@ -1224,7 +1225,7 @@ class PlaybackSession extends ChangeNotifier {
     if (_playIntent) {
       _cancelStandbyIdle();
       final paused = _takePausedSeconds();
-      if (paused >= 5) DiaryService.add('[Play] 恢复播放，已暂停 $paused 秒');
+      if (paused >= 5) DiaryService.add(zh('[Play] 恢复播放，已暂停 $paused 秒'));
       if (!local && paused >= 5) _armResumeWatchdog();
       _holdNetworkSpeed();
     } else {
@@ -1274,7 +1275,7 @@ class PlaybackSession extends ChangeNotifier {
       _resumeTimer = null;
       if (_closed || !_playIntent) return;
       if (player.state.position > position) return;
-      DiaryService.add('[Play] 恢复后 5 秒没有进展，重新加载当前集');
+      DiaryService.add(zh('[Play] 恢复后 5 秒没有进展，重新加载当前集'));
       unawaited(_reviveCurrent());
     });
   }
@@ -1294,8 +1295,8 @@ class PlaybackSession extends ChangeNotifier {
     if (_openedAt <= 0 || seconds <= 1) return;
     if (_openedAt >= seconds - 5 || _openedAt >= seconds * .95) {
       DiaryService.add(
-        '[Play] 续播位置 ${_openedAt.toStringAsFixed(1)}s 已接近片尾 '
-        '${seconds.toStringAsFixed(1)}s，改为从头播放',
+        zh('[Play] 续播位置 ${_openedAt.toStringAsFixed(1)}s 已接近片尾 '
+            '${seconds.toStringAsFixed(1)}s，改为从头播放'),
       );
       _openedAt = 0;
       _resumePosition = 0;
@@ -1362,7 +1363,7 @@ class PlaybackSession extends ChangeNotifier {
       await player.seek(target);
       succeeded = true;
     } catch (error) {
-      DiaryService.add('[Play] 跳转失败 目标=${target.inSeconds}s：$error');
+      DiaryService.add(zh('[Play] 跳转失败 目标=${target.inSeconds}s：$error'));
     } finally {
       if (!_closed && ticket == _seekSequence && generation == _generation) {
         danmaku.endSeek(succeeded ? target : player.state.position);
@@ -1386,8 +1387,8 @@ class PlaybackSession extends ChangeNotifier {
         if ((position - target).abs() <= const Duration(seconds: 2)) return;
         if (position > settled! + const Duration(milliseconds: 800)) return;
         DiaryService.add(
-          '[Play] 跳转未生效 目标=${target.inSeconds}s '
-          '位置=${position.inSeconds}s，重新打开当前线路',
+          zh('[Play] 跳转未生效 目标=${target.inSeconds}s '
+              '位置=${position.inSeconds}s，重新打开当前线路'),
         );
         unawaited(_reopen(target));
       });
@@ -1512,9 +1513,9 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Future<void> _savePreferences(PlaybackPreferences preferences) async {
-    if (!_usable) throw StateError('当前用户已变更');
+    if (!_usable) throw StateError(zh('当前用户已变更'));
     await store.setPlaybackPreferences(preferences);
-    if (!_usable) throw StateError('当前用户已变更');
+    if (!_usable) throw StateError(zh('当前用户已变更'));
   }
 
   Future<void> setSpeed(double value) async {
@@ -1644,7 +1645,7 @@ class PlaybackSession extends ChangeNotifier {
     if (route == current.routeIndex) return;
     _switchingRoute = true;
     _routeRequest = route;
-    _setRouteNotice('正在切换到线路 ${route + 1}/$routeCount');
+    _setRouteNotice(zh('正在切换到线路 ${route + 1}/$routeCount'));
     try {
       await play(
         _index,
@@ -1733,7 +1734,7 @@ class PlaybackSession extends ChangeNotifier {
     final foreground = visible || _backgroundPlayback;
     if (_foreground == foreground) return;
     DiaryService.add(
-      foreground ? '[Play] 应用回到前台' : '[Play] 应用不可见，暂停播放',
+      foreground ? zh('[Play] 应用回到前台') : zh('[Play] 应用不可见，暂停播放'),
     );
     _foreground = foreground;
     _health.reset();
@@ -1758,7 +1759,7 @@ class PlaybackSession extends ChangeNotifier {
     if (_visible == visible) return;
     _visible = visible;
     if (!visible && _backgroundPlayback) {
-      DiaryService.add('[Play] 应用不可见，后台继续播放');
+      DiaryService.add(zh('[Play] 应用不可见，后台继续播放'));
     }
     if (!Platform.isIOS) return;
     if (visible) {
@@ -1805,7 +1806,7 @@ class PlaybackSession extends ChangeNotifier {
       }
     } catch (_) {
       if (_saveWarning == null) {
-        _saveWarning = '观看进度尚未保存，请检查存储空间后重试。';
+        _saveWarning = zh('观看进度尚未保存，请检查存储空间后重试。');
         _notify();
       }
     }

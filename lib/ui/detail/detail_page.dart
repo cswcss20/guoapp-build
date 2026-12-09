@@ -407,7 +407,7 @@ class _DetailPageState extends State<DetailPage> {
     if (!mounted || details.error == null || details.episodes.isEmpty) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(details.error!)));
+    ).showSnackBar(SnackBar(content: Text(zh(details.error!))));
   }
 
   double _startAt(int index, {required bool resume}) {
@@ -693,8 +693,8 @@ class _DetailPageState extends State<DetailPage> {
         await showDialog<bool>(
               context: context,
               builder: (context) => AlertDialog(
-                title: const Text('这是一集 VIP 内容'),
-                content: const Text('站源可能只提供试看或限制播放。'),
+                title: Text(zh('这是一集 VIP 内容')),
+                content: Text(zh('站源可能只提供试看或限制播放。')),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(context, false),
@@ -702,7 +702,7 @@ class _DetailPageState extends State<DetailPage> {
                   ),
                   FilledButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('尝试播放'),
+                    child: Text(zh('尝试播放')),
                   ),
                 ],
               ),
@@ -813,7 +813,7 @@ class _DetailPageState extends State<DetailPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('$failure')));
+      ).showSnackBar(SnackBar(content: Text(zh('$failure'))));
     }
   }
 
@@ -1435,17 +1435,17 @@ class _DetailPageState extends State<DetailPage> {
             height: 1.3,
           ),
         ),
-        Text(meta.join(' · '), style: sub(m.meta)),
+        Text(zhContent(meta.join(' · ')), style: sub(m.meta)),
         if (drama.score.isNotEmpty)
-          Text('评分 ${drama.score}', style: sub(m.meta)),
-        if (drama.category.isNotEmpty) Text(drama.category, style: sub(m.meta)),
+          Text(zh('评分 ${drama.score}'), style: sub(m.meta)),
+        if (drama.category.isNotEmpty) Text(zhContent(drama.category), style: sub(m.meta)),
         if (drama.source == 'huangdou')
           Text(
             drama.vipStatus == null
-                ? 'VIP 状态待补齐'
+                ? zh('VIP 状态待补齐')
                 : drama.vip
-                ? 'VIP 内容'
-                : '免费内容',
+                ? zh('VIP 内容')
+                : zh('免费内容'),
             style: sub(m.tag),
           ),
         ...trailing,
@@ -1490,7 +1490,7 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget? _stats(Drama drama, _Metrics m) {
     final stats = [
-      if (drama.onlineDate.isNotEmpty) '${drama.onlineDate} 上线',
+      if (drama.onlineDate.isNotEmpty) zh('${drama.onlineDate} 上线'),
       if (drama.views.isNotEmpty && drama.views != '0') '播放 ${drama.views}',
     ];
     if (stats.isEmpty) return null;
@@ -1549,7 +1549,7 @@ class _DetailPageState extends State<DetailPage> {
                                 color: colors.onPrimaryContainer,
                               ),
                             Text(
-                              tag,
+                              zhContent(tag),
                               style: TextStyle(
                                 fontSize: m.tag,
                                 color: saved ? colors.onPrimaryContainer : null,
@@ -1644,7 +1644,7 @@ class _DetailPageState extends State<DetailPage> {
         ),
         Expanded(
           child: Text(
-            text,
+            zh(text),
             style: TextStyle(fontSize: m.note, height: 1.5, color: color),
           ),
         ),
@@ -1782,7 +1782,7 @@ class _DetailPageState extends State<DetailPage> {
         ),
         const SizedBox(width: 8),
         Text(
-          summary,
+          zh(summary),
           style: TextStyle(
             fontSize: m.summary,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -2017,7 +2017,7 @@ class _DetailPageState extends State<DetailPage> {
     metaSize: m.meta,
     tagSize: m.tag,
     sectionSize: m.section,
-    currentStatus: '正在浏览',
+    currentStatus: zh('正在浏览'),
     collapsed: AppScope.formFactorOf(context) == FormFactor.window,
     onSelected: (season) => unawaited(_selectSeason(season)),
   );
@@ -2532,7 +2532,7 @@ class _DetailPageState extends State<DetailPage> {
     return ListTile(
       key: ValueKey(match.source.id),
       title: Text(
-        match.source.displayName,
+        zhContent(match.source.displayName),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontWeight: FontWeight.w700),

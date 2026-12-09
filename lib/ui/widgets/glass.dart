@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../zh_script.dart';
 import '../theme/ui_tokens.dart';
 
 class GlassQualityScope extends InheritedWidget {
@@ -278,7 +279,7 @@ class GlassChip extends StatelessWidget {
                       spacing: 5,
                       children: [
                         Text(
-                          label,
+                          zh(label),
                           style: TextStyle(
                             fontSize: fontSize,
                             height: 1.15,

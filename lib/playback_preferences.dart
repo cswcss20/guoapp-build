@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Size;
 
 import 'catalog_sort.dart';
+import 'zh_script.dart';
 
 const playbackSpeeds = [.5, .75, 1.0, 1.1, 1.25, 1.5, 2.0, 3.0];
 const boostSpeeds = [1.5, 2.0, 2.5, 3.0, 4.0];
@@ -28,10 +29,13 @@ enum DanmakuCoverage {
   half(.5, '顶部一半'),
   full(1, '全部');
 
-  const DanmakuCoverage(this.fraction, this.label);
+  const DanmakuCoverage(this.fraction, this._label);
 
   final double fraction;
-  final String label;
+  final String _label;
+
+  /// 顯示用標籤（跟隨繁簡設定即時轉換）。
+  String get label => zh(_label);
 }
 
 enum DanmakuMerge {
@@ -40,10 +44,13 @@ enum DanmakuMerge {
   twenty(20, '20 秒'),
   thirty(30, '30 秒');
 
-  const DanmakuMerge(this.seconds, this.label);
+  const DanmakuMerge(this.seconds, this._label);
 
   final int seconds;
-  final String label;
+  final String _label;
+
+  /// 顯示用標籤（跟隨繁簡設定即時轉換）。
+  String get label => zh(_label);
 }
 
 enum VideoFit {
@@ -56,9 +63,12 @@ enum VideoFit {
   ratio4x3('4:3'),
   ratio16x9('16:9');
 
-  const VideoFit(this.label);
+  const VideoFit(this._label);
 
-  final String label;
+  final String _label;
+
+  /// 顯示用標籤（跟隨繁簡設定即時轉換）。
+  String get label => zh(_label);
 
   Size size(Size box, Size video, double pixelRatio) {
     final aspect = video.width / video.height;
@@ -295,7 +305,7 @@ class PlaybackPreferences {
     final seekSeconds = value['seekSeconds'] as int? ?? 10;
     final audioDelayMs = value['audioDelayMs'] as int? ?? 0;
     if (!playbackSpeeds.contains(speed) || quality < 0 || quality > 4320) {
-      throw const FormatException('播放偏好无效');
+      throw FormatException(zh('播放偏好无效'));
     }
     return PlaybackPreferences(
       speed: speed,

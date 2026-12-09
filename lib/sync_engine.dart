@@ -393,7 +393,7 @@ class SyncEngine extends ChangeNotifier {
       _authFailed = true;
       await _recordError(zh('登录已失效，请重新登录'));
     } catch (error) {
-      await _recordError('同步失败：$error');
+      await _recordError(zh('同步失败：$error'));
     } finally {
       _busy = false;
       if (!_disposed) notifyListeners();
@@ -401,7 +401,7 @@ class SyncEngine extends ChangeNotifier {
   }
 
   Future<void> _recordError(String message) async {
-    DiaryService.add('[同步] $message');
+    DiaryService.add(zh('[同步] $message'));
     try {
       await store.saveSyncState(state.copyWith(lastError: message));
     } catch (_) {}
@@ -507,7 +507,7 @@ class SyncEngine extends ChangeNotifier {
         try {
           await repository.uninstallModule(id);
         } catch (error) {
-          DiaryService.add('[同步] 卸载模块 $id 失败：$error');
+          DiaryService.add(zh('[同步] 卸载模块 $id 失败：$error'));
         }
       }
       // 同步自動安裝行商店閘門（伺服器優先）：鎖定模組會失敗入
@@ -544,7 +544,7 @@ class SyncEngine extends ChangeNotifier {
             origin: entry?.bundled == true ? 'builtin' : 'store',
           );
         } catch (error) {
-          DiaryService.add('[同步] 安装模块 ${item.id} 失败：$error');
+          DiaryService.add(zh('[同步] 安装模块 ${item.id} 失败：$error'));
         }
       }
     } catch (_) {}
@@ -606,8 +606,8 @@ class SyncEngine extends ChangeNotifier {
         } catch (_) {}
         throw StateError(
           detail.isEmpty
-              ? '服务器返回 ${response.statusCode}'
-              : '服务器返回 ${response.statusCode}：$detail',
+              ? zh('服务器返回 ${response.statusCode}')
+              : zh('服务器返回 ${response.statusCode}：$detail'),
         );
       }
       final decoded = jsonDecode(text);

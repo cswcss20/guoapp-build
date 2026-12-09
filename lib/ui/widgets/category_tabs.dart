@@ -160,7 +160,7 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
         child: Builder(
           builder: (anchor) => BarButton(
             icon: Icons.grid_view_rounded,
-            tooltip: '全部分类',
+            tooltip: zh('全部分类'),
             onPressed: () => onShowAll(anchor),
           ),
         ),

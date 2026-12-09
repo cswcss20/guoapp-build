@@ -168,7 +168,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
       if (!await _session.playSeason(season) && mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('${season.label}${zh('切换失败，请稍后重试')}')));
+        ).showSnackBar(SnackBar(content: Text('${zhContent(season.label)}${zh('切换失败，请稍后重试')}')));
       }
     } else {
       await _openEpisodes();
@@ -587,7 +587,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
             ),
             Expanded(
               child: Text(
-                _status,
+                zh(_status),
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

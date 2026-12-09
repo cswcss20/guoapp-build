@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../theme/motion.dart';
 import '../widgets/choice_panel.dart';
 import '../widgets/focus_ring.dart';
@@ -84,7 +85,7 @@ class _SeasonStripState extends State<SeasonStrip> {
     if (selected) return widget.currentStatus;
     final watched = widget.store.watched(season.drama.id);
     if (watched != null && !watched.finished) return '看至第${watched.episode}集';
-    if (season.upcoming) return '待上线';
+    if (season.upcoming) return zh('待上线');
     return season.drama.episodes > 0 ? '共 ${season.drama.episodes} 集' : '';
   }
 
@@ -131,7 +132,7 @@ class _SeasonStripState extends State<SeasonStrip> {
               Icon(Icons.layers_rounded, size: 16, color: colors.primary),
               const SizedBox(width: 6),
               Text(
-                '系列多季',
+                zh('系列多季'),
                 style: TextStyle(
                   fontSize: widget.sectionSize,
                   fontWeight: FontWeight.w700,
@@ -156,7 +157,7 @@ class _SeasonStripState extends State<SeasonStrip> {
               if (widget.collapsed) ...[
                 if (currentLabel != null)
                   Text(
-                    currentLabel,
+                    zhContent(currentLabel),
                     style: TextStyle(
                       fontSize: widget.tagSize,
                       color: colors.onSurfaceVariant,
@@ -169,7 +170,7 @@ class _SeasonStripState extends State<SeasonStrip> {
                 ),
               ] else
                 Text(
-                  '左右滑动切换',
+                  zh('左右滑动切换'),
                   style: TextStyle(
                     fontSize: widget.tagSize,
                     color: colors.onSurfaceVariant,
@@ -278,7 +279,7 @@ class _SeasonStripState extends State<SeasonStrip> {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          '当前',
+                          zh('当前'),
                           style: TextStyle(
                             fontSize: widget.tagSize * .85,
                             color: colors.onPrimaryContainer,

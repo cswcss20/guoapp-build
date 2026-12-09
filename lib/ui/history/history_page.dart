@@ -374,7 +374,7 @@ class _HistoryPageState extends State<HistoryPage> {
               leading: selection == null
                   ? null
                   : IconButton(
-                      tooltip: '退出编辑',
+                      tooltip: zh('退出编辑'),
                       onPressed: _finishEditing,
                       icon: const Icon(Icons.close_rounded),
                     ),
@@ -438,7 +438,7 @@ class _HistoryPageState extends State<HistoryPage> {
                                   : const BackButton(key: ValueKey(false))
                             : IconButton(
                                 key: const ValueKey(true),
-                                tooltip: '退出编辑',
+                                tooltip: zh('退出编辑'),
                                 onPressed: _finishEditing,
                                 icon: const Icon(Icons.close_rounded),
                               ),

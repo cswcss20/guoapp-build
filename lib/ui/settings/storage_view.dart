@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../local_store.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
@@ -15,7 +16,7 @@ import 'data_card.dart';
 import 'settings_rows.dart';
 
 String storageSize(int bytes) {
-  if (bytes < 0) return '暂不可用';
+  if (bytes < 0) return zh('暂不可用');
   if (bytes < 1 << 20) return '${(bytes / 1024).toStringAsFixed(1)} KB';
   if (bytes < 1 << 30) return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
   return '${(bytes / (1 << 30)).toStringAsFixed(2)} GB';
@@ -59,7 +60,7 @@ class _StorageViewState extends State<StorageView> {
 
   Future<String?> _pickParent() async {
     if (!Platform.isAndroid && !Platform.isIOS) {
-      return FilePicker.getDirectoryPath(dialogTitle: '选择下载保存位置');
+      return FilePicker.getDirectoryPath(dialogTitle: zh('选择下载保存位置'));
     }
     final support = await getApplicationSupportDirectory();
     final directories = <String, String>{support.path: '应用内部存储'};
@@ -77,7 +78,7 @@ class _StorageViewState extends State<StorageView> {
     if (!mounted) return null;
     return showOptionDialog(
       context,
-      title: '选择下载位置',
+      title: zh('选择下载位置'),
       options: directories,
       selected: null,
     );
@@ -89,15 +90,15 @@ class _StorageViewState extends State<StorageView> {
     await _migrate(parent, parent);
   }
 
-  Future<void> _restore() => _migrate('', '应用默认目录');
+  Future<void> _restore() => _migrate('', zh('应用默认目录'));
 
   Future<void> _migrate(String parent, String destination) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('迁移已下载内容？'),
+        title: Text(zh('迁移已下载内容？')),
         content: Text(
-          '将下载目录里的全部内容迁移到：\n$destination\n\n下载会先暂停，复制成功后清理旧目录。请保证目标有足够空间，并在完成后继续下载。',
+          zh('将下载目录里的全部内容迁移到：\n$destination\n\n下载会先暂停，复制成功后清理旧目录。请保证目标有足够空间，并在完成后继续下载。'),
         ),
         actions: [
           TextButton(
@@ -107,7 +108,7 @@ class _StorageViewState extends State<StorageView> {
           FilledButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('迁移'),
+            child: Text(zh('迁移')),
           ),
         ],
       ),
@@ -118,14 +119,14 @@ class _StorageViewState extends State<StorageView> {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const PopScope(
+      builder: (context) => PopScope(
         canPop: false,
         child: AlertDialog(
           content: Row(
             spacing: 20,
             children: [
               CircularProgressIndicator(),
-              Expanded(child: Text('正在迁移，请保持应用运行…')),
+              Expanded(child: Text(zh('正在迁移，请保持应用运行…'))),
             ],
           ),
         ),
@@ -146,9 +147,9 @@ class _StorageViewState extends State<StorageView> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('旧下载目录没有删干净'),
+        title: Text(zh('旧下载目录没有删干净')),
         content: SelectableText(
-          '下载内容已迁移到新位置，但旧目录没能删除，仍然占用空间：\n${leftover.path}\n\n系统报错：${leftover.reason}\n\n常见原因是文件被其他程序占用、只读或没有权限，处理后请手动删除该文件夹。',
+          zh('下载内容已迁移到新位置，但旧目录没能删除，仍然占用空间：\n${leftover.path}\n\n系统报错：${leftover.reason}\n\n常见原因是文件被其他程序占用、只读或没有权限，处理后请手动删除该文件夹。'),
         ),
         actions: [
           FilledButton(
@@ -212,7 +213,7 @@ class _StorageViewState extends State<StorageView> {
                     style: text.headlineSmall,
                   ),
                   Text(
-                    '剩余 ${storageSize((info['free'] as num?)?.toInt() ?? -1)} · ${info['files'] ?? 0} 个下载文件',
+                    zh('剩余 ${storageSize((info['free'] as num?)?.toInt() ?? -1)} · ${info['files'] ?? 0} 个下载文件'),
                     style: text.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -227,7 +228,7 @@ class _StorageViewState extends State<StorageView> {
               trailing: FocusRing(
                 radius: 999,
                 child: IconButton(
-                  tooltip: '复制路径',
+                  tooltip: zh('复制路径'),
                   onPressed: () =>
                       Clipboard.setData(ClipboardData(text: directory)),
                   icon: const Icon(Icons.copy_rounded),

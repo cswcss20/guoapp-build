@@ -91,7 +91,7 @@ class _DownloadsPageState extends State<DownloadsPage>
     try {
       await action();
     } catch (error) {
-      if (mounted) showMessage(context, error.toString());
+      if (mounted) showMessage(context, zh(error.toString()));
     } finally {
       await widget.downloads.refresh();
       if (mounted) setState(() => _busy = false);
@@ -112,7 +112,7 @@ class _DownloadsPageState extends State<DownloadsPage>
     if (result.failures.isNotEmpty && mounted) {
       showMessage(
         context,
-        '${result.failures.length} 集未能处理：${result.failures.values.first}',
+        zh('${result.failures.length} 集未能处理：${result.failures.values.first}'),
       );
     }
   });
@@ -236,11 +236,11 @@ class _DownloadsPageState extends State<DownloadsPage>
       FocusRing(
         radius: 20,
         child: icon == null
-            ? TextButton(onPressed: onPressed, child: Text(label))
+            ? TextButton(onPressed: onPressed, child: Text(zh(label)))
             : TextButton.icon(
                 onPressed: onPressed,
                 icon: Icon(icon, size: 18),
-                label: Text(label),
+                label: Text(zh(label)),
               ),
       );
 
@@ -291,7 +291,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   );
 
   String _selectedTitle(Set<String> selection) =>
-      '已选择 ${selection.length} ${_downloadedTab ? '部' : '集'}';
+      zh('已选择 ${selection.length} ${_downloadedTab ? '部' : '集'}');
 
   Widget _clearMerges({bool icon = true}) => _textButton(
     '清除已结束',
@@ -356,7 +356,7 @@ class _DownloadsPageState extends State<DownloadsPage>
             ? null
             : () => _removeSelected(view),
         icon: const Icon(Icons.delete_outline_rounded, size: 18),
-        label: const Text('删除'),
+        label: Text(zh('删除')),
       ),
     );
   }
@@ -370,7 +370,7 @@ class _DownloadsPageState extends State<DownloadsPage>
             ? null
             : () => _mergeSelected(view),
         icon: const Icon(Icons.merge_rounded, size: 18),
-        label: Text(selection.isEmpty ? '合并' : '各自合并 ${selection.length} 部'),
+        label: Text(selection.isEmpty ? zh('合并') : zh('各自合并 ${selection.length} 部')),
       ),
     );
   }
@@ -398,7 +398,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         ),
         onPressed: selection.isEmpty || _busy ? null : () => _cancel(selection),
         icon: const Icon(Icons.close_rounded, size: 18),
-        label: const Text('取消下载'),
+        label: Text(zh('取消下载')),
       ),
     );
   }
@@ -406,16 +406,16 @@ class _DownloadsPageState extends State<DownloadsPage>
   Widget _kindSelector(double inset) => Padding(
     padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
     child: SegmentedButton<bool>(
-      segments: const [
+      segments: [
         ButtonSegment(
           value: false,
-          icon: Icon(Icons.movie_rounded, size: 18),
-          label: Text('影片'),
+          icon: const Icon(Icons.movie_rounded, size: 18),
+          label: const Text('影片'),
         ),
         ButtonSegment(
           value: true,
-          icon: Icon(Icons.menu_book_rounded, size: 18),
-          label: Text('漫画'),
+          icon: const Icon(Icons.menu_book_rounded, size: 18),
+          label: Text(zh('漫画')),
         ),
       ],
       selected: {_comicKind},
@@ -450,12 +450,12 @@ class _DownloadsPageState extends State<DownloadsPage>
               fontWeight: FontWeight.w500,
             ),
             tabs: [
-              Tab(text: pending == 0 ? '下载中' : '下载中 $pending'),
-              Tab(text: downloaded == 0 ? '已下载' : '已下载 $downloaded'),
+              Tab(text: pending == 0 ? zh('下载中') : zh('下载中 $pending')),
+              Tab(text: downloaded == 0 ? zh('已下载') : zh('已下载 $downloaded')),
               Tab(
                 text: widget.merges.active == 0
-                    ? '合并'
-                    : '合并 ${widget.merges.active}',
+                    ? zh('合并')
+                    : zh('合并 ${widget.merges.active}'),
               ),
             ],
           ),
@@ -469,11 +469,11 @@ class _DownloadsPageState extends State<DownloadsPage>
     return Scaffold(
       appBar: selection == null
           ? AppBar(
-              title: const Text('下载'),
+              title: Text(zh('下载')),
               actions: [
                 if (_pendingTab && view.pending.isNotEmpty) ...[
                   IconButton(
-                    tooltip: '全部暂停',
+                    tooltip: zh('全部暂停'),
                     onPressed: view.pending.any((job) => job.active) && !_busy
                         ? () => _controlAll('pause', [
                             for (final job in view.pending)
@@ -483,7 +483,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                     icon: const Icon(Icons.pause_rounded),
                   ),
                   IconButton(
-                    tooltip: '全部继续',
+                    tooltip: zh('全部继续'),
                     onPressed:
                         view.pending.any((job) => job.resumable) && !_busy
                         ? () => _controlAll('resume', [
@@ -495,7 +495,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                   ),
                   if (view.pending.any((job) => job.state == 'failed'))
                     IconButton(
-                      tooltip: '重试失败',
+                      tooltip: zh('重试失败'),
                       onPressed: !_busy
                           ? () => _controlAll('resume', [
                               for (final job in view.pending)
@@ -518,7 +518,7 @@ class _DownloadsPageState extends State<DownloadsPage>
             )
           : AppBar(
               leading: IconButton(
-                tooltip: '退出编辑',
+                tooltip: zh('退出编辑'),
                 onPressed: () => setState(() => _selection = null),
                 icon: const Icon(Icons.close_rounded),
               ),
@@ -575,7 +575,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                         ? const BackButton(key: ValueKey('back'))
                         : IconButton(
                             key: const ValueKey('close'),
-                            tooltip: '退出编辑',
+                            tooltip: zh('退出编辑'),
                             onPressed: () => setState(() => _selection = null),
                             icon: const Icon(Icons.close_rounded),
                           ),
@@ -588,7 +588,7 @@ class _DownloadsPageState extends State<DownloadsPage>
                         alignment: AlignmentDirectional.centerStart,
                         child: Text(
                           view.selection == null
-                              ? '下载'
+                              ? zh('下载')
                               : _selectedTitle(view.selection!),
                           key: ValueKey(view.selection == null),
                           maxLines: 1,
@@ -683,7 +683,7 @@ class _DownloadsPageState extends State<DownloadsPage>
     );
     final chips = [
       chip('', '全部'),
-      for (final site in view.sources) chip(site.id, site.displayName),
+      for (final site in view.sources) chip(site.id, zhContent(site.displayName)),
     ];
     if (scroll) {
       return HorizontalScrollArrows(
@@ -741,7 +741,7 @@ class _DownloadsPageState extends State<DownloadsPage>
           ? Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
-                summary,
+                zh(summary),
                 style: TextStyle(
                   fontSize: 13,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -863,8 +863,8 @@ class _DownloadsPageState extends State<DownloadsPage>
                 progress: null,
                 caption:
                     '${item.episodes.length} 集 · ${formatBytes(item.bytes)}',
-                tag: SourceSite.byId(item.drama.source).displayName,
-                badge: item.pending > 0 ? '${item.pending} 集下载中' : null,
+                tag: zhContent(SourceSite.byId(item.drama.source).displayName),
+                badge: item.pending > 0 ? zh('${item.pending} 集下载中') : null,
                 selected: view.selection?.contains(item.drama.id),
                 onTap: view.selection != null
                     ? () => _toggle(item.drama.id)
@@ -933,7 +933,7 @@ class _JobRow extends StatelessWidget {
     final title =
         '${job.drama.title} 第 ${job.episode.number} ${job.comic ? '话' : '集'}';
     return Semantics(
-      label: '$title，$state${detail.isEmpty ? '' : '，$detail'}',
+      label: zh('$title，$state${detail.isEmpty ? '' : '，$detail'}'),
       checked: selected,
       child: FocusRing(
         radius: 16,
@@ -981,7 +981,7 @@ class _JobRow extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                '第 ${job.episode.number} ${job.comic ? '话' : '集'}',
+                                zh('第 ${job.episode.number} ${job.comic ? '话' : '集'}'),
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: colors.onSurfaceVariant,
@@ -1002,7 +1002,7 @@ class _JobRow extends StatelessWidget {
                             spacing: 12,
                             children: [
                               Text(
-                                state,
+                                zh(state),
                                 style: secondary.copyWith(
                                   fontWeight: FontWeight.w600,
                                   color: failed
@@ -1014,7 +1014,7 @@ class _JobRow extends StatelessWidget {
                               ),
                               Expanded(
                                 child: Text(
-                                  detail,
+                                  zh(detail),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: secondary,
@@ -1031,10 +1031,10 @@ class _JobRow extends StatelessWidget {
                       radius: 20,
                       child: IconButton.filledTonal(
                         tooltip: failed
-                            ? '重试'
+                            ? zh('重试')
                             : job.active
-                            ? '暂停'
-                            : '继续',
+                            ? zh('暂停')
+                            : zh('继续'),
                         onPressed: busy ? null : onControl,
                         icon: ToggleIconSwitcher(
                           child: Icon(
@@ -1139,7 +1139,7 @@ class _MergeRow extends StatelessWidget {
                         spacing: 12,
                         children: [
                           Text(
-                            state,
+                            zh(state),
                             style: secondary.copyWith(
                               fontWeight: FontWeight.w600,
                               color: failed
@@ -1151,7 +1151,7 @@ class _MergeRow extends StatelessWidget {
                           ),
                           Expanded(
                             child: Text(
-                              detail,
+                              zh(detail),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: secondary,
@@ -1167,7 +1167,7 @@ class _MergeRow extends StatelessWidget {
                 FocusRing(
                   radius: 20,
                   child: IconButton.filledTonal(
-                    tooltip: '取消合并',
+                    tooltip: zh('取消合并'),
                     onPressed: onCancel,
                     icon: const Icon(Icons.close_rounded),
                   ),

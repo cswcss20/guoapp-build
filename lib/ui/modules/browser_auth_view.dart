@@ -110,12 +110,16 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
   String get _authUrl => _auth?.url ?? '';
 
   String get _title =>
-      _autoSave ? '${_site.displayName} 浏览器验证' : '${_site.displayName} 登录验证';
+      _autoSave
+          ? zh('${_site.displayName} 浏览器验证')
+          : zh('${_site.displayName} 登录验证');
 
   String get _initialStatus => _autoSave
-      ? '请在下方页面完成 Cloudflare 验证；通过后会自动保存。'
-            '若页面已正常打开却没有自动保存，可点「保存验证结果」手动保存。'
-      : '请在下方页面登录账号；登录后点「保存验证结果」保存登录状态。';
+      ? zh(
+          '请在下方页面完成 Cloudflare 验证；通过后会自动保存。'
+          '若页面已正常打开却没有自动保存，可点「保存验证结果」手动保存。',
+        )
+      : zh('请在下方页面登录账号；登录后点「保存验证结果」保存登录状态。');
 
   @override
   void initState() {
@@ -130,7 +134,7 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
   }
 
   void _setStatus(String text) {
-    if (mounted) setState(() => _status = text);
+    if (mounted) setState(() => _status = zh(text));
   }
 
   void _startPolling() {
@@ -223,11 +227,12 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
       if (mounted) {
         setState(() {
           _saved = true;
-          _status =
-              '已保存 ${pairs.length} 个 Cookie'
-              '${hasCfClearance ? '（含 cf_clearance）' : ''}和浏览器 UA'
-              '${bridged ? '，并已启用浏览器桥接抓页' : ''}。'
-              '可以返回模块正常使用了。';
+          _status = zh(
+            '已保存 ${pairs.length} 个 Cookie'
+            '${hasCfClearance ? '（含 cf_clearance）' : ''}和浏览器 UA'
+            '${bridged ? '，并已启用浏览器桥接抓页' : ''}。'
+            '可以返回模块正常使用了。',
+          );
         });
       }
       widget.onSaved?.call();
@@ -249,7 +254,7 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
       if (mounted) {
         setState(() {
           _saved = false;
-          _status = '已清除保存的 Cookie 与 UA，可重新验证。';
+          _status = zh('已清除保存的 Cookie 与 UA，可重新验证。');
         });
       }
     } catch (error) {
@@ -286,7 +291,7 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
             ),
             Expanded(
               child: _authUrl.isEmpty
-                  ? const Center(child: Text('该站源未申报名登录页地址'))
+                  ? Center(child: Text(zh('该站源未申报名登录页地址')))
                   : InAppWebView(
                       initialUrlRequest: URLRequest(url: WebUri(_authUrl)),
                       // 驗證型（自動保存）模式先注入彈窗阻擋（見
@@ -395,7 +400,7 @@ class _BrowserAuthViewState extends State<BrowserAuthView> {
                       child: FilledButton.tonalIcon(
                         onPressed: _busy ? null : () => _capture(auto: false),
                         icon: const Icon(Icons.save_rounded),
-                        label: const Text('保存验证结果'),
+                        label: Text(zh('保存验证结果')),
                       ),
                     ),
                   ),

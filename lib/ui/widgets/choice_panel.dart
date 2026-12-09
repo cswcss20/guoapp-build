@@ -329,7 +329,7 @@ class _ChoicePanelState<T> extends State<_ChoicePanel<T>> {
                     ? zh('点击站源即可置顶或取消置顶')
                     : widget.onReorder != null
                     ? zh('$total 个 · 长按拖动排序')
-                    : '$total 个',
+                    : zh('$total 个'),
                 style: (television ? text.bodyMedium : text.bodySmall)
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),
@@ -350,7 +350,7 @@ class _ChoicePanelState<T> extends State<_ChoicePanel<T>> {
           ),
         if (form == FormFactor.phone)
           IconButton(
-            tooltip: '关闭',
+            tooltip: zh('关闭'),
             onPressed: () => Navigator.pop(context),
             icon: const Icon(Icons.close_rounded),
           ),
@@ -528,7 +528,7 @@ class _ChoicePanelState<T> extends State<_ChoicePanel<T>> {
                     action.onPressed();
                   },
                   icon: Icon(action.icon),
-                  label: Text(action.label),
+                  label: Text(zh(action.label)),
                 ),
               ),
             ),
@@ -616,7 +616,7 @@ class _ChoicePanelState<T> extends State<_ChoicePanel<T>> {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 6),
                             child: Text(
-                              option.label,
+                              zhContent(option.label),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -720,7 +720,7 @@ class _ChoiceCell<T> extends StatelessWidget {
                           ),
                         Flexible(
                           child: Text(
-                            option.label,
+                            zhContent(option.label),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(

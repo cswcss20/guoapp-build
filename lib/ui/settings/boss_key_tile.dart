@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../boss_key.dart';
+import '../../zh_script.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
 import 'settings_rows.dart';
@@ -53,10 +54,10 @@ class _BossKeyDialogState extends State<_BossKeyDialog> {
       autofocus: true,
       onKeyEvent: _onKey,
       child: AlertDialog(
-        title: const Text('老板键'),
+        title: Text(zh('老板键')),
         content: Text(
-          '按下新的快捷键：字母、数字或 F1~F12，可搭配修饰键。'
-          '${current == null ? '' : '\n当前：${current.label}'}',
+          zh('按下新的快捷键：字母、数字或 F1~F12，可搭配修饰键。'
+              '${current == null ? '' : '\n当前：${current.label}'}'),
         ),
         actions: [
           if (current != null)

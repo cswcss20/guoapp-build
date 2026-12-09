@@ -217,7 +217,7 @@ class _BrowserVerifyButton extends StatelessWidget {
             if (context.mounted) {
               ScaffoldMessenger.of(
                 context,
-              ).showSnackBar(SnackBar(content: Text('$failure')));
+              ).showSnackBar(SnackBar(content: Text(zh('$failure'))));
             }
           }
         },
@@ -312,10 +312,12 @@ class _InstalledCard extends StatelessWidget {
           ),
         if (module.error.isNotEmpty)
           Text(
-            displayModuleError(
-              module.error,
-              loggedIn: store.syncState.paired,
-              adultUnlocked: store.syncState.adultUnlocked,
+            zh(
+              displayModuleError(
+                module.error,
+                loggedIn: store.syncState.paired,
+                adultUnlocked: store.syncState.adultUnlocked,
+              ),
             ),
             style: TextStyle(color: colors.error),
           )

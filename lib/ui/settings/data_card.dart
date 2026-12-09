@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../local_store.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/group_card.dart';
@@ -43,7 +44,7 @@ class _DataCardState extends State<DataCard> {
     final messenger = ScaffoldMessenger.of(context);
     await saveSetting(context, () async {
       await AppScope.of(context).repository.clearCache();
-      messenger.showSnackBar(const SnackBar(content: Text('缓存已清理')));
+      messenger.showSnackBar(SnackBar(content: Text(zh('缓存已清理'))));
     });
     if (!mounted) return;
     setState(() => _clearing = false);
@@ -55,9 +56,9 @@ class _DataCardState extends State<DataCard> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除全部数据？'),
-        content: const Text(
-          '将删除追剧、观看记录、设置、同步配对、已安装模块、缓存和已下载的视频，无法恢复。已导出到相册的视频保留。完成后应用会退出。',
+        title: Text(zh('删除全部数据？')),
+        content: Text(
+          zh('将删除追剧、观看记录、设置、同步配对、已安装模块、缓存和已下载的视频，无法恢复。已导出到相册的视频保留。完成后应用会退出。'),
         ),
         actions: [
           FocusRing(
@@ -76,7 +77,7 @@ class _DataCardState extends State<DataCard> {
                 foregroundColor: Theme.of(context).colorScheme.onError,
               ),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('删除'),
+              child: Text(zh('删除')),
             ),
           ),
         ],
@@ -90,14 +91,14 @@ class _DataCardState extends State<DataCard> {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const PopScope(
+      builder: (context) => PopScope(
         canPop: false,
         child: AlertDialog(
           content: Row(
             spacing: 20,
             children: [
               CircularProgressIndicator(),
-              Expanded(child: Text('正在删除，请保持应用运行…')),
+              Expanded(child: Text(zh('正在删除，请保持应用运行…'))),
             ],
           ),
         ),
@@ -111,7 +112,7 @@ class _DataCardState extends State<DataCard> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('$failure')));
+        ).showSnackBar(SnackBar(content: Text(zh('$failure'))));
       }
       return;
     }
@@ -124,12 +125,12 @@ class _DataCardState extends State<DataCard> {
       builder: (context) => PopScope(
         canPop: false,
         child: AlertDialog(
-          title: const Text('数据已删除'),
+          title: Text(zh('数据已删除')),
           content: SelectableText(
             [
               if (leftover.isNotEmpty)
-                '以下文件没能删除，请退出后手动删除：\n${leftover.join('\n')}',
-              if (Platform.isIOS) '请从后台划掉应用后重新打开。',
+                zh('以下文件没能删除，请退出后手动删除：\n${leftover.join('\n')}'),
+              if (Platform.isIOS) zh('请从后台划掉应用后重新打开。'),
             ].join('\n\n'),
           ),
           actions: [
@@ -137,7 +138,7 @@ class _DataCardState extends State<DataCard> {
               FilledButton(
                 autofocus: true,
                 onPressed: () => exit(0),
-                child: const Text('退出应用'),
+                child: Text(zh('退出应用')),
               ),
           ],
         ),

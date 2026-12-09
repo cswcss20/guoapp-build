@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
 import '../models.dart';
+import '../../zh_script.dart';
 import 'app_scope.dart';
 import 'settings/settings_page.dart';
 import 'update_prompt.dart';
@@ -102,9 +103,9 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
         if (mounted) Navigator.pop(context, true);
         return;
       }
-      error = '设备注册未完成，请重试';
+      error = zh('设备注册未完成，请重试');
     } catch (failure) {
-      error = '$failure';
+      error = zh('$failure');
     }
     if (mounted) setState(() => _error = error);
   }
@@ -120,7 +121,7 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
     return PopScope(
       canPop: false,
       child: AlertDialog(
-        title: Text(error == null ? '正在注册设备...' : '设备注册失败'),
+        title: Text(error == null ? zh('正在注册设备...') : zh('设备注册失败')),
         content: error == null
             ? Row(
                 spacing: 16,
@@ -131,12 +132,12 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
                   ),
                   Flexible(
                     child: Text(
-                      '正在注册${widget.sources.map((site) => site.displayName).join('、')}的设备，完成后自动进入',
+                      zh('正在注册${widget.sources.map((site) => site.displayName).join('、')}的设备，完成后自动进入'),
                     ),
                   ),
                 ],
               )
-            : Text('$error\n\n可以直接重试，或在网络设置中修改代理后重试。'),
+            : Text(zh('$error\n\n可以直接重试，或在网络设置中修改代理后重试。')),
         actions: error == null
             ? null
             : [
@@ -144,7 +145,7 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
                   radius: 20,
                   child: TextButton(
                     onPressed: _openProxy,
-                    child: const Text('网络设置'),
+                    child: Text(zh('网络设置')),
                   ),
                 ),
                 FocusRing(
@@ -152,7 +153,7 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
                   child: FilledButton(
                     autofocus: true,
                     onPressed: _register,
-                    child: const Text('重试'),
+                    child: Text(zh('重试')),
                   ),
                 ),
               ],

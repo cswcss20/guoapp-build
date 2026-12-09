@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../drama_feed.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../theme/motion.dart';
 import 'drama_tile.dart';
@@ -298,14 +299,14 @@ class FeedFooter extends StatelessWidget {
                           onPressed: feed.hasMore
                               ? feed.loadMore
                               : () => feed.reload(force: true),
-                          child: const Text('重试'),
+                          child: Text(zh('重试')),
                         ),
                       ),
                     ],
                   )
                 : feed.hasMore
                 ? null
-                : Text('已经到底了', style: caption),
+                : Text(zh('已经到底了'), style: caption),
           ),
         ),
       ),
@@ -325,7 +326,7 @@ class DramaGridSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: '正在加载',
+    label: zh('正在加载'),
     child: ExcludeSemantics(
       child: LayoutBuilder(
         builder: (context, constraints) {

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../zh_script.dart';
 import '../theme/motion.dart';
 
 /// 流動高光骨架屏：灰色佔位形狀加一道由左至右掃過嘅高光帶，
@@ -204,7 +205,7 @@ class SkeletonList extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Semantics(
-      label: '正在加载',
+      label: zh('正在加载'),
       child: ExcludeSemantics(
         child: Shimmer(
           child: Column(

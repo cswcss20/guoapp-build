@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../widgets/motion/motion_widgets.dart';
+import '../../zh_script.dart';
 
 class PlayerLockButton extends StatelessWidget {
   const PlayerLockButton({
@@ -17,7 +18,7 @@ class PlayerLockButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = locked ? '解锁' : '锁定';
+    final label = locked ? zh('解锁') : zh('锁定');
     return Semantics(
       label: label,
       button: true,

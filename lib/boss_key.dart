@@ -9,6 +9,7 @@ import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'media_controls.dart';
 import 'mini_edge_snap.dart';
+import 'zh_script.dart';
 
 const _preferenceKey = 'bossKey';
 final _keyPattern = RegExp(r'^([A-Z0-9]|F([1-9]|1[0-2]))$');
@@ -109,7 +110,7 @@ Future<void> restoreBossKey() async {
   final value = BossKey.parse(preferences.getString(_preferenceKey));
   bossKey.value = value;
   if (value != null && !await _register(value)) {
-    DiaryService.add('[App] 老板键 ${value.label} 注册失败，可能已被其他程序占用');
+    DiaryService.add(zh('[App] 老板键 ${value.label} 注册失败，可能已被其他程序占用'));
   }
 }
 
@@ -120,7 +121,7 @@ Future<void> resumeBossKey() => _register(bossKey.value);
 Future<void> setBossKey(BossKey? value) async {
   if (value != null && !await _register(value)) {
     await _register(bossKey.value);
-    throw AppFailure('${value.label} 已被其他程序占用');
+    throw AppFailure(zh('${value.label} 已被其他程序占用'));
   }
   if (value == null) await _register(null);
   final preferences = await SharedPreferences.getInstance();

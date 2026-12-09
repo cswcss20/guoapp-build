@@ -30,10 +30,10 @@ Future<String?> applyModuleInstall(
   if (site.devices && !await repository.sourceDevices(id)) {
     try {
       if (!await repository.sourceDevices(id, register: true)) {
-        throw AppFailure('设备注册未完成');
+        throw AppFailure(zh('设备注册未完成'));
       }
     } catch (failure) {
-      return '${module.displayName} 已安装，但$failure；下次打开应用时会再次注册';
+      return zh('${module.displayName} 已安装，但$failure；下次打开应用时会再次注册');
     }
   }
   return null;
@@ -85,7 +85,7 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
             '${failures.length} 个失败：${failures.join('；')}',
           ...notices,
         ].join('，');
-  return (succeeded: succeeded, failed: failures.length, message: message);
+  return (succeeded: succeeded, failed: failures.length, message: zh(message));
 }
 
 Future<void> offerRestoredModules(
@@ -123,7 +123,7 @@ Future<void> offerRestoredModules(
     ];
   } catch (failure) {
     messenger.showSnackBar(
-      SnackBar(content: Text('无法读取模块仓库，备份里的模块未安装：$failure')),
+      SnackBar(content: Text(zh('无法读取模块仓库，备份里的模块未安装：$failure'))),
     );
     return;
   }
@@ -161,7 +161,7 @@ Future<void> offerRestoredModules(
     canContinue: () => !store.locked && store.profileEpoch == epoch,
   );
   if (context.mounted && store.profileEpoch == epoch) {
-    messenger.showSnackBar(SnackBar(content: Text(result.message)));
+    messenger.showSnackBar(SnackBar(content: Text(zh(result.message))));
   }
 }
 

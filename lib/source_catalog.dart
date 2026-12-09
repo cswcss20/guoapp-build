@@ -1,16 +1,17 @@
 import 'core_bridge.dart';
 import 'models.dart';
 import 'ranking_models.dart';
+import 'zh_script.dart';
 
 String categoryName(String name) {
   final compact = name.trim().replaceAll(RegExp(r'\s+'), '');
   return switch (compact) {
-    'AI成人短剧' || 'AI短剧' => 'AI 短剧',
-    'AI成人漫剧' || 'AI漫剧' => 'AI 漫剧',
-    'AI换脸' => 'AI 换脸',
+    'AI成人短剧' || 'AI短剧' => zh('AI 短剧'),
+    'AI成人漫剧' || 'AI漫剧' => zh('AI 漫剧'),
+    'AI换脸' => zh('AI 换脸'),
     'AI魔改' => 'AI 魔改',
-    'AI剧' => 'AI 剧',
-    '' => '未分类',
+    'AI剧' => zh('AI 剧'),
+    '' => zh('未分类'),
     _ => name.trim(),
   };
 }

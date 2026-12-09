@@ -87,7 +87,7 @@ class _CaptchaAccountButtonState extends State<CaptchaAccountButton> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('$failure')));
+        ).showSnackBar(SnackBar(content: Text(zh('$failure'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

@@ -245,10 +245,12 @@ class _ModuleMenu extends StatelessWidget {
         notes: [
           if (module.error.isNotEmpty)
             Text(
-              displayModuleError(
-                module.error,
-                loggedIn: store.syncState.paired,
-                adultUnlocked: store.syncState.adultUnlocked,
+              zh(
+                displayModuleError(
+                  module.error,
+                  loggedIn: store.syncState.paired,
+                  adultUnlocked: store.syncState.adultUnlocked,
+                ),
               ),
               style: TextStyle(color: colors.error),
             ),
@@ -362,7 +364,7 @@ class _Note extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Text(
-      text,
+      zh(text),
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
         color: Theme.of(context).colorScheme.onSurfaceVariant,
         height: 1.6,

@@ -8,6 +8,7 @@ import '../../app_device.dart';
 import '../../core_bridge.dart';
 import '../../merge_queue.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 
 Future<bool> enqueueMerges(
   BuildContext context,
@@ -23,14 +24,14 @@ Future<bool> enqueueMerges(
   ];
   final skipped = groups.length - ready.length;
   if (ready.isEmpty) {
-    say('至少要有 2 集才能合并');
+    say(zh('至少要有 2 集才能合并'));
     return false;
   }
   final List<String?>? files;
   try {
     files = await _destinations(ready);
   } catch (error) {
-    say('$error');
+    say(zh('$error'));
     return false;
   }
   if (files == null) return false;
@@ -38,8 +39,10 @@ Future<bool> enqueueMerges(
     merges.add(jobs, file: files[index]);
   }
   say(
-    '已加入合并队列${skipped > 0 ? '，$skipped 部不足 2 集已跳过' : ''}'
-    '，可在下载 › 合并查看进度',
+    zh(
+      '已加入合并队列${skipped > 0 ? '，$skipped 部不足 2 集已跳过' : ''}'
+      '，可在下载 › 合并查看进度',
+    ),
   );
   return true;
 }
@@ -47,7 +50,7 @@ Future<bool> enqueueMerges(
 Future<List<String?>?> _destinations(List<List<DownloadJob>> groups) async {
   if (Platform.isAndroid) {
     if (!await AppDevice.requestVideoExport()) {
-      throw AppFailure('未获得存储权限，无法保存合并视频');
+      throw AppFailure(zh('未获得存储权限，无法保存合并视频'));
     }
     return [for (final _ in groups) null];
   }
@@ -57,12 +60,12 @@ Future<List<String?>?> _destinations(List<List<DownloadJob>> groups) async {
       fileName: mergeJobsFileName(groups.single),
       bytes: Uint8List(0),
       mimeType: 'video/mp4',
-      dialogTitle: '保存合并视频',
+      dialogTitle: zh('保存合并视频'),
     );
     return saved == null ? null : [saved.toFilePath()];
   }
   final directory = await FilePicker.getDirectoryPath(
-    dialogTitle: '选择合并视频的保存文件夹',
+    dialogTitle: zh('选择合并视频的保存文件夹'),
   );
   if (directory == null) return null;
   return [

@@ -100,8 +100,8 @@ class ModuleAuth {
   String get entryLabel => label.isNotEmpty
       ? label
       : isQr
-      ? '扫码登录'
-      : (autoSave ? '浏览器验证' : '登录');
+      ? zh('扫码登录')
+      : (autoSave ? zh('浏览器验证') : zh('登录'));
 }
 
 /// 表格登入的一個欄位申報：id 是交畀模組的 payload key，
@@ -1031,7 +1031,7 @@ class DramaSeason {
     if (date == null) return null;
     String two(int value) => value.toString().padLeft(2, '0');
     final day = '${two(date.month)}-${two(date.day)}';
-    return upcoming ? '$day 待上线' : '$day 上线';
+    return upcoming ? zh('$day 待上线') : zh('$day 上线');
   }
 
   factory DramaSeason.fromJson(Map<String, dynamic> json) => DramaSeason(
@@ -1254,7 +1254,7 @@ class DownloadJob {
   bool get active => state == 'queued' || state == 'downloading';
   bool get resumable => state == 'paused' || state == 'failed';
   bool get converting => state == 'converting';
-  String get stateLabel => switch (state) {
+  String get stateLabel => zh(switch (state) {
     'queued' => '等待下载',
     'downloading' => '正在下载',
     'converting' => '正在处理',
@@ -1263,7 +1263,7 @@ class DownloadJob {
     'completed' => '已下载',
     'removing' => '正在取消',
     _ => '等待更新',
-  };
+  });
   factory DownloadJob.fromJson(Map<String, dynamic> value) => DownloadJob(
     id: value['id'] as String? ?? '',
     drama: Drama.fromJson(Map<String, dynamic>.from(value['drama'] as Map)),

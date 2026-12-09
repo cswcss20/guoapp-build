@@ -368,7 +368,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('$failure')));
+        ).showSnackBar(SnackBar(content: Text(zh('$failure'))));
       }
     }),
   );
@@ -550,7 +550,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
       if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
         drama.releaseLabel,
       if (count > 0)
-        '共 $count ${SourceSite.byId(drama.source).novel ? '章' : SourceSite.byId(drama.source).comic ? '话' : '集'}',
+        zh('共 $count ${SourceSite.byId(drama.source).novel ? '章' : SourceSite.byId(drama.source).comic ? '话' : '集'}'),
     ].join(' · ');
     final meta = [
       if (drama.score.isNotEmpty)
@@ -563,7 +563,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
         ),
       if (year != null) TextSpan(text: year),
       if (status.isNotEmpty) TextSpan(text: status),
-      TextSpan(text: SourceSite.byId(drama.source).displayName),
+      TextSpan(text: zhContent(SourceSite.byId(drama.source).displayName)),
     ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -648,7 +648,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
                                 vertical: 2,
                               ),
                               child: Text(
-                                tag,
+                                zhContent(tag),
                                 style: _text(12, 20, const Color(0xFFC9C9D3)),
                               ),
                             ),
@@ -747,7 +747,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
                   spacing: 8,
                   children: [
                     Icon(icon, size: 16, color: color),
-                    Text(label, style: _text(15, 20, color, weight)),
+                    Text(zh(label), style: _text(15, 20, color, weight)),
                   ],
                 ),
               );

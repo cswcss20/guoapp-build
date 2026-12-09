@@ -92,7 +92,7 @@ Future<void> checkUpdateManually(BuildContext context) async {
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          failure is AppFailure ? '检查更新失败：$failure' : '检查更新失败，请稍后再试',
+          failure is AppFailure ? zh('检查更新失败：$failure') : zh('检查更新失败，请稍后再试'),
         ),
       ),
     );
@@ -118,9 +118,9 @@ Future<_UpdateChoice?> _askUpdate(
   return showDialog<_UpdateChoice>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: Text('发现新版本 ${update.version}'),
+      title: Text(zh('发现新版本 ${update.version}')),
       content: Text(
-        manual ? '当前版本 $current。' : '当前版本 $current。选「不再提醒」后可在设置 › 关于中重新打开检查更新。',
+        manual ? zh('当前版本 $current。') : zh('当前版本 $current。选「不再提醒」后可在设置 › 关于中重新打开检查更新。'),
       ),
       actions: [
         for (final (choice, label) in [
@@ -169,7 +169,7 @@ Future<void> _downloadAndInstall(BuildContext context, AppUpdate update) async {
     // The release page lives in a private repo and 404s for users, so
     // without a downloadable asset there is nowhere useful to send them.
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('此平台暂无可下载的安装包，请稍后再试')),
+      SnackBar(content: Text(zh('此平台暂无可下载的安装包，请稍后再试'))),
     );
     return;
   }
@@ -185,7 +185,7 @@ Future<void> _downloadAndInstall(BuildContext context, AppUpdate update) async {
   }
   if (result is _DownloadFailure) {
     messenger.showSnackBar(
-      SnackBar(content: Text('更新失败：${result.failure}')),
+      SnackBar(content: Text(zh('更新失败：${result.failure}'))),
     );
     return;
   }
@@ -198,16 +198,16 @@ Future<void> _downloadAndInstall(BuildContext context, AppUpdate update) async {
     } else if (Platform.isIOS) {
       await _saveIosIpa(file);
       messenger.showSnackBar(
-        const SnackBar(content: Text('安装包已保存，请用 Sideloadly 签名安装')),
+        SnackBar(content: Text(zh('安装包已保存，请用 Sideloadly 签名安装'))),
       );
     } else if (Platform.isMacOS) {
       await _openMacDmg(file);
       messenger.showSnackBar(
-        const SnackBar(content: Text('安装包已打开，请将应用拖到「应用程序」文件夹')),
+        SnackBar(content: Text(zh('安装包已打开，请将应用拖到「应用程序」文件夹'))),
       );
     }
   } catch (failure) {
-    messenger.showSnackBar(SnackBar(content: Text('更新失败：$failure')));
+    messenger.showSnackBar(SnackBar(content: Text(zh('更新失败：$failure'))));
   }
 }
 
@@ -226,7 +226,7 @@ class _UpdateDownloadDialog extends StatefulWidget {
 
 class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
   double? _progress;
-  var _status = '正在下载…';
+  var _status = zh('正在下载…');
   HttpClientRequest? _request;
   var _cancelled = false;
 
@@ -268,7 +268,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
         _request = request;
         final response = await request.close();
         if (response.statusCode != HttpStatus.ok) {
-          throw '下载失败：HTTP ${response.statusCode}';
+          throw zh('下载失败：HTTP ${response.statusCode}');
         }
         final total = response.contentLength > 0
             ? response.contentLength
@@ -300,16 +300,16 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
     }
     if (widget.asset.size > 0 && await file.length() != widget.asset.size) {
       await file.delete().catchError((_) => file);
-      throw '下载文件大小不符，请重试';
+      throw zh('下载文件大小不符，请重试');
     }
     final digest = widget.asset.digest;
     if (digest.startsWith('sha256:')) {
-      if (mounted) setState(() => _status = '正在验证…');
+      if (mounted) setState(() => _status = zh('正在验证…'));
       final actual = await sha256.bind(file.openRead()).first;
       if (actual.toString() !=
           digest.substring('sha256:'.length).toLowerCase()) {
         await file.delete().catchError((_) => file);
-        throw '下载文件验证失败，请重试';
+        throw zh('下载文件验证失败，请重试');
       }
     }
     return file;
@@ -396,7 +396,7 @@ Future<void> _installAndroid(File apk) async {
     await AppDevice.channel.invokeMethod('installApk', {'path': apk.path});
   } on PlatformException catch (failure) {
     if (failure.code == 'install_permission') {
-      throw '请先允许本应用安装未知应用，然后再按更新';
+      throw zh('请先允许本应用安装未知应用，然后再按更新');
     }
     rethrow;
   }
@@ -415,5 +415,5 @@ Future<void> _saveIosIpa(File ipa) async {
 
 Future<void> _openMacDmg(File dmg) async {
   final result = await Process.run('open', [dmg.path]);
-  if (result.exitCode != 0) throw '无法打开安装包，请重试';
+  if (result.exitCode != 0) throw zh('无法打开安装包，请重试');
 }

@@ -371,8 +371,8 @@ class _EpisodeCell extends StatelessWidget {
           '${marker == null
               ? ''
               : marker == Icons.check_rounded
-              ? '，已下载'
-              : '，下载中'}',
+              ? zh('，已下载')
+              : zh('，下载中')}',
       excludeSemantics: true,
       child: AnimatedContainer(
         duration: Motion.of(context, Motion.short),

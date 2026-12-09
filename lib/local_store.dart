@@ -33,15 +33,26 @@ const _syncStateFile = 'syncState.json';
 const _moduleOriginsFile = 'moduleOrigins.json';
 const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
 const _themeModes = {'light', 'dark', 'system'};
-const coverBlurLaunchModes = {'off': '关闭', 'adult': '仅限制级', 'all': '全部'};
-const coverCardAspectModes = {'portrait': '直图', 'landscape': '横图'};
-const glassModes = {
-  'standard': '标准（含实时模糊）',
-  'lightweight': '轻量省电（关闭背景模糊）',
+/// 設定選項顯示標籤：每次讀取都經 zh() 即時轉換，唔用 const 免鎖死語系。
+Map<String, String> get coverBlurLaunchModes => {
+  'off': zh('关闭'),
+  'adult': zh('仅限制级'),
+  'all': zh('全部'),
 };
-const heroModes = {'featured': '今日推荐', 'resume': '继续观看'};
-const autoCleanCacheLimits = {
-  0: '关闭',
+Map<String, String> get coverCardAspectModes => {
+  'portrait': zh('直图'),
+  'landscape': zh('横图'),
+};
+Map<String, String> get glassModes => {
+  'standard': zh('标准（含实时模糊）'),
+  'lightweight': zh('轻量省电（关闭背景模糊）'),
+};
+Map<String, String> get heroModes => {
+  'featured': zh('今日推荐'),
+  'resume': zh('继续观看'),
+};
+Map<int, String> get autoCleanCacheLimits => {
+  0: zh('关闭'),
   256: '256 MB',
   512: '512 MB',
   1024: '1 GB',
@@ -70,8 +81,8 @@ const _backupFlags = {
   'blurCoversOnLaunch',
   'blurAllCovers',
 };
-const _blocked = '本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。';
-const _unreadable = '读写本地记录时系统报错，已锁定访问，原有记录已保留。请稍后重新读取；反复出现时请查看日记里的报错内容。';
+String get _blocked => zh('本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。');
+String get _unreadable => zh('读写本地记录时系统报错，已锁定访问，原有记录已保留。请稍后重新读取；反复出现时请查看日记里的报错内容。');
 
 /// 舊多用戶佈局的 per-profile 檔案路徑（只供遷移/舊備份讀取）。
 String _legacyUserFile(String id, String name) => 'users/$id/$name.json';
@@ -159,7 +170,7 @@ class LocalStore extends ChangeNotifier {
     try {
       await _load();
     } on FileSystemException catch (error) {
-      DiaryService.add('[存储] 读写本地记录失败，原有记录已保留：$error');
+      DiaryService.add(zh('[存储] 读写本地记录失败，原有记录已保留：$error'));
       _block(_unreadable);
     }
   }
@@ -177,7 +188,7 @@ class LocalStore extends ChangeNotifier {
     SourceSite.arrange(sourceOrder);
     try {
       final users = await files.read(_usersFile);
-      if (users is! Map) throw const FormatException('用户配置无效');
+      if (users is! Map) throw FormatException(zh('用户配置无效'));
       if (users['version'] != 2) {
         // 舊多用戶佈局：將當前 profile 資料遷入單用戶佈局，
         // 其他 profile 按 updatedAt/union 合併；舊目錄原地保留。
@@ -220,23 +231,23 @@ class LocalStore extends ChangeNotifier {
       'migratedAt': DateTime.now().millisecondsSinceEpoch,
       'legacyProfiles': [for (final profile in profiles) profile.id],
     });
-    DiaryService.add('[存储] 已將多用戶資料遷移為單用戶（原 profile 目錄保留）');
+    DiaryService.add(zh('[存储] 已将多用户资料迁移为单用户（原 profile 目录保留）'));
   }
 
   static List<_LegacyProfile> _readLegacyProfiles(dynamic records) {
     if (records is! List || records.isEmpty || records.length > 20) {
-      throw const FormatException('用户配置无效');
+      throw FormatException(zh('用户配置无效'));
     }
     final profiles = <_LegacyProfile>[];
     final seen = <String>{};
     for (final row in records) {
-      if (row is! Map) throw const FormatException('用户配置无效');
+      if (row is! Map) throw FormatException(zh('用户配置无效'));
       final map = Map<String, dynamic>.from(row);
       final id = map['id'];
       if (id is! String ||
           !RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id) ||
           !seen.add(id)) {
-        throw const FormatException('用户配置无效');
+        throw FormatException(zh('用户配置无效'));
       }
       profiles.add(_LegacyProfile(id, map['admin'] == true, map));
     }
@@ -457,13 +468,13 @@ class LocalStore extends ChangeNotifier {
     if (rawProfiles == null &&
         (text('activeProfile') != null ||
             snapshot.values.keys.any((key) => key.startsWith('profile.')))) {
-      throw const FormatException('已有用户配置缺失');
+      throw FormatException(zh('已有用户配置缺失'));
     }
     final profiles = rawProfiles == null
-        ? const [
+        ? [
             _LegacyProfile('default', true, {
               'id': 'default',
-              'name': '管理员',
+              'name': zh('管理员'),
               'admin': true,
               'sources': <String>[],
               'download': true,
@@ -534,7 +545,7 @@ class LocalStore extends ChangeNotifier {
     try {
       return await files.read(name);
     } on FormatException {
-      DiaryService.add('[存储] $name 内容无法解析，已改名保留，按空记录继续');
+      DiaryService.add(zh('[存储] $name 内容无法解析，已改名保留，按空记录继续'));
       await files.quarantine(name).catchError((Object _) {});
       return null;
     }
@@ -693,7 +704,7 @@ class LocalStore extends ChangeNotifier {
     try {
       await files.write(name, value);
     } catch (_) {
-      throw StateError('未能保存，原有记录已保留；请检查存储空间和权限后重试');
+      throw StateError(zh('未能保存，原有记录已保留；请检查存储空间和权限后重试'));
     }
   }
 
@@ -764,12 +775,12 @@ class LocalStore extends ChangeNotifier {
 
   Future<void> setSourceEnabled(String source, bool enabled) {
     if (!SourceSite.isAvailable(source)) {
-      return Future.error(StateError('站源无效'));
+      return Future.error(StateError(zh('站源无效')));
     }
     final epoch = _epoch;
     return _queue(() async {
       _requireWritable();
-      if (epoch != _epoch) throw StateError('数据已变更，请重试');
+      if (epoch != _epoch) throw StateError(zh('数据已变更，请重试'));
       final switches = {..._map(_settings['sourceSwitches']), source: enabled};
       await _saveSettings({..._settings, 'sourceSwitches': switches});
     });
@@ -939,12 +950,12 @@ class LocalStore extends ChangeNotifier {
 
   Future<void> setSourceOrder(List<String> order) {
     if (order.any((id) => !validSourceId(id))) {
-      return Future.error(StateError('站源无效'));
+      return Future.error(StateError(zh('站源无效')));
     }
     final epoch = _epoch;
     return _queue(() async {
       _requireWritable();
-      if (epoch != _epoch) throw StateError('数据已变更，请重试');
+      if (epoch != _epoch) throw StateError(zh('数据已变更，请重试'));
       final merged = {...order, ...sourceOrder}.take(100).toList();
       await _saveSettings({..._settings, 'sourceOrder': merged});
     });
@@ -1594,7 +1605,7 @@ class LocalStore extends ChangeNotifier {
   Future<void> _userSetting(String key, Object value) {
     final epoch = _epoch;
     return _queue(() async {
-      if (locked || epoch != _epoch) throw StateError('数据已变更，请重试');
+      if (locked || epoch != _epoch) throw StateError(zh('数据已变更，请重试'));
       await _writeUserSettings({..._userSettings, key: value});
       _notify();
     });
@@ -1648,7 +1659,7 @@ class LocalStore extends ChangeNotifier {
           ),
       ];
       if (!had && updated.length > 500) {
-        throw StateError('收藏标签数量已达上限，请先整理');
+        throw StateError(zh('收藏标签数量已达上限，请先整理'));
       }
       await _writeUserSettings({
         ..._userSettings,
@@ -1941,7 +1952,7 @@ class LocalStore extends ChangeNotifier {
         entries.remove(drama.id);
         states.remove(drama.id);
       } else {
-        if (entries.length >= 20000) throw StateError('追剧数量已达上限，请先整理追剧');
+        if (entries.length >= 20000) throw StateError(zh('追剧数量已达上限，请先整理追剧'));
         entries[drama.id] = drama;
         states[drama.id] = FollowState.initial(drama);
       }
@@ -2143,7 +2154,7 @@ class LocalStore extends ChangeNotifier {
   }
 
   void _requireWritable() {
-    if (locked) throw StateError('记录已锁定');
+    if (locked) throw StateError(zh('记录已锁定'));
   }
 
   Future<String> exportBackup({Iterable<String> modules = const []}) async {
@@ -2197,7 +2208,7 @@ class LocalStore extends ChangeNotifier {
       },
     });
     if (utf8.encode(content).length > 8 * 1024 * 1024) {
-      throw StateError('备份超过 8 MiB 保存上限，请先整理记录；尚未写出备份文件');
+      throw StateError(zh('备份超过 8 MiB 保存上限，请先整理记录；尚未写出备份文件'));
     }
     validateBackup(content);
     return content;
@@ -2205,31 +2216,31 @@ class LocalStore extends ChangeNotifier {
 
   Map<String, dynamic> validateBackup(String content) {
     if (utf8.encode(content).length > 8 * 1024 * 1024) {
-      throw const FormatException('备份文件过大');
+      throw FormatException(zh('备份文件过大'));
     }
     final data = jsonDecode(content) as Map<String, dynamic>;
     if (data['app'] != 'zhenguojian' ||
         (data['schema'] != 1 && data['schema'] != 2)) {
-      throw const FormatException('不支持的备份格式');
+      throw FormatException(zh('不支持的备份格式'));
     }
     if (data['schema'] == 1) _readLegacyProfiles(data['profiles']);
     if (data.containsKey('themeMode') &&
         !_themeModes.contains(data['themeMode'])) {
-      throw const FormatException('备份主题设置无效');
+      throw FormatException(zh('备份主题设置无效'));
     }
     if (data.containsKey('chineseScript') &&
         !chineseScriptModes.containsKey(data['chineseScript'])) {
-      throw const FormatException('备份语言设置无效');
+      throw FormatException(zh('备份语言设置无效'));
     }
     if (data.containsKey('followSystemColor') &&
             data['followSystemColor'] is! bool ||
         data.containsKey('themeColor') &&
             ThemeColor.byName(data['themeColor']) == null) {
-      throw const FormatException('备份主题色设置无效');
+      throw FormatException(zh('备份主题色设置无效'));
     }
     if (data.containsKey('blurCoversLaunch') &&
         !coverBlurLaunchModes.containsKey(data['blurCoversLaunch'])) {
-      throw const FormatException('备份封面模糊设置无效');
+      throw FormatException(zh('备份封面模糊设置无效'));
     }
     if (data['blurAdultCoversTabs'] case final Object tabs) {
       if (tabs is! Map ||
@@ -2237,16 +2248,16 @@ class LocalStore extends ChangeNotifier {
           tabs.entries.any(
             (entry) => entry.key is! String || entry.value is! bool,
           )) {
-        throw const FormatException('备份封面模糊设置无效');
+        throw FormatException(zh('备份封面模糊设置无效'));
       }
     }
     if (data.containsKey('coverCardAspect') &&
         !coverCardAspectModes.containsKey(data['coverCardAspect'])) {
-      throw const FormatException('备份卡片封面设置无效');
+      throw FormatException(zh('备份卡片封面设置无效'));
     }
     if (data.containsKey('coverCardAspectSearch') &&
         !coverCardAspectModes.containsKey(data['coverCardAspectSearch'])) {
-      throw const FormatException('备份卡片封面设置无效');
+      throw FormatException(zh('备份卡片封面设置无效'));
     }
     if (data['coverCardAspects'] case final Object aspects) {
       if (aspects is! Map ||
@@ -2257,13 +2268,13 @@ class LocalStore extends ChangeNotifier {
                 !(entry.key as String).contains('|') ||
                 !coverCardAspectModes.containsKey(entry.value),
           )) {
-        throw const FormatException('备份卡片封面设置无效');
+        throw FormatException(zh('备份卡片封面设置无效'));
       }
     }
     if (_backupFlags.any(
       (key) => data.containsKey(key) && data[key] is! bool,
     )) {
-      throw const FormatException('备份设置无效');
+      throw FormatException(zh('备份设置无效'));
     }
     if (data['sourceSwitches'] case final Object switches) {
       if (switches is! Map ||
@@ -2274,21 +2285,21 @@ class LocalStore extends ChangeNotifier {
                 !validSourceId(entry.key as String) ||
                 entry.value is! bool,
           )) {
-        throw const FormatException('备份站源设置无效');
+        throw FormatException(zh('备份站源设置无效'));
       }
     }
     if (data['sourceOrder'] case final Object order) {
       if (order is! List ||
           order.length > 100 ||
           order.any((id) => id is! String || !validSourceId(id))) {
-        throw const FormatException('备份站源顺序无效');
+        throw FormatException(zh('备份站源顺序无效'));
       }
     }
     if (data['modules'] case final Object modules) {
       if (modules is! List ||
           modules.length > 100 ||
           modules.any((id) => id is! String || !validSourceId(id))) {
-        throw const FormatException('备份模块列表无效');
+        throw FormatException(zh('备份模块列表无效'));
       }
     }
     if (data['schema'] == 2) {
@@ -2306,7 +2317,7 @@ class LocalStore extends ChangeNotifier {
     final history = library['history'] as List,
         favorites = library['favorites'] as List;
     if (history.length > 300 || favorites.length > 20000) {
-      throw const FormatException('备份记录过多');
+      throw FormatException(zh('备份记录过多'));
     }
     for (final row in history) {
       WatchEntry.fromJson(Map<String, dynamic>.from(row as Map));
@@ -2318,13 +2329,13 @@ class LocalStore extends ChangeNotifier {
     final favoriteIds = favorites.map((row) => (row as Map)['id']).toSet();
     if (states.length > 20000 ||
         states.keys.any((id) => id is! String || !favoriteIds.contains(id))) {
-      throw const FormatException('备份追剧状态无效');
+      throw FormatException(zh('备份追剧状态无效'));
     }
     for (final row in states.values) {
       FollowState.fromJson(Map<String, dynamic>.from(row as Map));
     }
     if (library['source'] is! String) {
-      throw const FormatException('备份设置无效');
+      throw FormatException(zh('备份设置无效'));
     }
     PlaybackPreferences.fromJson(
       Map<String, dynamic>.from(library['playback'] as Map? ?? {}),
@@ -2337,11 +2348,11 @@ class LocalStore extends ChangeNotifier {
         searches.any(
           (value) => value is! String || value.runes.length > 80,
         )) {
-      throw const FormatException('备份搜索记录无效');
+      throw FormatException(zh('备份搜索记录无效'));
     }
     final savedTags = library['favoriteTags'] as List? ?? [];
     if (savedTags.length > 500) {
-      throw const FormatException('备份收藏标签过多');
+      throw FormatException(zh('备份收藏标签过多'));
     }
     for (final row in savedTags) {
       final item = FavoriteTag.fromJson(
@@ -2351,7 +2362,7 @@ class LocalStore extends ChangeNotifier {
           !validSourceId(item.source) ||
           item.tag.isEmpty ||
           item.tag.runes.length > 80) {
-        throw const FormatException('备份收藏标签无效');
+        throw FormatException(zh('备份收藏标签无效'));
       }
     }
   }
@@ -2470,7 +2481,7 @@ class LocalStore extends ChangeNotifier {
       // replaceAll 會清走同步書記檔：還原後需重新配對、全量推送。
       await files.replaceAll(contents);
     } catch (_) {
-      throw StateError('未能保存，原有记录已保留；请检查存储空间和权限后重试');
+      throw StateError(zh('未能保存，原有记录已保留；请检查存储空间和权限后重试'));
     }
     await _removeLegacy();
     await _initialize();
@@ -2487,12 +2498,12 @@ class LocalStore extends ChangeNotifier {
   });
 
   Future<void> recoverBackup(String content) => _queue(() async {
-    if (_configurationError == null) throw StateError('请从设置中恢复备份');
+    if (_configurationError == null) throw StateError(zh('请从设置中恢复备份'));
     await _installBackup(validateBackup(content));
   });
 
   Future<String> exportRecoveryData() async {
-    if (_configurationError == null) throw StateError('请从设置中导出备份');
+    if (_configurationError == null) throw StateError(zh('请从设置中导出备份'));
     return jsonEncode({
       'app': 'zhenguojian',
       'recovery': true,

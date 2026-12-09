@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../download_collections.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../player/episode_grid.dart';
 import '../theme/motion.dart';
@@ -34,7 +35,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
 
   bool get _comic => SourceSite.byId(widget.detail.drama.source).comic;
 
-  String get _unit => _comic ? '话' : '集';
+  String get _unit => _comic ? zh('话') : zh('集');
 
   @override
   void didChangeDependencies() {
@@ -109,7 +110,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
       onPressed: _submitting ? null : _toggleAll,
       child: FadeSwitcher(
         duration: Motion.short,
-        child: Text(_all ? '取消全选' : '全选', key: ValueKey(_all)),
+        child: Text(_all ? zh('取消全选') : zh('全选'), key: ValueKey(_all)),
       ),
     ),
   );
@@ -134,7 +135,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
       label: AnimatedSize(
         duration: Motion.of(context, Motion.short),
         curve: Motion.standard,
-        child: Text(_selected.isEmpty ? '下载' : '下载 ${_selected.length} $_unit'),
+        child: Text(_selected.isEmpty ? zh('下载') : zh('下载 ${_selected.length} $_unit')),
       ),
     ),
   );
@@ -147,7 +148,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
       spacing: 6,
       children: [
         Icon(icon, size: 14, color: colors.onSurfaceVariant),
-        Text(label, style: style),
+        Text(zh(label), style: style),
       ],
     );
     return Padding(
@@ -161,7 +162,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
           mark(Icons.arrow_downward_rounded, '下载中'),
           if (_episodes.any((episode) => episode.vip))
             Text(
-              'VIP 集可能只包含试看内容',
+              zh('VIP 集可能只包含试看内容'),
               style: style.copyWith(color: colors.tertiary),
             ),
         ],
@@ -194,7 +195,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
     if (form == FormFactor.phone) {
       return Scaffold(
         appBar: AppBar(
-          title: Text(_comic ? '下载选话' : '下载选集'),
+          title: Text(_comic ? zh('下载选话') : zh('下载选集')),
           actions: [_selectAllButton(), const SizedBox(width: 8)],
         ),
         body: SafeArea(
@@ -228,7 +229,7 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
                       child: Semantics(
                         header: true,
                         child: Text(
-                          _comic ? '下载选话' : '下载选集',
+                          _comic ? zh('下载选话') : zh('下载选集'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

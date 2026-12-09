@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../playback_session.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
 import '../theme/app_theme.dart';
@@ -90,7 +91,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _setFullScreen(bool value) => setWindowFullScreen(value);
 
   Future<void> _toggleFullscreen() async {
-    if (_playback.locked) return _say('已锁定，点屏幕显示锁图标');
+    if (_playback.locked) return _say(zh('已锁定，点屏幕显示锁图标'));
     if (widget.padFullscreen case final pad?) {
       pad.value = !pad.value;
       _focus.requestFocus();
@@ -113,7 +114,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void _back() {
     if (_playback.locked) {
-      _say('已锁定，点屏幕显示锁图标');
+      _say(zh('已锁定，点屏幕显示锁图标'));
     } else if (_fullscreen) {
       unawaited(_toggleFullscreen());
     } else if (_selecting) {
@@ -162,16 +163,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _seek(int seconds) {
     final target = _playback.seekBy(seconds);
     if (target == null) return;
-    _say('${seconds > 0 ? '快进至' : '后退至'} ${formatClock(target)}');
+    _say(zh('${seconds > 0 ? '快进至' : '后退至'} ${formatClock(target)}'));
   }
 
   void _volume(double volume) =>
-      _say(volume == 0 ? '已静音' : '音量 ${volume.round()}%');
+      _say(volume == 0 ? zh('已静音') : '音量 ${volume.round()}%');
 
   void _episode(int direction) {
     final target = _playback.index + direction;
-    if (target < 0) return _say('已经是第一集');
-    if (target >= _episodes.length) return _say('已经是最后一集');
+    if (target < 0) return _say(zh('已经是第一集'));
+    if (target >= _episodes.length) return _say(zh('已经是最后一集'));
     unawaited(_playback.play(target));
     _say('第 ${_episodes[target].number} 集');
   }
@@ -339,7 +340,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             ),
             if (_selecting) ...[
               Text(
-                '已选 ${_selected.length} 集',
+                zh('已选 ${_selected.length} 集'),
                 style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
               ),
               TextButton(onPressed: _endSelection, child: const Text('取消')),
@@ -352,13 +353,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         );
                 }),
                 child: Text(
-                  _selected.length == _episodes.length ? '取消全选' : '全选',
+                  _selected.length == _episodes.length ? zh('取消全选') : zh('全选'),
                 ),
               ),
               FilledButton.icon(
                 onPressed: _selected.isEmpty ? null : _download,
                 icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('下载'),
+                label: Text(zh('下载')),
               ),
             ] else ...[
               FollowPill(
@@ -374,7 +375,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               ),
               DetailActionPills(drama: _drama, radius: 10),
               Semantics(
-                label: '下载选集',
+                label: zh('下载选集'),
                 button: true,
                 excludeSemantics: true,
                 child: IconButton(

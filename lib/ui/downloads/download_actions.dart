@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../download_collections.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/glass.dart';
@@ -31,15 +32,15 @@ Future<bool> downloadEpisodes(
       detail,
       episodes,
     );
-    final unit = SourceSite.byId(detail.drama.source).comic ? '话' : '集';
+    final unit = SourceSite.byId(detail.drama.source).comic ? zh('话') : zh('集');
     messenger.showSnackBar(
       SnackBar(
-        content: Text(added == 0 ? '所选剧集已在下载列表中' : '已加入下载 $added $unit'),
+        content: Text(added == 0 ? zh('所选剧集已在下载列表中') : zh('已加入下载 $added $unit')),
       ),
     );
     return true;
   } catch (error) {
-    messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+    messenger.showSnackBar(SnackBar(content: Text(zh(error.toString()))));
     return false;
   }
 }
@@ -54,15 +55,15 @@ Future<bool> confirmRemoval(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
+      title: Text(zh(title)),
+      content: Text(zh(message)),
       actions: [
         FocusRing(
           radius: 20,
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('保留'),
+            child: Text(zh('保留')),
           ),
         ),
         FocusRing(
@@ -73,7 +74,7 @@ Future<bool> confirmRemoval(
               foregroundColor: colors.onError,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
+            child: Text(zh(action)),
           ),
         ),
       ],
@@ -96,9 +97,11 @@ Future<bool> removeDownloads(
   messenger.showSnackBar(
     SnackBar(
       content: Text(
-        result.failures.isEmpty
-            ? done
-            : '${result.failures.length} 集未能删除：${result.failures.values.first}',
+        zh(
+          result.failures.isEmpty
+              ? done
+              : '${result.failures.length} 集未能删除：${result.failures.values.first}',
+        ),
       ),
     ),
   );
@@ -119,7 +122,7 @@ class SourceTag extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
-        SourceSite.byId(source).displayName,
+        zhContent(SourceSite.byId(source).displayName),
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,

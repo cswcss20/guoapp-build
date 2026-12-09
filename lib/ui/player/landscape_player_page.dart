@@ -260,19 +260,19 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     unawaited(HapticFeedback.selectionClick());
     setState(() => _panel = null);
     _session.setLocked(true);
-    _say('已锁定，点屏幕显示锁图标');
+    _say(zh('已锁定，点屏幕显示锁图标'));
   }
 
   void _unlock() {
     unawaited(HapticFeedback.selectionClick());
     _session.setLocked(false);
     _show();
-    _say('已解锁');
+    _say(zh('已解锁'));
   }
 
   void _tapUp(TapUpDetails details, double width, bool full) {
     if (_session.locked) {
-      _say('已锁定，点屏幕显示锁图标');
+      _say(zh('已锁定，点屏幕显示锁图标'));
       return;
     }
     final x = details.localPosition.dx;
@@ -373,7 +373,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
 
   void _back(bool full) {
     if (_session.locked) {
-      _say('已锁定，点屏幕显示锁图标');
+      _say(zh('已锁定，点屏幕显示锁图标'));
       return;
     }
     if (_panel != null) {
@@ -405,7 +405,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('播放偏好未能保存，请重试')));
+    ).showSnackBar(SnackBar(content: Text(zh('播放偏好未能保存，请重试'))));
   }
 
   Future<void> _change(Future<void> Function() change) async {
@@ -670,7 +670,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 : 6,
           ),
           onUnlock: _unlock,
-          onBlocked: () => _say('已锁定，点击锁图标解锁'),
+          onBlocked: () => _say(zh('已锁定，点击锁图标解锁')),
         ),
       ],
     );
@@ -713,7 +713,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               const Spacer(),
               if (widget.onMiniWindow case final onMiniWindow?)
                 _icon(Icons.picture_in_picture_alt_rounded, '小窗', onMiniWindow),
-              _icon(Icons.settings_rounded, '播放设置', _openSettings),
+              _icon(Icons.settings_rounded, zh('播放设置'), _openSettings),
             ],
           ),
         ),
@@ -872,7 +872,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 _icon(Icons.picture_in_picture_alt_rounded, '小窗', onMiniWindow),
               _icon(
                 Icons.settings_rounded,
-                '播放设置',
+                zh('播放设置'),
                 () => _openPanel(_Panel.settings),
               ),
             ],
@@ -915,7 +915,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               const Spacer(),
               _icon(
                 Icons.playlist_play_rounded,
-                '选集',
+                zh('选集'),
                 () => _openPanel(_Panel.episodes),
                 iconSize: 28,
               ),
@@ -942,7 +942,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 link: _links[_Panel.fit]!,
                 child: _icon(
                   Icons.aspect_ratio_rounded,
-                  '画面比例 · ${session.videoFit.label}',
+                  zh('画面比例 · ${session.videoFit.label}'),
                   () => _openPanel(_Panel.fit),
                   color: session.videoFit == VideoFit.auto
                       ? null
@@ -1004,7 +1004,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final playing = !_session.paused;
     return _icon(
       playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-      playing ? '暂停' : '播放',
+      playing ? zh('暂停') : '播放',
       _session.ready ? _session.togglePlayback : null,
       size: size,
       iconSize: iconSize,
@@ -1035,7 +1035,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final enabled = _session.danmakuEnabled;
     return _icon(
       enabled ? Icons.subtitles_rounded : Icons.subtitles_off_rounded,
-      enabled ? '关闭弹幕' : '打开弹幕',
+      enabled ? zh('关闭弹幕') : zh('打开弹幕'),
       () => _change(_session.toggleDanmaku),
       color: enabled ? Theme.of(context).colorScheme.primary : null,
       size: 40,
@@ -1183,7 +1183,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
           icon: forward
               ? Icons.fast_forward_rounded
               : Icons.fast_rewind_rounded,
-          label: '${forward ? '快进' : '快退'} ${_streak.abs() * 10} 秒',
+          label: zh('${forward ? '快进' : '快退'} ${_streak.abs() * 10} 秒'),
           height: 40,
           iconSize: 20,
         ),
@@ -1211,7 +1211,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     ];
     final level = battery.level.clamp(0, 100);
     return Semantics(
-      label: '电量 $level%',
+      label: zh('电量 $level%'),
       excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1255,7 +1255,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
           ),
           TextButton(
             onPressed: _session.saveProgress,
-            child: const Text('重试保存'),
+            child: Text(zh('重试保存')),
           ),
         ],
       ),
@@ -1280,7 +1280,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
           children: [
             SheetHeader(
               children: [
-                Text(episodes ? '选集' : '播放设置', style: sheetTitle),
+                Text(episodes ? zh('选集') : zh('播放设置'), style: sheetTitle),
                 Expanded(
                   child: Text(
                     episodes ? '共 ${session.detail.episodes.length} 集' : '',
@@ -1356,7 +1356,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
           _ => _options<int>(
             values: [...session.qualities, 0],
             selected: session.quality,
-            label: (value) => value == 0 ? '自动' : session.qualityText(value),
+            label: (value) => value == 0 ? zh('自动') : session.qualityText(value),
             onSelected: (value) => _change(() => session.setQuality(value)),
           ),
         },
@@ -1424,7 +1424,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final (index, label) in const ['简介', '选集'].indexed)
+                      for (final (index, label) in [zh('简介'), zh('选集')].indexed)
                         Expanded(child: _tabButton(context, index, label)),
                     ],
                   ),
@@ -1544,7 +1544,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
         ),
         const SizedBox(height: 10),
         Text(
-          description.isEmpty ? '暂无简介' : description,
+          description.isEmpty ? zh('暂无简介') : description,
           style: TextStyle(
             fontSize: 14,
             height: 1.6,
@@ -1575,7 +1575,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   Future<void> _playSeason(DramaSeason season) async {
     if (_session.switchingSeason) return;
     if (!await _session.playSeason(season) && mounted) {
-      _say('${season.label}切换失败，请稍后重试');
+      _say(zh('${season.label}切换失败，请稍后重试'));
     }
   }
 
@@ -1597,7 +1597,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
             Expanded(
               child: Text(
                 _selecting
-                    ? '已选 ${_selected.length} 集'
+                    ? zh('已选 ${_selected.length} 集')
                     : '$status共 ${episodes.length} 集',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1648,13 +1648,13 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                             List.generate(episodes.length, (i) => i),
                           );
                   }),
-                  child: Text(all ? '取消全选' : '全选'),
+                  child: Text(all ? zh('取消全选') : zh('全选')),
                 ),
                 const Spacer(),
                 FilledButton.icon(
                   onPressed: _selected.isEmpty ? null : _download,
                   icon: const Icon(Icons.download_rounded, size: 18),
-                  label: const Text('下载'),
+                  label: Text(zh('下载')),
                 ),
               ],
             ),

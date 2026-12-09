@@ -45,7 +45,7 @@ class LibrarySync {
     if (_running) return LibrarySyncResult(error: zh('同步进行中'));
     final site = SourceSite.byId(source);
     if (!site.library || !store.allowsSource(source) || store.locked) {
-      return const LibrarySyncResult(error: '站源未支援收藏同步');
+      return LibrarySyncResult(error: zh('站源未支持收藏同步'));
     }
     // 協議約定：只有申報了 favorites kind 的來源先有同步對象；
     // 冇申報時同步對該來源無動作。

@@ -16,6 +16,7 @@ import '../../playback_preferences.dart';
 import '../../resource_settings.dart';
 import '../../resource_settings_editor.dart';
 import '../../window_on_top.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../player/danmaku_settings.dart';
 import '../update_prompt.dart';
@@ -43,9 +44,15 @@ enum SettingsGroup {
   about('关于', Icons.info_outline_rounded),
   diagnostics('诊断', Icons.receipt_long_outlined);
 
-  const SettingsGroup(this.label, this.icon);
-  final String label;
+  const SettingsGroup(this._label, this.icon);
+  final String _label;
   final IconData icon;
+
+  /// Display label converted to the current script setting. Enum values
+  /// must stay const, so conversion happens here instead of at the
+  /// declaration; every display site (`Text(group.label)`,
+  /// `_DetailHeader`, `SettingsTile`, `SettingsGroupItem`) reads this.
+  String get label => zh(_label);
 
   bool get visible =>
       this != slacking || Platform.isWindows || Platform.isMacOS;
@@ -523,7 +530,7 @@ class SettingsSection extends StatelessWidget {
   Future<void> _setAutoExport(BuildContext context, bool value) =>
       saveSetting(context, () async {
         if (value && !await AppDevice.requestVideoExport()) {
-          throw AppFailure('未获得存储权限，无法自动导出');
+          throw AppFailure(zh('未获得存储权限，无法自动导出'));
         }
         await store.setAutoExport(value);
       });
@@ -765,7 +772,7 @@ class SettingsSection extends StatelessWidget {
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('无法打开浏览器，链接已复制')));
+      ).showSnackBar(SnackBar(content: Text(zh('无法打开浏览器，链接已复制'))));
     }
   }
 
@@ -775,7 +782,7 @@ class SettingsSection extends StatelessWidget {
         SettingsTile(
           title: '播放调试日记',
           subtitle: '查看并复制应用运行与播放器的详细事件日志',
-          onTap: () => open('播放调试日记', (_) => const DiaryView()),
+          onTap: () => open(zh('播放调试日记'), (_) => const DiaryView()),
         ),
       ],
     ),
@@ -835,7 +842,7 @@ class _BackupCardState extends State<_BackupCard> {
     if (message != null && mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ).showSnackBar(SnackBar(content: Text(zh(message))));
     }
   }
 
@@ -882,8 +889,8 @@ class _RenderingTileState extends State<_RenderingTile> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(enabled ? '开启兼容渲染模式？' : '关闭兼容渲染模式？'),
-        content: const Text('需要重启应用才能生效，正在进行的下载会中断。'),
+        title: Text(enabled ? zh('开启兼容渲染模式？') : zh('关闭兼容渲染模式？')),
+        content: Text(zh('需要重启应用才能生效，正在进行的下载会中断。')),
         actions: [
           FocusRing(
             radius: 20,
@@ -897,7 +904,7 @@ class _RenderingTileState extends State<_RenderingTile> {
             radius: 20,
             child: FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('立即重启'),
+              child: Text(zh('立即重启')),
             ),
           ),
         ],
@@ -907,7 +914,7 @@ class _RenderingTileState extends State<_RenderingTile> {
     if (!await AppDevice.setCompatibleRendering(enabled) && mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('兼容渲染模式未能保存，请重试')));
+      ).showSnackBar(SnackBar(content: Text(zh('兼容渲染模式未能保存，请重试'))));
     }
   }
 
@@ -928,7 +935,7 @@ class _Note extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Text(
-      text,
+      zh(text),
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
@@ -972,7 +979,7 @@ class _KeyDialogState extends State<_KeyDialog> {
         onSubmitted: (_) => _submit(),
         decoration: InputDecoration(
           hintText: widget.hint,
-          helperText: '仅保存在本机，不参与账号同步',
+          helperText: zh('仅保存在本机，不参与账号同步'),
         ),
       ),
     ),

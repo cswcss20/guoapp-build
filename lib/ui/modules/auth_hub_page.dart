@@ -488,7 +488,7 @@ class _VerifyCard extends StatelessWidget {
                   if (context.mounted) {
                     ScaffoldMessenger.of(
                       context,
-                    ).showSnackBar(SnackBar(content: Text('$failure')));
+                    ).showSnackBar(SnackBar(content: Text(zh('$failure'))));
                   }
                 }
               },

@@ -15,7 +15,7 @@ Future<void> _toggle(BuildContext context, LocalStore store, Drama drama) =>
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('$failure')));
+        ).showSnackBar(SnackBar(content: Text(zh('$failure'))));
       }
     });
 
@@ -29,7 +29,7 @@ Future<void> quickFollow(
   try {
     await store.toggleFavorite(drama);
   } catch (failure) {
-    messenger.showSnackBar(SnackBar(content: Text('$failure')));
+    messenger.showSnackBar(SnackBar(content: Text(zh('$failure'))));
     return;
   }
   messenger
@@ -46,7 +46,7 @@ Future<void> quickFollow(
               .toggleFavorite(drama)
               .catchError(
                 (Object failure) =>
-                    messenger.showSnackBar(SnackBar(content: Text('$failure'))),
+                    messenger.showSnackBar(SnackBar(content: Text(zh('$failure')))),
               ),
         ),
       ),

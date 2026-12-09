@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../app_build.dart';
 import '../../local_store.dart';
+import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../widgets/focus_ring.dart';
 
@@ -15,7 +16,7 @@ Future<String?> exportBackupFile(BuildContext context, LocalStore store) async {
   try {
     modules = [for (final module in await repository.modules()) module.id];
   } catch (failure) {
-    throw StateError('无法读取已安装模块，尚未写出备份文件：$failure');
+    throw StateError(zh('无法读取已安装模块，尚未写出备份文件：$failure'));
   }
   final content = await store.exportBackup(modules: modules);
   final saved = await FilePicker.saveFile(
@@ -24,7 +25,7 @@ Future<String?> exportBackupFile(BuildContext context, LocalStore store) async {
     bytes: Uint8List.fromList(utf8.encode(content)),
     mimeType: 'application/json',
   );
-  return saved == null ? null : '备份已保存';
+  return saved == null ? null : zh('备份已保存');
 }
 
 Future<String?> _pickBackup() async {
@@ -35,7 +36,7 @@ Future<String?> _pickBackup() async {
   if (file == null) return null;
   final size = await file.length();
   if (size == null || size > 8 * 1024 * 1024) {
-    throw const FormatException('备份文件过大或无法读取');
+    throw FormatException(zh('备份文件过大或无法读取'));
   }
   return utf8.decode(await file.readAsBytes());
 }
@@ -51,13 +52,13 @@ Future<String?> restoreBackupFile(
   final modules = (data['modules'] as List?)?.length ?? 0;
   final accepted = await _confirm(
     context,
-    title: '恢复备份？',
+    title: zh('恢复备份？'),
     message: [
-      modules > 0 ? '备份包含 $modules 个模块。' : '',
-      '将替换本机的追剧、观看记录、偏好设置和站源开关；已下载视频保留。',
-      '恢复后需重新配对同步${modules > 0 ? '，并可选择安装本机缺少的模块' : ''}。',
+      modules > 0 ? zh('备份包含 $modules 个模块。') : '',
+      zh('将替换本机的追剧、观看记录、偏好设置和站源开关；已下载视频保留。'),
+      zh('恢复后需重新配对同步${modules > 0 ? '，并可选择安装本机缺少的模块' : ''}。'),
     ].join(),
-    action: '恢复',
+    action: zh('恢复'),
   );
   if (accepted != true || !context.mounted) return null;
   final navigator = Navigator.of(context);
@@ -75,9 +76,9 @@ Future<String?> recoverBackupFile(
   store.validateBackup(content);
   final accepted = await _confirm(
     context,
-    title: '从备份恢复记录？',
-    message: '将使用这份备份替换损坏的配置、追剧、观看记录和偏好设置；已下载视频保留。建议先导出原始配置。',
-    action: '继续恢复',
+    title: zh('从备份恢复记录？'),
+    message: zh('将使用这份备份替换损坏的配置、追剧、观看记录和偏好设置；已下载视频保留。建议先导出原始配置。'),
+    action: zh('继续恢复'),
   );
   if (accepted != true || !context.mounted) return null;
   await store.recoverBackup(content);

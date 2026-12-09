@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
+import '../../zh_script.dart';
 import '../widgets/contained_slider.dart';
 import '../widgets/focus_ring.dart';
 import 'playback_handle.dart';
@@ -148,10 +149,10 @@ class _MiniWindowViewState extends State<MiniWindowView> {
           ),
           if (session.loading || session.ready && session.stalled) _spinner,
           if (session.error != null)
-            const IgnorePointer(
+            IgnorePointer(
               child: Center(
                 child: Text(
-                  '暂时无法播放',
+                  zh('暂时无法播放'),
                   style: TextStyle(color: Colors.white, fontSize: 14),
                 ),
               ),
@@ -181,8 +182,8 @@ class _MiniWindowViewState extends State<MiniWindowView> {
           right: 4,
           child: Row(
             children: [
-              _icon(Icons.open_in_full_rounded, '还原', widget.onRestore),
-              _icon(Icons.close_rounded, '关闭', widget.onClose),
+              _icon(Icons.open_in_full_rounded, zh('还原'), widget.onRestore),
+              _icon(Icons.close_rounded, zh('关闭'), widget.onClose),
             ],
           ),
         ),
@@ -199,7 +200,7 @@ class _MiniWindowViewState extends State<MiniWindowView> {
               ),
               _icon(
                 playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                playing ? '暂停' : '播放',
+                playing ? zh('暂停') : '播放',
                 session.ready ? session.togglePlayback : null,
                 size: 48,
                 iconSize: 32,

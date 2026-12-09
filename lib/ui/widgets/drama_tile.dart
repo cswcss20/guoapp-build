@@ -186,10 +186,11 @@ class DramaTile extends StatelessWidget {
       showScore: showScore,
       exploreBlur: exploreBlur,
     ),
-    label:
-        '${rank == null ? '' : '第$rank名，'}'
-        '${drama.title}，${drama.episodes}集${drama.vip ? '，VIP' : ''}'
-        '${showScore && drama.score.isNotEmpty ? '，评分${drama.score}' : ''}',
+    label: zhContent(
+      '${rank == null ? '' : '第$rank名，'}'
+      '${drama.title}，${drama.episodes}集${drama.vip ? '，VIP' : ''}'
+      '${showScore && drama.score.isNotEmpty ? '，评分${drama.score}' : ''}',
+    ),
     onTap: onTap,
     onMore: onMore,
     focusNode: focusNode,
@@ -273,7 +274,7 @@ class ProgressPoster extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    tag,
+                    zhContent(tag),
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11,
@@ -297,7 +298,7 @@ class ProgressPoster extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    badge,
+                    zhContent(badge),
                     style: TextStyle(
                       color: colors.onPrimary,
                       fontSize: 11,
@@ -387,7 +388,7 @@ class ProgressPoster extends StatelessWidget {
           ],
         ),
         label:
-            '${drama.title}，${tag == null ? '' : '$tag，'}${badge == null ? '' : '$badge，'}$caption',
+            zhContent('${drama.title}，${tag == null ? '' : '$tag，'}${badge == null ? '' : '$badge，'}$caption'),
         checked: selected,
         onTap: onTap,
         onMore: onMore,

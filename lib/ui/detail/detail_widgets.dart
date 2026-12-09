@@ -108,9 +108,9 @@ class _EpisodeCell extends StatelessWidget {
         button: true,
         label:
             '${comic
-                ? episode.title
+                ? zhContent(episode.title)
                 : named
-                ? episode.label
+                ? zhContent(episode.label)
                 : '第 ${episode.number} 集'}'
             '${episode.vip ? '，VIP' : ''}',
         excludeSemantics: true,
@@ -230,7 +230,7 @@ class _DescriptionDialogState extends State<_DescriptionDialog> {
           child: TextButton(
             autofocus: true,
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
+            child: Text(zh('关闭')),
           ),
         ),
       ],

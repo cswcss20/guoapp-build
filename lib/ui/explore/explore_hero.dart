@@ -227,7 +227,7 @@ class ExploreHero extends StatelessWidget {
                         padding: EdgeInsets.symmetric(horizontal: 18 * k),
                         textStyle: TextStyle(fontSize: metrics.meta),
                       ),
-                      child: const Text('详情'),
+                      child: Text(zh('详情')),
                     ),
                   ),
               ],

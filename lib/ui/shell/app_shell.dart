@@ -528,7 +528,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         content: Text(
           task.state == MergeState.done
               ? '「${task.fileName}」${task.message}'
-              : '「${task.fileName}」合并失败：${task.message}',
+              : zh('「${task.fileName}」合并失败：${task.message}'),
         ),
       ),
     );
@@ -570,7 +570,7 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(content: Text('再按一次返回退出应用'), duration: window),
+        SnackBar(content: Text(zh('再按一次返回退出应用')), duration: window),
       );
   }
 
@@ -941,7 +941,7 @@ class _SideBarState extends State<_SideBar> {
                           : Center(
                               child: BarButton(
                                 icon: Icons.menu_rounded,
-                                tooltip: expanded ? '收起侧栏' : '展开侧栏',
+                                tooltip: expanded ? zh('收起侧栏') : zh('展开侧栏'),
                                 onPressed: onToggle,
                               ),
                             ),

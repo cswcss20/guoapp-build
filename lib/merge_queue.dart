@@ -12,6 +12,7 @@ import 'diary_service.dart';
 import 'download_merge.dart';
 import 'media_pipeline.dart';
 import 'models.dart';
+import 'zh_script.dart';
 
 enum MergeState { queued, running, done, failed, cancelled }
 
@@ -29,7 +30,7 @@ class MergeTask {
   final List<DownloadJob> jobs;
   final String? file;
   MergeState state = MergeState.queued;
-  String status = '等待合并';
+  String status = zh('等待合并');
   double? progress;
   Duration? remaining;
   String message = '';
@@ -73,7 +74,7 @@ class MergeQueue extends ChangeNotifier {
     } else if (task.state == MergeState.queued) {
       task
         ..state = MergeState.cancelled
-        ..message = '已取消合并';
+        ..message = zh('已取消合并');
       _notify();
     }
   }
@@ -154,12 +155,12 @@ class MergeQueue extends ChangeNotifier {
       if (merge.cancelled) {
         task
           ..state = MergeState.cancelled
-          ..message = '已取消合并';
+          ..message = zh('已取消合并');
       } else {
         task
           ..state = MergeState.failed
           ..message = '$error';
-        DiaryService.add('[下载] 合并「${task.fileName}」失败：$error');
+        DiaryService.add(zh('[下载] 合并「${task.fileName}」失败：$error'));
       }
     } finally {
       merge
@@ -213,9 +214,9 @@ Future<String> saveMerge(DownloadMerge merge, MergeTask task) async {
     await directory.create(recursive: true);
     final file = unusedMergeFile(directory.path, merge.fileName);
     await merge.write(file, file: file);
-    return '已保存到「文件」App 里本应用的「合并视频」文件夹';
+    return zh('已保存到「文件」App 里本应用的「合并视频」文件夹');
   }
-  if (!Platform.isAndroid) throw AppFailure('没有选择保存位置');
+  if (!Platform.isAndroid) throw AppFailure(zh('没有选择保存位置'));
   final folder = safeFileName(task.drama.title);
   final temporary = await (await getTemporaryDirectory()).createTemp('merge');
   try {

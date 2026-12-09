@@ -7,6 +7,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'app_build.dart';
+import 'zh_script.dart';
 
 @pragma('vm:entry-point')
 void downloadServiceEntry() {
@@ -19,8 +20,8 @@ class BackgroundDownloads {
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'zhenguojian_downloads',
-        channelName: '$appName下载',
-        channelDescription: '后台下载和媒体处理进度',
+        channelName: zh('$appName下载'),
+        channelDescription: zh('后台下载和媒体处理进度'),
         onlyAlertOnce: true,
       ),
       iosNotificationOptions: const IOSNotificationOptions(
@@ -48,15 +49,15 @@ class BackgroundDownloads {
       serviceId: 2406,
       serviceTypes: [ForegroundServiceTypes.dataSync],
       notificationTitle: appName,
-      notificationText: '正在准备后台任务',
+      notificationText: zh('正在准备后台任务'),
       notificationButtons: [
-        const NotificationButton(id: 'pause', text: '暂停下载'),
+        NotificationButton(id: 'pause', text: zh('暂停下载')),
       ],
       callback: downloadServiceEntry,
     );
     if (result is ServiceRequestFailure) {
-      DiaryService.add('[Download] 后台下载服务启动失败：${result.error}');
-      throw AppFailure('后台下载服务启动失败，请确认已允许通知、系统没有限制本应用后台运行，或保持应用在前台后重试。');
+      DiaryService.add(zh('[Download] 后台下载服务启动失败：${result.error}'));
+      throw AppFailure(zh('后台下载服务启动失败，请确认已允许通知、系统没有限制本应用后台运行，或保持应用在前台后重试。'));
     }
   }
 }
@@ -98,17 +99,17 @@ class DownloadTaskHandler extends TaskHandler {
       await FlutterForegroundTask.updateService(
         notificationTitle: appName,
         notificationText: active.isNotEmpty
-            ? '${active.length} 集下载中 · ${(bytes / 1048576).toStringAsFixed(1)} MB'
+            ? zh('${active.length} 集下载中 · ${(bytes / 1048576).toStringAsFixed(1)} MB')
             : work > 0 && converting > 0
-            ? '$converting 集正在处理'
+            ? zh('$converting 集正在处理')
             : work > 0
-            ? '正在合并或迁移本地视频'
-            : '下载已完成或暂停',
+            ? zh('正在合并或迁移本地视频')
+            : zh('下载已完成或暂停'),
       );
     } catch (_) {
       await FlutterForegroundTask.updateService(
         notificationTitle: appName,
-        notificationText: '正在等待下载任务',
+        notificationText: zh('正在等待下载任务'),
       );
     } finally {
       _polling = false;

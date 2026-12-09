@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../app_device.dart';
 import '../../playback_session.dart';
+import '../../zh_script.dart';
 import 'fade_presence.dart';
 import 'player_surface.dart';
 
@@ -151,8 +152,8 @@ class _SwipeControlsState extends State<SwipeControls> {
   }
 
   String? _episodeLabel() => switch (_episodeStep) {
-    1 => _session.hasNext ? '松手播放下一集' : '已经是最后一集',
-    -1 => _session.hasPrevious ? '松手播放上一集' : '已经是第一集',
+    1 => _session.hasNext ? '松手播放下一集' : zh('已经是最后一集'),
+    -1 => _session.hasPrevious ? '松手播放上一集' : zh('已经是第一集'),
     _ => null,
   };
 

@@ -24,6 +24,7 @@ import 'app_update.dart';
 import 'webview_bridge.dart';
 import 'captcha_account.dart';
 import 'source_modules.dart';
+import 'zh_script.dart';
 
 typedef _NativeRequest = Pointer<Utf8> Function(Pointer<Utf8>);
 typedef _DartRequest = Pointer<Utf8> Function(Pointer<Utf8>);
@@ -41,7 +42,7 @@ String _nativeRequest(String body) {
   } else if (Platform.isIOS || Platform.isMacOS) {
     library = DynamicLibrary.process();
   } else {
-    throw UnsupportedError('当前支持 Android、iOS、Windows 和 macOS');
+    throw UnsupportedError(zh('当前支持 Android、iOS、Windows 和 macOS'));
   }
   final request = library.lookupFunction<_NativeRequest, _DartRequest>(
     'DuanjuRequest',
@@ -52,7 +53,7 @@ String _nativeRequest(String body) {
   try {
     output = request(input);
     if (output == nullptr) {
-      throw StateError('本地核心没有返回结果');
+      throw StateError(zh('本地核心没有返回结果'));
     }
     return output.toDartString();
   } finally {
@@ -123,7 +124,7 @@ abstract class AppRepository {
   Future<ResourceSettings> resourceSettings() async => const ResourceSettings();
   Future<ResourceSettings> saveResourceSettings(
     ResourceSettings settings,
-  ) async => throw AppFailure('当前环境不支持资源设置');
+  ) async => throw AppFailure(zh('当前环境不支持资源设置'));
   final catalogUpdates = CatalogUpdates();
 
   /// Bumped every time the core (re)installs the source registry
@@ -140,22 +141,22 @@ abstract class AppRepository {
     bool online = false,
     bool adBlock = true,
   }) async => null;
-  Future<List<CastDevice>> castDevices() async => throw AppFailure('当前环境不支持投屏');
+  Future<List<CastDevice>> castDevices() async => throw AppFailure(zh('当前环境不支持投屏'));
   Future<void> castPlay(
     CastDevice device,
     Drama drama,
     Episode episode, {
     int quality = 0,
     double position = 0,
-  }) async => throw AppFailure('当前环境不支持投屏');
-  Future<CastStatus> castStatus() async => throw AppFailure('当前环境不支持投屏');
+  }) async => throw AppFailure(zh('当前环境不支持投屏'));
+  Future<CastStatus> castStatus() async => throw AppFailure(zh('当前环境不支持投屏'));
   Future<void> castControl(String command, {double position = 0}) async {}
   Future<void> cancelDanmaku() async {}
   Future<DanmakuPage> danmaku(
     PlaybackPlan plan, {
     required int startMs,
     required int durationMs,
-  }) async => throw AppFailure('当前环境不支持弹幕');
+  }) async => throw AppFailure(zh('当前环境不支持弹幕'));
   Future<void> cancelCatalog() async {}
   Future<void> cancelSuggestions() async {}
   Future<void> cancelRecommendations() async {}
@@ -168,13 +169,13 @@ abstract class AppRepository {
     bool more = false,
     bool force = false,
     String lane = '',
-  }) async => throw AppFailure('当前环境不支持推荐');
+  }) async => throw AppFailure(zh('当前环境不支持推荐'));
   Future<List<RankingBoard>> rankingBoards() async => const [];
   Future<RankingPage> rankings(
     RankingBoard board, {
     int page = 1,
     bool force = false,
-  }) async => throw AppFailure('当前环境不支持榜单');
+  }) async => throw AppFailure(zh('当前环境不支持榜单'));
   Future<List<CatalogCategory>> categories(
     String source, {
     bool force = false,
@@ -187,13 +188,13 @@ abstract class AppRepository {
   /// 跨源聚合搜索：启动一轮搜索并立刻返回首个快照，
   /// 之后用 [searchPoll] 增量取结果，无需等所有站源搜完。
   Future<SearchProgress> searchStart(List<String> sources, String query) =>
-      throw AppFailure('当前环境不支持跨站源搜索');
+      throw AppFailure(zh('当前环境不支持跨站源搜索'));
   Future<SearchProgress> searchPoll(String id) =>
-      throw AppFailure('当前环境不支持跨站源搜索');
+      throw AppFailure(zh('当前环境不支持跨站源搜索'));
   Future<void> searchCancel(String id) async {}
   bool get supportsSourceManagement => false;
   Future<List<SourceModule>> modules() async => const [];
-  Future<ModuleStore> moduleIndex() async => throw AppFailure('当前环境不支持模块商店');
+  Future<ModuleStore> moduleIndex() async => throw AppFailure(zh('当前环境不支持模块商店'));
 
   /// 只攞內置模組索引（唔上網）：商店閘門經伺服器攞線上索引時，
   /// 用嚟補返內置清單。
@@ -203,11 +204,11 @@ abstract class AppRepository {
     String url = '',
     String indexed = '',
     bool bundled = false,
-  }) async => throw AppFailure('当前环境不支持安装模块');
+  }) async => throw AppFailure(zh('当前环境不支持安装模块'));
   Future<String> installModule(String token, {String origin = ''}) async =>
-      throw AppFailure('当前环境不支持安装模块');
+      throw AppFailure(zh('当前环境不支持安装模块'));
   Future<void> uninstallModule(String id) async =>
-      throw AppFailure('当前环境不支持卸载模块');
+      throw AppFailure(zh('当前环境不支持卸载模块'));
 
   /// 傳帳號模組密鑰（base64）俾核心解密加密派送的模組檔案；
   /// 空字串清除（登出）。預設環境唔支援時靜默忽略。
@@ -224,25 +225,25 @@ abstract class AppRepository {
       (await storage())['directory'] as String? ?? '';
   Future<({String path, String reason})> moveDownloads(
     String directory,
-  ) async => throw AppFailure('当前环境不支持迁移');
+  ) async => throw AppFailure(zh('当前环境不支持迁移'));
   Future<int> workLease(String id, String command) async => 0;
   Future<int> cacheBytes() async => 0;
-  Future<void> clearCache() async => throw AppFailure('当前环境不支持清理缓存');
-  Future<List<String>> deleteAllData() async => throw AppFailure('当前环境不支持删除数据');
+  Future<void> clearCache() async => throw AppFailure(zh('当前环境不支持清理缓存'));
+  Future<List<String>> deleteAllData() async => throw AppFailure(zh('当前环境不支持删除数据'));
   bool get supportsDownloads => false;
   Future<List<DownloadJob>> downloads() async => [];
   Future<int> enqueueDownloads(
     DramaDetail detail,
     List<Episode> episodes, {
     int quality = 0,
-  }) async => throw AppFailure('当前环境不支持下载');
+  }) async => throw AppFailure(zh('当前环境不支持下载'));
 
   /// 將已下載漫畫一話打包成 CBZ，回傳檔案路徑。
   Future<String> exportComicCBZ(String jobId) async =>
-      throw AppFailure('当前环境不支持导出');
+      throw AppFailure(zh('当前环境不支持导出'));
   Future<void> controlDownloads(String command, {String id = ''}) async {}
   Future<DownloadConversion> beginConversion(String id) async =>
-      throw AppFailure('当前环境不支持处理下载');
+      throw AppFailure(zh('当前环境不支持处理下载'));
   Future<void> finishConversion(String id, String result) async {}
   Future<DownloadBatchResult> controlDownloadBatch(
     String command,
@@ -282,7 +283,7 @@ abstract class AppRepository {
     String source,
     String command,
     Map<String, dynamic> payload,
-  ) async => throw AppFailure('当前版本不支持站源账号验证');
+  ) async => throw AppFailure(zh('当前版本不支持站源账号验证'));
 
   /// 掃碼登入（模組 manifest auth type='qr'）：三步直接對應模組
   /// JS 頂層 export authQr/authQrPoll/authQrCancel（Go 核心經
@@ -291,15 +292,15 @@ abstract class AppRepository {
   /// authQrPoll 回 {status, cookies?, account?, message?}；
   /// authQrCancel 取消未完成的掃碼（模組未導出時核心吞錯回 ok）。
   Future<Map<String, dynamic>> authQr(String source) async =>
-      throw AppFailure('当前版本不支持扫码登录');
+      throw AppFailure(zh('当前版本不支持扫码登录'));
   Future<Map<String, dynamic>> authQrPoll(
     String source,
     String token,
-  ) async => throw AppFailure('当前版本不支持扫码登录');
+  ) async => throw AppFailure(zh('当前版本不支持扫码登录'));
   Future<Map<String, dynamic>> authQrCancel(
     String source,
     String token,
-  ) async => throw AppFailure('当前版本不支持扫码登录');
+  ) async => throw AppFailure(zh('当前版本不支持扫码登录'));
 
   /// 拉取站源模組站方個人收藏列表的一頁（library 能力），供追劇
   /// 同步引擎逐頁拉齊後與本地收藏做 diff 合併。
@@ -307,7 +308,7 @@ abstract class AppRepository {
     String source, {
     String kind = 'favorites',
     int page = 1,
-  }) async => throw AppFailure('当前版本不支持收藏同步');
+  }) async => throw AppFailure(zh('当前版本不支持收藏同步'));
 
   /// 將本地收藏的新增/移除推送回站方（library 能力）。模組未實作
   /// 寫入時拋 code 為 library_write_unsupported 的 AppFailure，
@@ -317,7 +318,7 @@ abstract class AppRepository {
     Drama drama, {
     String kind = 'favorites',
     required bool add,
-  }) async => throw AppFailure('当前版本不支持收藏同步');
+  }) async => throw AppFailure(zh('当前版本不支持收藏同步'));
 
   /// 執行模組申報的詳情頁自訂動作（detailActions）：回
   /// {ok, message}，前端彈 snackbar。
@@ -325,7 +326,7 @@ abstract class AppRepository {
     String source,
     String actionId,
     Drama drama,
-  ) async => throw AppFailure('当前版本不支持此动作');
+  ) async => throw AppFailure(zh('当前版本不支持此动作'));
 
   /// 問同一模組攞同一番號嘅唔同版本（manifest
   /// sameCodeVersions 申報、模組導出 relatedVersions）：回
@@ -335,15 +336,15 @@ abstract class AppRepository {
 
   /// 拉取漫畫一章的頁圖清單（comic 能力），按閱讀次序。
   Future<List<ComicPage>> comicPages(Drama drama, Episode episode) async =>
-      throw AppFailure('当前版本不支持漫画阅读');
+      throw AppFailure(zh('当前版本不支持漫画阅读'));
 
   /// 拉取小說一章的正文段落（novel 能力），按閱讀次序。
   Future<NovelChapter> novelText(Drama drama, Episode episode) async =>
-      throw AppFailure('当前版本不支持小说阅读');
+      throw AppFailure(zh('当前版本不支持小说阅读'));
 
   /// 攞一頁漫畫圖（核心負責下載、還原同快取），回本地檔案路徑。
   Future<String> comicPageImage(Drama drama, ComicPage page) async =>
-      throw AppFailure('当前版本不支持漫画阅读');
+      throw AppFailure(zh('当前版本不支持漫画阅读'));
 
   /// 將前端 LocalStore 的模組設定值成份同步入核心，供模組經
   /// host.settings() 讀取。
@@ -353,14 +354,14 @@ abstract class AppRepository {
   Future<CaptchaAccount> captchaAccount(String source) async =>
       const CaptchaAccount();
   Future<CaptchaChallenge> captchaChallenge(String source) async =>
-      throw AppFailure('当前版本不支持滑块验证登录');
+      throw AppFailure(zh('当前版本不支持滑块验证登录'));
   Future<CaptchaAccount> captchaLogin(
     String source, {
     required String identifier,
     required String password,
     required String captchaId,
     required CaptchaTrack track,
-  }) async => throw AppFailure('当前版本不支持滑块验证登录');
+  }) async => throw AppFailure(zh('当前版本不支持滑块验证登录'));
   Future<CaptchaAccount> captchaLogout(String source) async =>
       const CaptchaAccount();
   Future<void> initialize();
@@ -394,7 +395,7 @@ abstract class AppRepository {
       plan = await fallback(plan);
     }
     if (plan.routeIndex != route) {
-      throw AppFailure('线路切换失败，换一条试试');
+      throw AppFailure(zh('线路切换失败，换一条试试'));
     }
     return plan;
   }
@@ -444,7 +445,7 @@ class NativeRepository extends AppRepository {
 
   void _adminPermission() {
     if (access != null && access!.locked) {
-      throw AppFailure('记录已锁定');
+      throw AppFailure(zh('记录已锁定'));
     }
   }
 
@@ -563,7 +564,7 @@ class NativeRepository extends AppRepository {
     required int durationMs,
   }) async {
     if (plan.local || plan.session.isEmpty || plan.danmakuId.isEmpty) {
-      throw AppFailure('本集暂不支持弹幕');
+      throw AppFailure(zh('本集暂不支持弹幕'));
     }
     return DanmakuPage.fromJson(
       await _read('danmaku', {
@@ -740,19 +741,19 @@ class NativeRepository extends AppRepository {
 
   void _authorize(String source, {bool download = false}) {
     if (!SourceSite.isAvailable(source)) {
-      throw AppFailure('当前版本不包含此站源');
+      throw AppFailure(zh('当前版本不包含此站源'));
     }
     if (access == null) return;
     if (access!.locked ||
         !access!.allowsSource(source) ||
         download && !access!.canDownload) {
-      throw AppFailure('没有此操作权限');
+      throw AppFailure(zh('没有此操作权限'));
     }
   }
 
   void _downloadPermission() {
     if (access != null && (access!.locked || !access!.canDownload)) {
-      throw AppFailure('记录已锁定，仅支持在线观看');
+      throw AppFailure(zh('记录已锁定，仅支持在线观看'));
     }
   }
 
@@ -1010,7 +1011,7 @@ class NativeRepository extends AppRepository {
 
   void _accountPermission() {
     if (access != null && access!.locked) {
-      throw AppFailure('记录已锁定');
+      throw AppFailure(zh('记录已锁定'));
     }
   }
 
@@ -1091,7 +1092,7 @@ class NativeRepository extends AppRepository {
                 'disconnect',
               }.contains(input['command']);
       final epoch = access?.profileEpoch;
-      if (!unrestricted && access?.locked == true) throw AppFailure('记录已锁定');
+      if (!unrestricted && access?.locked == true) throw AppFailure(zh('记录已锁定'));
       if ({
         'catalog',
         'cached',
@@ -1169,7 +1170,7 @@ class NativeRepository extends AppRepository {
       );
       if (response['ok'] != true) {
         throw AppFailure(
-          response['error'] as String? ?? '读取失败，请重试',
+          response['error'] as String? ?? zh('读取失败，请重试'),
           code: response['code'] as String? ?? '',
         );
       }
@@ -1181,7 +1182,7 @@ class NativeRepository extends AppRepository {
         if (action == 'workLease' && input['command'] == 'start') {
           await workLease(input['jobId'] as String, 'end');
         }
-        throw AppFailure('数据已变更，请重新操作');
+        throw AppFailure(zh('数据已变更，请重新操作'));
       }
       return data is Map ? Map<String, dynamic>.from(data) : {};
     } on AppFailure {
@@ -1206,7 +1207,7 @@ class NativeRepository extends AppRepository {
           }).catchError((Object _) => <String, dynamic>{}),
         );
       }
-      DiaryService.add('[Core] ${input['action']} 超时');
+      DiaryService.add(zh('[Core] ${input['action']} 超时'));
       throw AppFailure(
         const {
               'catalog',
@@ -1224,18 +1225,18 @@ class NativeRepository extends AppRepository {
               'resolve',
               'fallback',
             }.contains(input['action'])
-            ? '站源响应超时，请重试'
-            : '操作超时，请重试',
+            ? zh('站源响应超时，请重试')
+            : zh('操作超时，请重试'),
       );
     } catch (error) {
-      DiaryService.add('[Core] ${input['action']} 调用异常：$error');
+      DiaryService.add(zh('[Core] ${input['action']} 调用异常：$error'));
       final text = '$error';
       throw AppFailure(
         error is UnsupportedError ||
                 text.contains('Failed to load dynamic library') ||
                 text.contains('Failed to lookup symbol')
-            ? '本地核心加载失败，请使用完整安装包重新安装'
-            : '应用内部出错，请重试；反复出现时请带上日记反馈',
+            ? zh('本地核心加载失败，请使用完整安装包重新安装')
+            : zh('应用内部出错，请重试；反复出现时请带上日记反馈'),
       );
     }
   }
@@ -1509,7 +1510,7 @@ class NativeRepository extends AppRepository {
       'force': force,
     });
     final file = result['path'] as String? ?? '';
-    if (file.isEmpty) throw AppFailure('海报暂不可用');
+    if (file.isEmpty) throw AppFailure(zh('海报暂不可用'));
     if (result['heic'] != true) return _rememberCover(key, file);
     final converted = await _coverDecoder.convert(
       file,
@@ -1517,7 +1518,7 @@ class NativeRepository extends AppRepository {
       force: force,
     );
     _authorize(drama.source);
-    if (epoch != access?.profileEpoch) throw AppFailure('数据已变更，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure(zh('数据已变更，请重新操作'));
     return _rememberCover(key, converted);
   }
 
@@ -1587,7 +1588,7 @@ class NativeRepository extends AppRepository {
       'bands': page.bands,
     });
     final file = result['path'] as String? ?? '';
-    if (file.isEmpty) throw AppFailure('页面图片暂不可用');
+    if (file.isEmpty) throw AppFailure(zh('页面图片暂不可用'));
     _comicPaths.remove(key);
     _comicPaths[key] = file;
     if (_comicPaths.length > 5000) _comicPaths.remove(_comicPaths.keys.first);
@@ -1680,7 +1681,7 @@ class NativeRepository extends AppRepository {
     _authorize(detail.drama.source, download: true);
     final epoch = access?.profileEpoch;
     await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('数据已变更，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure(zh('数据已变更，请重新操作'));
     final result = await _call({
       'action': 'enqueueDownloads',
       'kind': SourceSite.byId(detail.drama.source).comic ? 'comic' : '',
@@ -1697,7 +1698,7 @@ class NativeRepository extends AppRepository {
   Future<String> exportComicCBZ(String jobId) async {
     final result = await _call({'action': 'exportComicCBZ', 'jobId': jobId});
     final file = result['path'] as String? ?? '';
-    if (file.isEmpty) throw AppFailure('导出失败，请重试');
+    if (file.isEmpty) throw AppFailure(zh('导出失败，请重试'));
     return file;
   }
 
@@ -1710,7 +1711,7 @@ class NativeRepository extends AppRepository {
     _authorize(detail.drama.source, download: true);
     final epoch = access?.profileEpoch;
     await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('数据已变更，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure(zh('数据已变更，请重新操作'));
     final result = await _call({
       'action': 'enqueueDownloads',
       'force': true,
@@ -1731,13 +1732,13 @@ class NativeRepository extends AppRepository {
   ) async {
     _downloadPermission();
     final epoch = access?.profileEpoch;
-    if (ids.isEmpty || ids.length > 500) throw AppFailure('每批请选择 1 至 500 个任务');
+    if (ids.isEmpty || ids.length > 500) throw AppFailure(zh('每批请选择 1 至 500 个任务'));
     final visible = (await downloads()).map((job) => job.id).toSet();
     if (ids.any((id) => !visible.contains(id))) {
-      throw AppFailure('部分任务已删除，请刷新');
+      throw AppFailure(zh('部分任务已删除，请刷新'));
     }
     if (command == 'resume') await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('数据已变更，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure(zh('数据已变更，请重新操作'));
     return DownloadBatchResult.fromJson(
       await _call({
         'action': 'controlDownloadBatch',

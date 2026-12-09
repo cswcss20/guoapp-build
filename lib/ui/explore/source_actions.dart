@@ -24,7 +24,7 @@ List<ChoiceGroup<String>> sourceGroups(
   final shortDrama = <ChoiceOption<String>>[];
   for (final source in sources) {
     if (!showAdult && source.adult) continue;
-    final option = ChoiceOption(source.id, source.displayName);
+    final option = ChoiceOption(source.id, zhContent(source.displayName));
     if (source.novel) {
       novel.add(option);
     } else if (source.image) {
@@ -140,7 +140,7 @@ Future<void> pickSource(
     if (!anchor.mounted) return;
     ScaffoldMessenger.maybeOf(
       anchor,
-    )?.showSnackBar(const SnackBar(content: Text('未能切换站源，请重试')));
+    )?.showSnackBar(SnackBar(content: Text(zh('未能切换站源，请重试'))));
   }
 }
 
