@@ -33,7 +33,9 @@ class _DownloadPickerPageState extends State<DownloadPickerPage> {
 
   List<Episode> get _episodes => widget.detail.episodes;
 
-  bool get _comic => SourceSite.byId(widget.detail.drama.source).comic;
+  bool get _comic =>
+      widget.detail.drama.comic ||
+      SourceSite.byId(widget.detail.drama.source).comic;
 
   String get _unit => _comic ? zh('话') : zh('集');
 

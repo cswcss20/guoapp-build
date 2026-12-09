@@ -374,7 +374,9 @@ class _DetailPageState extends State<DetailPage> {
     super.dispose();
   }
 
-  bool get _comic => SourceSite.byId(widget.drama.source).comic;
+  bool get _comic =>
+      widget.drama.comic ||
+      SourceSite.byId(widget.drama.source).comic;
 
   bool get _novel => SourceSite.byId(widget.drama.source).novel;
 

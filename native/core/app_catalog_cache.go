@@ -315,6 +315,12 @@ func MergeNativeDrama(previous, fresh LibraryDrama) LibraryDrama {
 	if !fresh.Folder {
 		fresh.Folder = previous.Folder
 	}
+	// Comic 同樣係導航性質（漫畫項目）：新資料未帶標記時沿用舊值，
+	// 否則合併後漫畫會變回播放器。詳情頁合併（nativeDetail）靠呢
+	// 度將目錄攞返嚟嘅標記帶入詳情數據。
+	if !fresh.Comic {
+		fresh.Comic = previous.Comic
+	}
 	if fresh.SeriesID == "" {
 		fresh.SeriesID = previous.SeriesID
 	}

@@ -80,6 +80,10 @@ type LibraryDrama struct {
 	// （經 catalogPage opts.folder 鑽入），不入詳情頁。NativeNormalize
 	// 逐欄抄寫，呢欄漏咗就會成個鑽入失效，唔可以唔抄。
 	Folder bool `json:"folder,omitempty"`
+	// Comic 由模組申報：此項目係漫畫（單部計，非站源級）。前端
+	// 詳情頁開漫畫閱讀器，下載時當漫畫任務。NativeNormalize
+	// 逐欄抄寫，MergeNativeDrama 合併時沿用舊值（同 Folder 一樣）。
+	Comic bool `json:"comic,omitempty"`
 	// SeriesID/SeriesTitle 由模組申報：同一系列（例如同一部劇嘅
 	// 多季）共用同一 SeriesID，前端搜尋結果合併顯示。語意同
 	// Drama.SeriesID。
@@ -271,7 +275,7 @@ func NativeNormalize(drama Drama) LibraryDrama {
 		Heat: drama.Heat, Views: drama.Views, OnlineDate: ProviderReleaseDate(drama.OnlineDate), Score: NativeDramaScore(drama.Score),
 		Tags: append([]string(nil), drama.Tags...), ReleaseStatus: drama.ReleaseStatus, Badge: drama.Badge, Badges: NativeBadges(drama.Badges),
 		Remark: drama.Remark, OpenAsSearch: drama.OpenAsSearch,
-		Folder: drama.Folder,
+		Folder: drama.Folder, Comic: drama.Comic,
 		SeriesID: drama.SeriesID, SeriesTitle: drama.SeriesTitle}
 }
 

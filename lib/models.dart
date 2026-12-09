@@ -626,6 +626,7 @@ class Drama {
     this.remark = '',
     this.openAsSearch = false,
     this.folder = false,
+    this.comic = false,
     this.seriesId = '',
     this.seriesTitle = '',
     this.seriesSeasons = 0,
@@ -663,6 +664,10 @@ class Drama {
   // 文件夾嘅 sourceId 慣例係 "folder:<id>"，app 剝走前綴傳 id
   // 俾模組。未申報時為 false。
   final bool folder;
+  // 模組申報的漫畫標記：呢部係漫畫，詳情頁開漫畫閱讀器（唔入
+  // 播放器），下載時當漫畫任務處理。同一模組可以同時有影片同
+  // 漫畫項目；未申報時為 false，沿用站源級 comic 設定。
+  final bool comic;
   // 模組申報的系列標識：同一系列（例如同一部劇嘅多季）共用同一
   // seriesId，搜尋結果會將同 seriesId 嘅項目合併成一張卡。
   // seriesTitle 係系列名（唔帶季數後綴），合併卡用佢做標題。
@@ -717,6 +722,7 @@ class Drama {
     remark: stringValue(json['remark']),
     openAsSearch: json['openAsSearch'] == true,
     folder: json['folder'] == true,
+    comic: json['comic'] == true,
     seriesId: stringValue(json['seriesId']),
     seriesTitle: stringValue(json['seriesTitle']),
     peers: [
@@ -746,6 +752,7 @@ class Drama {
     if (remark.isNotEmpty) 'remark': remark,
     if (openAsSearch) 'openAsSearch': true,
     if (folder) 'folder': true,
+    if (comic) 'comic': true,
     if (seriesId.isNotEmpty) 'seriesId': seriesId,
     if (seriesTitle.isNotEmpty) 'seriesTitle': seriesTitle,
   };
@@ -754,6 +761,7 @@ class Drama {
     String? title,
     String? cover,
     bool? folder,
+    bool? comic,
     int? seriesSeasons,
     List<Drama>? peers,
   }) =>
@@ -778,6 +786,7 @@ class Drama {
     remark: remark,
     openAsSearch: openAsSearch,
     folder: folder ?? this.folder,
+    comic: comic ?? this.comic,
     seriesId: seriesId,
     seriesTitle: seriesTitle,
     seriesSeasons: seriesSeasons ?? this.seriesSeasons,
@@ -828,6 +837,7 @@ class Drama {
       badges: fresh.badges.isEmpty ? badges : fresh.badges,
       remark: fresh.remark.isEmpty ? remark : fresh.remark,
       openAsSearch: fresh.openAsSearch || openAsSearch,
+      comic: fresh.comic || comic,
       seriesId: fresh.seriesId.isEmpty ? seriesId : fresh.seriesId,
       seriesTitle: fresh.seriesTitle.isEmpty ? seriesTitle : fresh.seriesTitle,
     );

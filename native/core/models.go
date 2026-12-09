@@ -65,6 +65,11 @@ type Drama struct {
 	// CatalogPageFiltered），不入詳情頁。文件夾嘅 sourceId 慣例係
 	// "folder:<id>"，app 剝走前綴傳 id 俾模組。未申報時為 false。
 	Folder bool `json:"folder,omitempty"`
+	// Comic 由模組在目錄／詳情項目上申報：呢部係漫畫，前端詳情頁
+	// 開漫畫閱讀器（唔入播放器），下載時當漫畫任務處理。同一模組
+	// 可以同時有影片同漫畫項目（例如 WebDAV：影片文件夾同漫畫書
+	// 文件夾並存）；未申報時為 false，沿用站源級 comic 設定。
+	Comic bool `json:"comic,omitempty"`
 	// SeriesID/SeriesTitle 由模組在目錄/搜尋項目上申報：同一系列
 	// （例如同一部劇嘅多季）共用同一 SeriesID，前端搜尋結果會將
 	// 同 SeriesID 嘅項目合併成一張卡（標題用 SeriesTitle，顯示

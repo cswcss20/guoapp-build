@@ -1713,7 +1713,11 @@ class NativeRepository extends AppRepository {
     if (epoch != access?.profileEpoch) throw AppFailure(zh('数据已变更，请重新操作'));
     final result = await _call({
       'action': 'enqueueDownloads',
-      'kind': SourceSite.byId(detail.drama.source).comic ? 'comic' : '',
+      'kind':
+          (detail.drama.comic ||
+              SourceSite.byId(detail.drama.source).comic)
+          ? 'comic'
+          : '',
       'drama': detail.drama.toJson(),
       'quality': quality,
       'entries': episodes
@@ -1762,7 +1766,11 @@ class NativeRepository extends AppRepository {
     final result = await _call({
       'action': 'enqueueDownloads',
       'force': true,
-      'kind': SourceSite.byId(detail.drama.source).comic ? 'comic' : '',
+      'kind':
+          (detail.drama.comic ||
+              SourceSite.byId(detail.drama.source).comic)
+          ? 'comic'
+          : '',
       'drama': detail.drama.toJson(),
       'quality': quality,
       'entries': episodes
