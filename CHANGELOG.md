@@ -2,6 +2,11 @@
 
 每个版本一节，标题为 `pubspec.yaml` 中的完整版本号。发布工作流会把对应一节写入 GitHub Release 说明。
 
+## 1.1.0+207
+
+- WebDAV 詳情頁演員頭像／tag 只顯示、唔可撳入去搜尋（WebDAV 演員／tag 嚟自 .nfo，搜尋係檔名對照，撳落去搜無意義）；頭像查詢改行 WebDAV 專用鏈 gfriends → TMDB，兩邊都冇就唔顯示頭像（首字佔位），DMM／ThePornDB／維基百科唔行，其他模組鏈不變；WebDAV 頭像快取獨立（`webdav:<名>`），唔同其他鏈共用。
+- WebDAV 上傳加 AList／OpenList API 備援：WebDAV PUT 先行，MKCOL 405 嗰陣先 PROPFIND 驗證目錄係咪真係存在（唔存在先轉 API，唔再一律當成功）；PUT 405／目錄唔存在就轉 AList API（登入取 token → `/api/fs/mkdir` 逐層開 folder → `PUT /api/fs/put` 傳檔，行返網頁上傳同一條路），所有網頁上傳到嘅盤都上傳到；伺服器唔係 AList／OpenList（登入失敗）就報返原本嘅 WebDAV 錯誤（開發快照，需在 Windows 上實測：PikPak 掛載上傳、本地硬碟上傳、WebDAV 頭像／tag 唔可撳、WebDAV 頭像唔再出錯圖）。
+
 ## 1.1.0+205
 
 - 補完 +203 繁簡殘留：日記頁 4 處、日記以外手選畫質標籤（線路名跟畫質選項）同合併行讀屏標籤包 `zh()`，彈幕狀態 9 句包 `zh()`；`zhContent()` 加「軟體→软件／紀錄→记录」詞組（雙向），簡體模式不再出「软体／纪录」（開發快照，需在 Windows 上實測兩個模式：日記頁、手選畫質、合併行讀屏、模組內容「軟體／紀錄」）。

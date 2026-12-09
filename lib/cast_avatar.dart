@@ -18,6 +18,10 @@ import 'local_store.dart';
 /// - 正常影視：TMDB person search（要設定入面有 TMDB API Key 或
 ///   Read Access Token 先行，兩種都接受）→ Wikipedia
 ///   （zh → ja → ko → en，免 key）
+/// - WebDAV（webdav: true）：gfriends → TMDB（有 key 先行），
+///   兩邊都冇就唔顯示頭像（首字佔位）。WebDAV 演員嚟自 .nfo，
+///   行正常鏈會撞名搵錯人（例：秋野千寻 → 《千与千寻》千尋）。
+///   WebDAV 鏈用獨立快取 key（`webdav:<名>`），唔同其他鏈共用。
 ///
 /// 快取以演員名為 key、兩條鏈共用：邊條鏈查到嘅相都啱用；
 /// 邊條鏈行就由每次呼叫決定。
@@ -52,17 +56,24 @@ class CastAvatarResolver {
   /// （gfriends → DMM → ThePornDB）；false 行正常影視鏈
   /// （TMDB → Wikipedia）。快取 key 只用演員名、兩鏈共用，
   /// 邊條鏈行由每次呼叫決定。
+  ///
+  /// [webdav]：WebDAV 站源傳 true，行 WebDAV 專用鏈
+  /// （gfriends → TMDB，冇就 null），其他鏈唔行；快取 key
+  /// 獨立（`webdav:<名>`），唔同上面兩條鏈共用——正常鏈查錯
+  /// 咗嘅相（正快取無過期）唔可以漏入 WebDAV。
   Future<String?> resolve(
     String rawName, {
     bool forceRefreshNegative = false,
     bool adult = false,
+    bool webdav = false,
   }) {
     final name = rawName.trim();
     if (name.isEmpty) return Future<String?>.value(null);
     // 佇列合併同負快取重查守衛按「名＋鏈」分開：同一演員
     // 喺限制級同正常內容出現時，兩條鏈各自查一次。
-    final key = adult ? 'adult:$name' : 'normal:$name';
-    final cached = store.castAvatarCached(name);
+    final key =
+        webdav ? 'webdav:$name' : adult ? 'adult:$name' : 'normal:$name';
+    final cached = store.castAvatarCached(name, webdav: webdav);
     if (cached != null && cached.isNotEmpty) {
       return Future<String?>.value(cached);
     }
@@ -73,7 +84,8 @@ class CastAvatarResolver {
       }
     }
     return _inFlight.putIfAbsent(key, () {
-      final task = _queue.then((_) => _resolve(name, adult: adult));
+      final task =
+          _queue.then((_) => _resolve(name, adult: adult, webdav: webdav));
       _queue = task.then(
         (_) => Future<void>.delayed(const Duration(milliseconds: 120)),
         onError: (_) {},
@@ -89,9 +101,18 @@ class CastAvatarResolver {
     });
   }
 
-  Future<String?> _resolve(String name, {required bool adult}) async {
+  Future<String?> _resolve(String name,
+      {required bool adult, bool webdav = false}) async {
     String? url;
-    if (adult) {
+    if (webdav) {
+      // WebDAV 專用鏈：gfriends → TMDB（有 key 先行），兩邊都
+      // 冇就 null（首字佔位）。DMM／ThePornDB／Wikipedia 唔行。
+      url = await _gfriends(name);
+      if (url == null) {
+        final tmdbKey = store.tmdbApiKey;
+        if (tmdbKey.isNotEmpty) url = await _tmdb(name, tmdbKey);
+      }
+    } else if (adult) {
       url = await _gfriends(name);
       url ??= await _dmm(name);
       final tpdbToken = store.theporndbToken;
@@ -106,7 +127,7 @@ class CastAvatarResolver {
     // 快取寫入失敗唔好丟失已經查到嘅相（亦唔好令成個
     // task 出錯，連累佇列同 widget 嘅 future）。
     try {
-      await store.cacheCastAvatar(name, url ?? '');
+      await store.cacheCastAvatar(name, url ?? '', webdav: webdav);
     } catch (_) {}
     return url;
   }

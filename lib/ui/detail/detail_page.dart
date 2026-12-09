@@ -757,12 +757,19 @@ class _DetailPageState extends State<DetailPage> {
     (_) => DownloadPickerPage(store: widget.store, detail: _detail),
   );
 
+  /// WebDAV 站源（模組 id "webdav"）：演員／tag 嚟自 .nfo，
+  /// 搜尋係檔名對照，撳入去搜尋無意義；頭像查詢亦行專用鏈。
+  bool _isWebdavSource(String sourceId) => sourceId == 'webdav';
+
   /// 撳演員：cast 帶 actor 參照（模組申報）→ 開該演員作品目錄；
   /// 冇 actor → 只搜該模組（同 tag 點擊一致嘅 scoped 搜尋）。
   void _openCast(Drama drama, CastMember member) {
     // MacCMS 搜唔到演員，演員列只顯示（_castSection 已唔包撳壓，
     // 呢度再兜底一次）。
     if (isMacCmsSource(widget.store, drama.source)) return;
+    // WebDAV 演員嚟自 .nfo，冇 actor 參照、搜尋又係檔名對照，
+    // 撳入去搜無意義，只顯示（同 MacCMS 一樣，呢度再兜底一次）。
+    if (_isWebdavSource(drama.source)) return;
     final ref = member.actor.trim();
     if (ref.isEmpty) {
       _openTag(drama, member.name);
@@ -1509,9 +1516,12 @@ class _DetailPageState extends State<DetailPage> {
   Widget? _tags(Drama drama, _Metrics m) {
     if (drama.tags.isEmpty) return null;
     final colors = Theme.of(context).colorScheme;
+    // WebDAV tag 嚟自 .nfo（genre＋演員名），搜尋係檔名對照，
+    // 撳落去搜無意義：只顯示，唔可撳（連長撳收藏都唔得）。
     final searchable =
         SourceSite.byId(drama.source).onlineSearch &&
-        widget.store.allowsSource(drama.source);
+        widget.store.allowsSource(drama.source) &&
+        !_isWebdavSource(drama.source);
     return ListenableBuilder(
       listenable: widget.store,
       builder: (context, _) => Wrap(
@@ -1819,9 +1829,12 @@ class _DetailPageState extends State<DetailPage> {
   Widget _castSection(DramaDetails details, _Metrics m) {
     final colors = Theme.of(context).colorScheme;
     final cast = details.cast;
-    // 頭像查詢鏈按站源 adult 旗標分流（限制級／正常影視）。
+    // 頭像查詢鏈按站源 adult 旗標分流（限制級／正常影視）；
+    // WebDAV 行專用鏈（gfriends → TMDB，冇就首字佔位）。
     final adult = SourceSite.isAdult(details.drama.source);
+    final webdav = _isWebdavSource(details.drama.source);
     // 影視庫（MacCMS）API 搜唔到演員，演員列只顯示、唔可撳。
+    // WebDAV 一樣：演員嚟自 .nfo，撳入去搜尋無意義，只顯示。
     final macCms = isMacCmsSource(widget.store, details.drama.source);
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
@@ -1873,6 +1886,7 @@ class _DetailPageState extends State<DetailPage> {
                                 member: member,
                                 store: widget.store,
                                 adult: adult,
+                                webdav: webdav,
                               ),
                             ),
                           ),
@@ -1901,8 +1915,8 @@ class _DetailPageState extends State<DetailPage> {
                         ],
                       ),
                     );
-                    // MacCMS 演員只顯示，唔包 InkWell（冇撳壓效果）。
-                    if (macCms) return content;
+                    // MacCMS／WebDAV 演員只顯示，唔包 InkWell（冇撳壓效果）。
+                    if (macCms || webdav) return content;
                     return Material(
                       type: MaterialType.transparency,
                       child: InkWell(

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -246,5 +247,196 @@ func TestWebDAVUploadNotConfigured(t *testing.T) {
 	video := webdavUploadTestJob(t, manager, "")
 	if _, err := manager.startWebDAVUpload(video.ID); err == nil || !strings.Contains(err.Error(), "WebDAV 模块设置") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// ---- AList / OpenList fallback tests ----
+
+// alistFallbackTestServer：扮一個 WebDAV 寫入被拒（405）嘅 AList。
+// mkcolStatus／putStatus 控制 WebDAV 嗰邊；propfindStatus 控制
+// PROPFIND 回覆（目錄係咪存在）；loginOK 控制 /api/auth/login。
+type alistFallbackTestServer struct {
+	mu             sync.Mutex
+	mkcolStatus    int
+	propfindStatus int
+	putStatus      int
+	loginOK        bool
+	mkcols         []string
+	propfinds      []string
+	webdavPuts     []string
+	mkdirPaths     []string
+	alistPuts      []string
+	alistPutSize   map[string]int64
+	alistAuth      []string
+	loginCalls     int
+}
+
+func (s *alistFallbackTestServer) handler(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case r.Method == "POST" && r.URL.Path == "/api/auth/login":
+		s.loginCalls++
+		if !s.loginOK {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":401,"message":"password is incorrect","data":null}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":200,"message":"success","data":{"token":"tok-123"}}`))
+	case r.Method == "POST" && r.URL.Path == "/api/fs/mkdir":
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(body, &req)
+		s.mkdirPaths = append(s.mkdirPaths, req.Path)
+		_, _ = w.Write([]byte(`{"code":200,"message":"success","data":null}`))
+	case r.Method == "PUT" && r.URL.Path == "/api/fs/put":
+		s.alistAuth = append(s.alistAuth, r.Header.Get("Authorization"))
+		body, _ := io.ReadAll(r.Body)
+		if s.alistPutSize == nil {
+			s.alistPutSize = map[string]int64{}
+		}
+		fp := r.Header.Get("File-Path")
+		s.alistPuts = append(s.alistPuts, fp)
+		s.alistPutSize[fp] = int64(len(body))
+		_, _ = w.Write([]byte(`{"code":200,"message":"success","data":null}`))
+	case r.Method == "MKCOL":
+		s.mkcols = append(s.mkcols, r.URL.Path)
+		w.WriteHeader(s.mkcolStatus)
+	case r.Method == "PROPFIND":
+		s.propfinds = append(s.propfinds, r.URL.Path)
+		w.WriteHeader(s.propfindStatus)
+	case r.Method == "PUT":
+		body, _ := io.ReadAll(r.Body)
+		_ = body
+		s.webdavPuts = append(s.webdavPuts, r.URL.Path)
+		w.WriteHeader(s.putStatus)
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func alistFallbackManager(t *testing.T, srv *alistFallbackTestServer) *nativeDownloads {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(srv.handler))
+	t.Cleanup(server.Close)
+	return webdavUploadTestManager(t, server.URL)
+}
+
+func TestWebDAVUploadAlistFallbackOnMkcol405(t *testing.T) {
+	srv := &alistFallbackTestServer{mkcolStatus: 405, propfindStatus: 404, putStatus: 405, loginOK: true}
+	manager := alistFallbackManager(t, srv)
+	video := webdavUploadTestJob(t, manager, "")
+	id, err := manager.startWebDAVUpload(video.ID)
+	if err != nil {
+		t.Fatalf("start upload: %v", err)
+	}
+	status := webdavWaitDone(t, manager, id)
+	if state, _ := status["state"].(string); state != "done" {
+		t.Fatalf("state = %v (%v)", status["state"], status["error"])
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if len(srv.webdavPuts) != 0 {
+		t.Fatalf("webdavPuts = %v, want none (should fall back)", srv.webdavPuts)
+	}
+	if len(srv.mkdirPaths) != 1 || srv.mkdirPaths[0] != "/up" {
+		t.Fatalf("mkdirPaths = %v, want [/up]", srv.mkdirPaths)
+	}
+	wantFilePath := webdavEncodePath("/up/測試劇 第01集.mp4")
+	if len(srv.alistPuts) != 1 || srv.alistPuts[0] != wantFilePath {
+		t.Fatalf("alistPuts = %v, want [%s]", srv.alistPuts, wantFilePath)
+	}
+	if srv.alistPutSize[wantFilePath] != 5 {
+		t.Fatalf("alistPutSize = %v", srv.alistPutSize)
+	}
+	if len(srv.alistAuth) != 1 || srv.alistAuth[0] != "tok-123" {
+		t.Fatalf("alistAuth = %v, want [tok-123]", srv.alistAuth)
+	}
+}
+
+func TestWebDAVUploadMkcol405DirExists(t *testing.T) {
+	// MKCOL 405 但 PROPFIND 話目錄存在：行返 WebDAV PUT，唔跌落 AList。
+	srv := &alistFallbackTestServer{mkcolStatus: 405, propfindStatus: 200, putStatus: 201, loginOK: true}
+	manager := alistFallbackManager(t, srv)
+	video := webdavUploadTestJob(t, manager, "")
+	id, err := manager.startWebDAVUpload(video.ID)
+	if err != nil {
+		t.Fatalf("start upload: %v", err)
+	}
+	status := webdavWaitDone(t, manager, id)
+	if state, _ := status["state"].(string); state != "done" {
+		t.Fatalf("state = %v (%v)", status["state"], status["error"])
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if len(srv.webdavPuts) != 1 || srv.webdavPuts[0] != "/up/測試劇 第01集.mp4" {
+		t.Fatalf("webdavPuts = %v", srv.webdavPuts)
+	}
+	if len(srv.alistPuts) != 0 || srv.loginCalls != 0 {
+		t.Fatalf("unexpected AList use: puts=%v loginCalls=%d", srv.alistPuts, srv.loginCalls)
+	}
+}
+
+func TestWebDAVUploadAlistFallbackOnPut405(t *testing.T) {
+	// MKCOL 得、PUT 405：嗰個檔轉 AList API 傳。
+	srv := &alistFallbackTestServer{mkcolStatus: 201, propfindStatus: 404, putStatus: 405, loginOK: true}
+	manager := alistFallbackManager(t, srv)
+	video := webdavUploadTestJob(t, manager, "")
+	id, err := manager.startWebDAVUpload(video.ID)
+	if err != nil {
+		t.Fatalf("start upload: %v", err)
+	}
+	status := webdavWaitDone(t, manager, id)
+	if state, _ := status["state"].(string); state != "done" {
+		t.Fatalf("state = %v (%v)", status["state"], status["error"])
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if len(srv.webdavPuts) != 1 {
+		t.Fatalf("webdavPuts = %v, want 1 failed attempt", srv.webdavPuts)
+	}
+	wantFilePath := webdavEncodePath("/up/測試劇 第01集.mp4")
+	if len(srv.alistPuts) != 1 || srv.alistPuts[0] != wantFilePath {
+		t.Fatalf("alistPuts = %v, want [%s]", srv.alistPuts, wantFilePath)
+	}
+}
+
+func TestWebDAVUploadAlistFallbackLoginFails(t *testing.T) {
+	// 唔係 AList（登入失敗）：報返原本嘅 WebDAV 錯誤，唔提 AList。
+	srv := &alistFallbackTestServer{mkcolStatus: 405, propfindStatus: 404, putStatus: 405, loginOK: false}
+	manager := alistFallbackManager(t, srv)
+	video := webdavUploadTestJob(t, manager, "")
+	id, err := manager.startWebDAVUpload(video.ID)
+	if err != nil {
+		t.Fatalf("start upload: %v", err)
+	}
+	status := webdavWaitDone(t, manager, id)
+	if state, _ := status["state"].(string); state != "failed" {
+		t.Fatalf("state = %v, want failed", status["state"])
+	}
+	got, _ := status["error"].(string)
+	if got != "WebDAV 创建文件夹失败：HTTP 405" {
+		t.Fatalf("error = %q, want original WebDAV 405 error", got)
+	}
+}
+
+func TestWebDAVUploadAlistFallbackPutLoginFails(t *testing.T) {
+	srv := &alistFallbackTestServer{mkcolStatus: 201, propfindStatus: 404, putStatus: 405, loginOK: false}
+	manager := alistFallbackManager(t, srv)
+	video := webdavUploadTestJob(t, manager, "")
+	id, err := manager.startWebDAVUpload(video.ID)
+	if err != nil {
+		t.Fatalf("start upload: %v", err)
+	}
+	status := webdavWaitDone(t, manager, id)
+	if state, _ := status["state"].(string); state != "failed" {
+		t.Fatalf("state = %v, want failed", status["state"])
+	}
+	got, _ := status["error"].(string)
+	if got != "WebDAV 上传失败：HTTP 405" {
+		t.Fatalf("error = %q, want original WebDAV 405 error", got)
 	}
 }

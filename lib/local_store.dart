@@ -898,7 +898,15 @@ class LocalStore extends ChangeNotifier {
   /// `@<epochMs>`，7 日後過期自動重查——之前存空字串永久
   /// 有效，網絡失敗一次／未入 key 時查過就永遠出佔位圖。
   /// 裝置本地、唔同步，上限 500 條，超出淘汰最舊。
+  /// [webdav]：WebDAV 專用鏈用獨立 key（`webdav:<名>`），唔同
+  /// 其他鏈共用——正常鏈查錯咗嘅相（正快取無過期）唔可以漏入
+  /// WebDAV；WebDAV 查到嘅相亦唔寫入共用 key。
   static const _castAvatarNegativeTtl = Duration(days: 7);
+
+  static String _castAvatarCacheKey(String name, {bool webdav = false}) {
+    final key = name.trim();
+    return webdav ? 'webdav:$key' : key;
+  }
 
   Map<String, String> get _castAvatarCache =>
       switch (_settings['castAvatarCache']) {
@@ -914,8 +922,8 @@ class LocalStore extends ChangeNotifier {
       value.isEmpty || value.startsWith('@');
 
   /// 未查過（或負快取已過期）回 null；查過冇回空字串；有回 URL。
-  String? castAvatarCached(String name) {
-    final value = _castAvatarCache[name.trim()];
+  String? castAvatarCached(String name, {bool webdav = false}) {
+    final value = _castAvatarCache[_castAvatarCacheKey(name, webdav: webdav)];
     if (value == null) return null;
     if (!value.startsWith('@')) {
       // 舊版空字串負快取：當已過期，畀佢重查一次。
@@ -927,9 +935,10 @@ class LocalStore extends ChangeNotifier {
     return age < _castAvatarNegativeTtl.inMilliseconds ? '' : null;
   }
 
-  Future<void> cacheCastAvatar(String name, String url) {
-    final key = name.trim();
-    if (key.isEmpty) return Future<void>.value();
+  Future<void> cacheCastAvatar(String name, String url,
+      {bool webdav = false}) {
+    if (name.trim().isEmpty) return Future<void>.value();
+    final key = _castAvatarCacheKey(name, webdav: webdav);
     final value = url.isEmpty
         ? '@${DateTime.now().millisecondsSinceEpoch}'
         : url;

@@ -27,6 +27,10 @@ import (
 // Digest 驗證不支援（同模組一樣，只做 HTTP Basic）。
 // 上傳喺背景 goroutine 做（大檔案隨時超過橋接 70 秒上限），Dart
 // 側經 start + status 輪詢進度，cancel 隨時取消。
+// WebDAV 寫入被拒（405）時改行 AList／OpenList API（見
+// app_webdav_alist.go）：MKCOL 405 先 PROPFIND 驗證目錄係咪真係
+// 存在，唔存在／PUT 405 就轉 AList API；伺服器唔係 AList／
+// OpenList（登入失敗）就報返原本嘅 WebDAV 錯誤。
 
 const webdavUploadModuleID = "webdav"
 
@@ -265,15 +269,69 @@ func (manager *nativeDownloads) uploadFiles(ctx context.Context, client *http.Cl
 		return errors.New("没有可以上传的文件")
 	}
 	// 先建齊目標文件夾（漫畫要 uploadPath/書名/話數三層，影片一層）。
+	// MKCOL 405＋目錄唔存在 → 轉 AList API；伺服器唔係 AList／
+	// OpenList 就報返原本嘅 WebDAV 405 錯誤。
+	useAlist := false
+	var origErr error
 	if err := webdavEnsureDir(ctx, client, cfg, path.Dir(upload.files[0].remotePath)); err != nil {
-		return err
+		if errors.Is(err, errWebdavNeedsAlist) {
+			useAlist = true
+			origErr = errors.New("WebDAV 创建文件夹失败：HTTP 405")
+		} else {
+			return err
+		}
+	}
+	alist := &alistUploader{client: client, cfg: cfg}
+	alistReady := false
+	// switchToAlist：第一次轉 AList API 嗰陣，經 API 逐層開好
+	// 目標文件夾（容忍已存在）。登入失敗（唔係 AList／OpenList）
+	// 回 errAlistNotAvailable，等上層報返原本嘅 WebDAV 錯誤。
+	switchToAlist := func() error {
+		if alistReady {
+			return nil
+		}
+		if err := alist.ensureDir(ctx, alistUploadDir(upload)); err != nil {
+			return err
+		}
+		alistReady = true
+		return nil
+	}
+	// putOne：傳一個檔。WebDAV PUT 405 就即場轉 AList API
+	// （之後嘅檔都行 AList，唔使逐個再試 PUT 405）。
+	putOne := func(file *webdavUploadFile) error {
+		if useAlist {
+			return alist.putFile(ctx, file, upload)
+		}
+		if err := webdavPutFile(ctx, client, cfg, file, upload); err != nil {
+			if !errors.Is(err, errWebdavNeedsAlist) {
+				return err
+			}
+			useAlist = true
+			origErr = errors.New("WebDAV 上传失败：HTTP 405")
+			if err := switchToAlist(); err != nil {
+				return err
+			}
+			return alist.putFile(ctx, file, upload)
+		}
+		return nil
 	}
 	for i := range upload.files {
 		if err := ctx.Err(); err != nil {
 			return errors.New("上传已取消")
 		}
 		file := &upload.files[i]
-		if err := webdavPutFile(ctx, client, cfg, file, upload); err != nil {
+		if useAlist {
+			if err := switchToAlist(); err != nil {
+				if errors.Is(err, errAlistNotAvailable) {
+					return origErr
+				}
+				return err
+			}
+		}
+		if err := putOne(file); err != nil {
+			if errors.Is(err, errAlistNotAvailable) {
+				return origErr
+			}
 			return err
 		}
 		upload.mu.Lock()
@@ -318,7 +376,9 @@ func (manager *nativeDownloads) cancelWebDAVUpload(id string) error {
 	return nil
 }
 
-// webdavEnsureDir：由根逐層 MKCOL（405 = 已存在，唔係錯）。
+// webdavEnsureDir：由根逐層 MKCOL。405 唔直接當成功：先
+// PROPFIND 驗證目錄係咪真係存在，存在先當成功；唔存在就回
+// errWebdavNeedsAlist，等上層轉 AList API。
 func webdavEnsureDir(ctx context.Context, client *http.Client, cfg webdavUploadConfig, dir string) error {
 	dir = webdavNormalizePath(dir)
 	if dir == "/" {
@@ -353,8 +413,16 @@ func webdavMkcol(ctx context.Context, client *http.Client, cfg webdavUploadConfi
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, resp.Body)
 	switch resp.StatusCode {
-	case http.StatusCreated, http.StatusMethodNotAllowed:
+	case http.StatusCreated:
 		return nil
+	case http.StatusMethodNotAllowed:
+		// 405 未必係「已存在」：有啲盤（例如 PikPak 掛載）係
+		// 拒寫先回 405。PROPFIND 驗證目錄真係存在先當成功，
+		// 否則回信號等上層轉 AList API。
+		if webdavDirExists(ctx, client, cfg, dir) {
+			return nil
+		}
+		return errWebdavNeedsAlist
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Errorf("WebDAV 服务器拒绝访问（%d），请检查用户名和密码", resp.StatusCode)
 	case http.StatusConflict:
@@ -362,6 +430,27 @@ func webdavMkcol(ctx context.Context, client *http.Client, cfg webdavUploadConfi
 	default:
 		return fmt.Errorf("WebDAV 创建文件夹失败：HTTP %d", resp.StatusCode)
 	}
+}
+
+// webdavDirExists：PROPFIND 問目錄係咪存在（200／207 當存在；
+// 404／其他一律當唔存在，等上層轉 AList API 再試）。
+func webdavDirExists(ctx context.Context, client *http.Client, cfg webdavUploadConfig, dir string) bool {
+	req, err := http.NewRequestWithContext(ctx, "PROPFIND", webdavURL(cfg.server, dir), nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Depth", "0")
+	if cfg.username != "" {
+		req.SetBasicAuth(cfg.username, cfg.password)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode == http.StatusOK || resp.StatusCode == 207
 }
 
 type webdavProgressReader struct {
@@ -380,21 +469,21 @@ func (r *webdavProgressReader) Read(p []byte) (int, error) {
 }
 
 func webdavPutFile(ctx context.Context, client *http.Client, cfg webdavUploadConfig, file *webdavUploadFile, upload *webdavUpload) error {
-	f, err := os.Open(file.localPath)
+	f, err := openWebDAVUploadFile(file)
 	if err != nil {
-		return errors.New("本地文件无法读取，请重新下载")
+		return err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
-		return errors.New("本地文件缺失或不完整，请重新下载")
+	size, err := webdavUploadFileSize(f)
+	if err != nil {
+		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, webdavURL(cfg.server, file.remotePath),
 		&webdavProgressReader{reader: f, upload: upload})
 	if err != nil {
 		return err
 	}
-	req.ContentLength = info.Size()
+	req.ContentLength = size
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	if cfg.username != "" {
@@ -409,6 +498,10 @@ func webdavPutFile(ctx context.Context, client *http.Client, cfg webdavUploadCon
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusCreated, http.StatusNoContent:
 		return nil
+	case http.StatusMethodNotAllowed:
+		// 405 = 伺服器拒寫（例如 PikPak 掛載）：回信號等上層
+		// 轉 AList API，唔好直接報錯。
+		return errWebdavNeedsAlist
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Errorf("WebDAV 服务器拒绝访问（%d），请检查用户名和密码", resp.StatusCode)
 	case http.StatusConflict:

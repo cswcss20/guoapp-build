@@ -247,6 +247,7 @@ class _CastAvatar extends StatefulWidget {
     required this.member,
     required this.store,
     this.adult = false,
+    this.webdav = false,
   });
 
   final CastMember member;
@@ -256,6 +257,10 @@ class _CastAvatar extends StatefulWidget {
   /// （限制級行 gfriends → DMM → ThePornDB，正常行
   /// TMDB → Wikipedia）。
   final bool adult;
+
+  /// WebDAV 站源：行 WebDAV 專用鏈（gfriends → TMDB，
+  /// 冇就首字佔位），DMM／ThePornDB／Wikipedia 唔行。
+  final bool webdav;
 
   @override
   State<_CastAvatar> createState() => _CastAvatarState();
@@ -275,7 +280,8 @@ class _CastAvatarState extends State<_CastAvatar> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.member.name != widget.member.name ||
         oldWidget.member.avatar != widget.member.avatar ||
-        oldWidget.adult != widget.adult) {
+        oldWidget.adult != widget.adult ||
+        oldWidget.webdav != widget.webdav) {
       _load();
     }
   }
@@ -286,7 +292,8 @@ class _CastAvatarState extends State<_CastAvatar> {
       _url = member.avatar;
       return;
     }
-    final cached = widget.store.castAvatarCached(member.name);
+    final cached = widget.store
+        .castAvatarCached(member.name, webdav: widget.webdav);
     if (cached != null && cached.isNotEmpty) {
       _url = cached;
       return;
@@ -299,6 +306,7 @@ class _CastAvatarState extends State<_CastAvatar> {
           member.name,
           forceRefreshNegative: true,
           adult: widget.adult,
+          webdav: widget.webdav,
         )
         .then((url) {
           if (mounted && url != null) setState(() => _url = url);
