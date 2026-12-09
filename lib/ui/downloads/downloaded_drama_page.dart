@@ -945,7 +945,7 @@ class _FillDialog extends StatelessWidget {
         content = Text(zh('${snapshot.error}'));
         actions = [_button(context, '关闭')];
       } else if (plan == null) {
-        content = const Row(
+        content = Row(
           spacing: 16,
           children: [
             SizedBox.square(
