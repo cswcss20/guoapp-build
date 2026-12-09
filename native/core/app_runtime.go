@@ -84,6 +84,10 @@ type LibraryDrama struct {
 	// 詳情頁開漫畫閱讀器，下載時當漫畫任務。NativeNormalize
 	// 逐欄抄寫，MergeNativeDrama 合併時沿用舊值（同 Folder 一樣）。
 	Comic bool `json:"comic,omitempty"`
+	// Novel 由模組申報：此項目係小說（單部計，非站源級）。前端
+	// 詳情頁開小說閱讀器。NativeNormalize 逐欄抄寫，
+	// MergeNativeDrama 合併時沿用舊值（同 Comic 一樣）。
+	Novel bool `json:"novel,omitempty"`
 	// SeriesID/SeriesTitle 由模組申報：同一系列（例如同一部劇嘅
 	// 多季）共用同一 SeriesID，前端搜尋結果合併顯示。語意同
 	// Drama.SeriesID。
@@ -178,6 +182,10 @@ type nativePlan struct {
 	Session         string            `json:"session,omitempty"`
 	RouteIndex      int               `json:"routeIndex"`
 	RouteCount      int               `json:"routeCount"`
+	// Subtitles 已下載嘅外掛字幕（label＋本地檔路徑）：模組在
+	// resolveMedia 申報 subtitles，app 解析播放嗰陣下載；前端
+	// 經 SubtitleTrack.uri 載入。未申報時為空。
+	Subtitles []nativeSubtitle `json:"subtitles,omitempty"`
 	// Verify 非空表示这一集要先用隐藏浏览器完成验证；值是 browser:// 后面的
 	// 短链地址。前端拿到后走验证，再把落地地址写回分集重新解析。
 	Verify string `json:"verify,omitempty"`
@@ -206,6 +214,7 @@ type nativeEngine struct {
 	catalogSaveError    error
 	covers              *nativeCoverCache
 	comics              *nativeComicCache
+	subtitles           *nativeSubtitleCache
 	stream              *nativeStreamServer
 	cast                nativeCast
 	playbacks           map[string]nativePlaybackChoice
@@ -275,7 +284,7 @@ func NativeNormalize(drama Drama) LibraryDrama {
 		Heat: drama.Heat, Views: drama.Views, OnlineDate: ProviderReleaseDate(drama.OnlineDate), Score: NativeDramaScore(drama.Score),
 		Tags: append([]string(nil), drama.Tags...), ReleaseStatus: drama.ReleaseStatus, Badge: drama.Badge, Badges: NativeBadges(drama.Badges),
 		Remark: drama.Remark, OpenAsSearch: drama.OpenAsSearch,
-		Folder: drama.Folder, Comic: drama.Comic,
+		Folder: drama.Folder, Comic: drama.Comic, Novel: drama.Novel,
 		SeriesID: drama.SeriesID, SeriesTitle: drama.SeriesTitle}
 }
 
@@ -379,6 +388,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	engine.loadCatalogCache()
 	engine.covers = newNativeCoverCache(cache, d)
 	engine.comics = newNativeComicCache(cache, d)
+	engine.subtitles = newNativeSubtitleCache(cache, d)
 	engine.downloads = newNativeDownloads(engine)
 	return engine, nil
 }
@@ -645,6 +655,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.nativeComicPages(ctx, input)
 	case "novelText":
 		return engine.nativeNovelText(ctx, input)
+	case "downloadEpubFile":
+		return engine.nativeDownloadEpubFile(ctx, input)
 	case "comicPage":
 		return engine.nativeComicPage(ctx, input)
 	case "seasons":

@@ -153,11 +153,19 @@ type jsMedia struct {
 	Label       string         `json:"label"`
 	DurationMS  int64          `json:"durationMs"`
 	Variants    []jsMedia      `json:"variants"`
+	// Subtitles 外掛字幕契約：模組在 resolveMedia 回傳
+	// subtitles: [{label, url}]，label 係顯示名（例如「中文」、
+	// 「English」，同一集內唔好重複），url 係字幕檔地址
+	//（http/https，唔帶 userinfo）。只接受 .srt／.ass，其他
+	// 格式 app 會跳過。授權由模組 mediaAuthorization 提供
+	//（URL 命中 mediaAuthPaths 時），唔寫入 URL。
+	Subtitles []MediaSubtitle `json:"subtitles"`
 }
 
 func (media jsMedia) providerMedia() ProviderMedia {
 	converted := ProviderMedia{URL: media.URL, Referer: media.Referer, Playlist: media.Playlist, Quality: media.Quality, Label: media.Label,
-		HLSKey: media.HLSKey, CENCKey: media.CENCKey, Duration: time.Duration(media.DurationMS) * time.Millisecond}
+		HLSKey: media.HLSKey, CENCKey: media.CENCKey, Duration: time.Duration(media.DurationMS) * time.Millisecond,
+		Subtitles: append([]MediaSubtitle(nil), media.Subtitles...)}
 	if credentials := media.Credentials; credentials != nil {
 		converted.Credentials = &MediaCredentials{Cookie: credentials.Cookie, Origin: credentials.Origin,
 			Referer: credentials.Referer, UserAgent: credentials.UserAgent, OmitFetchMetadata: credentials.OmitFetchMetadata}
@@ -173,7 +181,8 @@ func (media jsMedia) providerMedia() ProviderMedia {
 
 func moduleMedia(media ProviderMedia) jsMedia {
 	converted := jsMedia{URL: media.URL, Referer: media.Referer, Playlist: media.Playlist, Quality: media.Quality, Label: media.Label,
-		HLSKey: media.HLSKey, CENCKey: media.CENCKey, DurationMS: media.Duration.Milliseconds()}
+		HLSKey: media.HLSKey, CENCKey: media.CENCKey, DurationMS: media.Duration.Milliseconds(),
+		Subtitles: append([]MediaSubtitle(nil), media.Subtitles...)}
 	if credentials := media.Credentials; credentials != nil {
 		converted.Credentials = &jsCredentials{Cookie: credentials.Cookie, Origin: credentials.Origin,
 			Referer: credentials.Referer, UserAgent: credentials.UserAgent, OmitFetchMetadata: credentials.OmitFetchMetadata}

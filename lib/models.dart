@@ -627,6 +627,7 @@ class Drama {
     this.openAsSearch = false,
     this.folder = false,
     this.comic = false,
+    this.novel = false,
     this.seriesId = '',
     this.seriesTitle = '',
     this.seriesSeasons = 0,
@@ -668,6 +669,10 @@ class Drama {
   // 播放器），下載時當漫畫任務處理。同一模組可以同時有影片同
   // 漫畫項目；未申報時為 false，沿用站源級 comic 設定。
   final bool comic;
+  // 模組申報的小說標記：呢部係小說，詳情頁開小說閱讀器（唔入
+  // 播放器）。同一模組可以同時有影片同小說項目；未申報時為
+  // false，沿用站源級 novel 設定。
+  final bool novel;
   // 模組申報的系列標識：同一系列（例如同一部劇嘅多季）共用同一
   // seriesId，搜尋結果會將同 seriesId 嘅項目合併成一張卡。
   // seriesTitle 係系列名（唔帶季數後綴），合併卡用佢做標題。
@@ -723,6 +728,7 @@ class Drama {
     openAsSearch: json['openAsSearch'] == true,
     folder: json['folder'] == true,
     comic: json['comic'] == true,
+    novel: json['novel'] == true,
     seriesId: stringValue(json['seriesId']),
     seriesTitle: stringValue(json['seriesTitle']),
     peers: [
@@ -753,6 +759,7 @@ class Drama {
     if (openAsSearch) 'openAsSearch': true,
     if (folder) 'folder': true,
     if (comic) 'comic': true,
+    if (novel) 'novel': true,
     if (seriesId.isNotEmpty) 'seriesId': seriesId,
     if (seriesTitle.isNotEmpty) 'seriesTitle': seriesTitle,
   };
@@ -762,6 +769,7 @@ class Drama {
     String? cover,
     bool? folder,
     bool? comic,
+    bool? novel,
     int? seriesSeasons,
     List<Drama>? peers,
   }) =>
@@ -787,6 +795,7 @@ class Drama {
     openAsSearch: openAsSearch,
     folder: folder ?? this.folder,
     comic: comic ?? this.comic,
+    novel: novel ?? this.novel,
     seriesId: seriesId,
     seriesTitle: seriesTitle,
     seriesSeasons: seriesSeasons ?? this.seriesSeasons,
@@ -838,6 +847,7 @@ class Drama {
       remark: fresh.remark.isEmpty ? remark : fresh.remark,
       openAsSearch: fresh.openAsSearch || openAsSearch,
       comic: fresh.comic || comic,
+      novel: fresh.novel || novel,
       seriesId: fresh.seriesId.isEmpty ? seriesId : fresh.seriesId,
       seriesTitle: fresh.seriesTitle.isEmpty ? seriesTitle : fresh.seriesTitle,
     );
@@ -918,6 +928,13 @@ class Episode {
   bool get named {
     final text = title.trim();
     return text.isNotEmpty && !_numbered.hasMatch(text);
+  }
+
+  /// 章節檔案地址（videoUrl 否則 pageUrl）：EPUB 小說用佢判斷
+  /// 係咪 .epub 檔；普通小說章節就係空字串。
+  String get fileUrl {
+    final url = stringValue(raw['videoUrl']);
+    return url.isNotEmpty ? url : stringValue(raw['pageUrl']);
   }
 
   String get label => named ? title.trim() : '第 $number 集';
@@ -1130,6 +1147,22 @@ class SearchProgress {
   );
 }
 
+/// 一條已下載嘅外掛字幕：label 顯示名（例如「中文」），path 係
+/// app 快取入面嘅本地檔路徑（.srt／.ass）。模組喺 resolveMedia
+/// 申報 subtitles，Go 側解析播放嗰陣下載；播放器經
+/// SubtitleTrack.uri 載入，喺原有字幕選單入面一齊揀。
+class ExternalSubtitle {
+  const ExternalSubtitle({required this.label, required this.path});
+  final String label;
+  final String path;
+
+  factory ExternalSubtitle.fromJson(Map<String, dynamic> json) =>
+      ExternalSubtitle(
+        label: stringValue(json['label']),
+        path: stringValue(json['path']),
+      );
+}
+
 class PlaybackPlan {
   const PlaybackPlan({
     required this.url,
@@ -1147,6 +1180,7 @@ class PlaybackPlan {
     this.routeCount = 1,
     this.local = false,
     this.verify = '',
+    this.subtitles = const [],
   });
   final String url;
   final Map<String, String> headers;
@@ -1165,6 +1199,9 @@ class PlaybackPlan {
 
   /// 非空表示这一集要先用浏览器完成验证；值是 browser:// 后面的短链地址。
   final String verify;
+
+  /// 已下載嘅外掛字幕（label＋本地檔路徑）：未申報時為空。
+  final List<ExternalSubtitle> subtitles;
   bool get hasAlternative => session.isNotEmpty && routeIndex + 1 < routeCount;
   factory PlaybackPlan.fromJson(Map<String, dynamic> json) => PlaybackPlan(
     url: json['url'] as String? ?? '',
@@ -1189,6 +1226,11 @@ class PlaybackPlan {
         ? intValue(json['routeCount'])
         : 1,
     verify: json['verify'] as String? ?? '',
+    subtitles: [
+      for (final row in listValue(json['subtitles']))
+        if (row is Map)
+          ExternalSubtitle.fromJson(Map<String, dynamic>.from(row)),
+    ],
   );
 }
 

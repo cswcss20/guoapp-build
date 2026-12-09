@@ -39,6 +39,11 @@ func nativePlaybackChoices(media ProviderMedia, quality int) nativePlaybackChoic
 		}
 		seen[identity] = true
 		option.Variants = nil
+		// 副線路未自帶字幕時沿用主線路申報嘅字幕（字幕同內容
+		// 一致，與畫質線路無關）。
+		if len(option.Subtitles) == 0 {
+			option.Subtitles = media.Subtitles
+		}
 		choice.media = append(choice.media, option)
 		if option.Quality > 0 {
 			qualities[option.Quality] = true
@@ -159,6 +164,9 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 		engine.nativeReleasePlayback(plan.Session)
 		return nativePlan{}, err
 	}
+	// 外掛字幕：模組申報咗就下載成本地檔（帶媒體授權），失敗
+	// 嗰條跳過，唔阻播放；前端經 SubtitleTrack.uri 載入。
+	plan.Subtitles = engine.subtitles.fetchAll(ctx, media.Subtitles, media.Referer)
 	return plan, nil
 }
 

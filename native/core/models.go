@@ -70,6 +70,11 @@ type Drama struct {
 	// 可以同時有影片同漫畫項目（例如 WebDAV：影片文件夾同漫畫書
 	// 文件夾並存）；未申報時為 false，沿用站源級 comic 設定。
 	Comic bool `json:"comic,omitempty"`
+	// Novel 由模組在目錄／詳情項目上申報：呢部係小說，前端詳情頁
+	// 開小說閱讀器（唔入播放器）。同一模組可以同時有影片同小說
+	// 項目（例如 WebDAV：影片文件夾同 .epub 書並存）；未申報時為
+	// false，沿用站源級 novel 設定。
+	Novel bool `json:"novel,omitempty"`
 	// SeriesID/SeriesTitle 由模組在目錄/搜尋項目上申報：同一系列
 	// （例如同一部劇嘅多季）共用同一 SeriesID，前端搜尋結果會將
 	// 同 SeriesID 嘅項目合併成一張卡（標題用 SeriesTitle，顯示

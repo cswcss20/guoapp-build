@@ -360,6 +360,12 @@ abstract class AppRepository {
   Future<NovelChapter> novelText(Drama drama, Episode episode) async =>
       throw AppFailure(zh('当前版本不支持小说阅读'));
 
+  /// 下載一本 EPUB（帶模組媒體授權），回本地快取路徑；解析喺
+  /// Dart 側做（lib/ui/novel/epub_book.dart）。分集 URL 以
+  /// .epub 結尾嘅小說項目先會用到。
+  Future<String> downloadEpubFile(Drama drama, Episode episode) async =>
+      throw AppFailure(zh('当前版本不支持小说阅读'));
+
   /// 攞一頁漫畫圖（核心負責下載、還原同快取），回本地檔案路徑。
   Future<String> comicPageImage(Drama drama, ComicPage page) async =>
       throw AppFailure(zh('当前版本不支持漫画阅读'));
@@ -1170,7 +1176,7 @@ class NativeRepository extends AppRepository {
         Duration(
           seconds: action == 'moveDownloads' || action == 'deleteAllData'
               ? 620
-              : action == 'comicPage'
+              : action == 'comicPage' || action == 'downloadEpubFile'
               ? 320
               : const {
                   'prepareModule',
@@ -1591,6 +1597,17 @@ class NativeRepository extends AppRepository {
     return NovelChapter.fromJson(
       Map<String, dynamic>.from(result['chapter'] as Map? ?? const {}),
     );
+  }
+
+  @override
+  Future<String> downloadEpubFile(Drama drama, Episode episode) async {
+    final result = await _call({
+      'action': 'downloadEpubFile',
+      'drama': drama.toJson(),
+      'url': episode.fileUrl,
+      'referer': episode.raw['referer'] as String? ?? '',
+    });
+    return stringValue(result['path']);
   }
 
   @override

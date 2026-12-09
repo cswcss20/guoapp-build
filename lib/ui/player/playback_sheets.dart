@@ -220,7 +220,8 @@ class PlaybackSettingsList extends StatelessWidget {
               ],
             ),
           ],
-          if (session.subtitleTracks.isNotEmpty) ...[
+          if (session.subtitleTracks.isNotEmpty ||
+              session.externalSubtitles.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text(zh('字幕'), style: label),
             const SizedBox(height: 10),
@@ -242,6 +243,26 @@ class PlaybackSettingsList extends StatelessWidget {
                     onSelected: () =>
                         _change(() => session.setSubtitleTrack(track)),
                   ),
+                // 外掛字幕（已下載成本地檔）：撳即經 SubtitleTrack.uri
+                // 載入；載入後會出現喺上面嘅軌道清單，呢度就唔再重複列出。
+                for (final subtitle in session.externalSubtitles)
+                  if (!session.subtitleTracks.any(
+                    (track) => track.title == subtitle.label,
+                  ))
+                    _Choice(
+                      label: zhContent(subtitle.label),
+                      selected:
+                          session.subtitleTrack.id != 'no' &&
+                          session.subtitleTrack.title == subtitle.label,
+                      onSelected: () => _change(
+                        () => session.setSubtitleTrack(
+                          SubtitleTrack.uri(
+                            Uri.file(subtitle.path).toString(),
+                            title: subtitle.label,
+                          ),
+                        ),
+                      ),
+                    ),
               ],
             ),
           ],

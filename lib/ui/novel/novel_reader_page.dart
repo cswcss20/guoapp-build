@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -7,6 +8,7 @@ import '../../models.dart';
 import '../../zh_script.dart';
 import '../widgets/glass.dart';
 import '../app_scope.dart';
+import 'epub_book.dart';
 
 /// 小說閱讀器背景主題（紙白／護眼／羊皮／夜間）：bg/fg 成對，
 /// 套用到成頁（包括頂欄同底欄）。
@@ -72,9 +74,21 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
 
   bool _started = false;
 
-  Episode get _episode => widget.episodes[_chapterIndex];
+  /// EPUB 模式：第一集 URL 以 .epub 結尾時，下載全書解析後展開
+  /// 做分集（_epubEpisodes）同章節（_epubChapters），閱讀器
+  /// 其餘邏輯（段落／進度／書架）照用，唔經 novelText。
+  List<Episode>? _epubEpisodes;
+  Map<int, NovelChapter>? _epubChapters;
+
+  /// EPUB 展開後嘅分集，否則就係傳入嘅分集。
+  List<Episode> get _episodes => _epubEpisodes ?? widget.episodes;
+
+  static bool _isEpub(Episode episode) =>
+      episode.fileUrl.toLowerCase().split('?').first.endsWith('.epub');
+
+  Episode get _episode => _episodes[_chapterIndex];
   bool get _hasPrevious => _chapterIndex > 0;
-  bool get _hasNext => _chapterIndex + 1 < widget.episodes.length;
+  bool get _hasNext => _chapterIndex + 1 < _episodes.length;
   _NovelTheme get _theme =>
       _novelThemes[_themeIndex.clamp(0, _novelThemes.length - 1)];
 
@@ -87,7 +101,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
 
   /// 全書進度（0–1）：（當前章序＋章內比例）／總章數。
   double get _bookProgress {
-    final total = widget.episodes.length;
+    final total = _episodes.length;
     if (total == 0) return 0;
     return ((_chapterIndex + _inChapterRatio) / total).clamp(0, 1).toDouble();
   }
@@ -103,7 +117,71 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    if (widget.episodes.isNotEmpty) _loadChapter(resume: widget.resume);
+    if (widget.episodes.isNotEmpty) unawaited(_start());
+  }
+
+  /// EPUB 先下載展開全書（失敗就停，唔跌去 novelText），
+  /// 普通小說直接讀第一章。
+  Future<void> _start() async {
+    if (_isEpub(widget.episodes.first)) {
+      final ok = await _expandEpub();
+      if (!mounted || !ok) return;
+    }
+    _loadChapter(resume: widget.resume);
+  }
+
+  /// 下載 EPUB 並解析做分集＋章節；續讀時按已存進度跳去對應章。
+  Future<bool> _expandEpub() async {
+    final episode = widget.episodes.first;
+    try {
+      final path = await AppScope.of(
+        context,
+      ).repository.downloadEpubFile(widget.drama, episode);
+      final book = EpubBook.parse(await File(path).readAsBytes());
+      if (!mounted) return false;
+      setState(() {
+        _epubChapters = {
+          for (var i = 0; i < book.chapters.length; i++) i: book.chapters[i],
+        };
+        _epubEpisodes = [
+          for (var i = 0; i < book.chapters.length; i++)
+            Episode(
+              {
+                'id': 'epub:${i + 1}',
+                'title': book.chapters[i].title,
+                'currentEpisode': i + 1,
+              },
+              i + 1,
+            ),
+        ];
+        if (widget.resume) {
+          final watch = widget.store.watched(widget.drama.id);
+          if (watch != null) {
+            _chapterIndex = (watch.episode - 1).clamp(
+              0,
+              _epubEpisodes!.length - 1,
+            );
+          }
+        }
+      });
+      return true;
+    } catch (error) {
+      if (!mounted) return false;
+      setState(() {
+        _loading = false;
+        _error = error.toString();
+      });
+      return false;
+    }
+  }
+
+  /// 攞一章正文：EPUB 模式用已解析嘅章節，否則經 novelText 問模組。
+  Future<NovelChapter> _loadChapterText(int index) async {
+    final parsed = _epubChapters?[index];
+    if (parsed != null) return parsed;
+    return AppScope.of(
+      context,
+    ).repository.novelText(widget.drama, _episodes[index]);
   }
 
   @override
@@ -127,11 +205,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       _currentParagraph = 0;
     });
     try {
-      final chapter =
-          cached ??
-          await AppScope.of(
-            context,
-          ).repository.novelText(widget.drama, _episode);
+      final chapter = cached ?? await _loadChapterText(index);
       if (!mounted || generation != _generation) return;
       _cache[index] = chapter;
       _evictCache();
@@ -169,7 +243,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   }
 
   void _switchChapter(int index) {
-    if (index < 0 || index >= widget.episodes.length) return;
+    if (index < 0 || index >= _episodes.length) return;
     if (index == _chapterIndex && _chapter != null) return;
     _saveProgress();
     setState(() => _chapterIndex = index);
@@ -184,7 +258,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   }
 
   /// 背景預攞下一章入快取（失敗唔出聲，切章時再正常攞）。
+  /// EPUB 全書已解析，唔使預載。
   Future<void> _preloadNext() async {
+    if (_epubChapters != null) return;
     if (!_hasNext) return;
     final next = _chapterIndex + 1;
     if (_cache.containsKey(next) || _preloading.contains(next)) return;
@@ -192,7 +268,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     try {
       final chapter = await AppScope.of(
         context,
-      ).repository.novelText(widget.drama, widget.episodes[next]);
+      ).repository.novelText(widget.drama, _episodes[next]);
       _cache[next] = chapter;
       _evictCache();
     } catch (_) {
@@ -217,7 +293,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   void _saveProgress() {
     final chapter = _chapter;
     if (chapter == null || chapter.paragraphs.isEmpty) return;
-    if (widget.episodes.isEmpty) return;
+    if (_episodes.isEmpty) return;
     unawaited(
       widget.store.saveWatch(
         WatchEntry(
@@ -488,7 +564,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                         ),
                       ),
                       Text(
-                        zh('共 ${widget.episodes.length} 章'),
+                        zh('共 ${_episodes.length} 章'),
                         style: TextStyle(
                           fontSize: 12,
                           color: foreground.withValues(alpha: .6),
@@ -502,9 +578,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     controller: _drawerController,
                     padding: const EdgeInsets.fromLTRB(12, 2, 12, 16),
                     itemExtent: 48,
-                    itemCount: widget.episodes.length,
+                    itemCount: _episodes.length,
                     itemBuilder: (context, index) {
-                      final episode = widget.episodes[index];
+                      final episode = _episodes[index];
                       final current = index == _chapterIndex;
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 3),
@@ -777,7 +853,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                             ),
                           ),
                           Text(
-                            '${_chapterIndex + 1}/${widget.episodes.length}',
+                            '${_chapterIndex + 1}/${_episodes.length}',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -899,7 +975,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   @override
   Widget build(BuildContext context) {
     final theme = _theme;
-    if (widget.episodes.isEmpty) {
+    if (_episodes.isEmpty) {
       return Scaffold(
         backgroundColor: theme.background,
         appBar: AppBar(

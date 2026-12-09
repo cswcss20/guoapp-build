@@ -321,6 +321,11 @@ func MergeNativeDrama(previous, fresh LibraryDrama) LibraryDrama {
 	if !fresh.Comic {
 		fresh.Comic = previous.Comic
 	}
+	// Novel 同樣係導航性質（小說項目）：新資料未帶標記時沿用舊值，
+	// 否則合併後小說會變回播放器。
+	if !fresh.Novel {
+		fresh.Novel = previous.Novel
+	}
 	if fresh.SeriesID == "" {
 		fresh.SeriesID = previous.SeriesID
 	}

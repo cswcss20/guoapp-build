@@ -378,7 +378,8 @@ class _DetailPageState extends State<DetailPage> {
       widget.drama.comic ||
       SourceSite.byId(widget.drama.source).comic;
 
-  bool get _novel => SourceSite.byId(widget.drama.source).novel;
+  bool get _novel =>
+      widget.drama.novel || SourceSite.byId(widget.drama.source).novel;
 
   bool get _canDownload =>
       AppScope.of(context).repository.supportsDownloads &&

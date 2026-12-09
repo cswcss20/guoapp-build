@@ -546,13 +546,15 @@ class TelevisionDetailState extends State<TelevisionDetail> {
     final drama = _details.drama;
     final comic =
         drama.comic || SourceSite.byId(drama.source).comic;
+    final novel =
+        drama.novel || SourceSite.byId(drama.source).novel;
     final count = _episodes.isNotEmpty ? _episodes.length : drama.episodes;
     final year = RegExp(r'^\d{4}').stringMatch(drama.onlineDate);
     final status = [
       if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
         drama.releaseLabel,
       if (count > 0)
-        zh('共 $count ${SourceSite.byId(drama.source).novel ? '章' : comic ? '话' : '集'}'),
+        zh('共 $count ${novel ? '章' : comic ? '话' : '集'}'),
     ].join(' · ');
     final meta = [
       if (drama.score.isNotEmpty)
@@ -700,7 +702,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
         : _episodes[_details.resumeIndex].number;
     final site = SourceSite.byId(_details.drama.source);
     final comic = _details.drama.comic || site.comic;
-    final novel = site.novel;
+    final novel = _details.drama.novel || site.novel;
     final play = comic || novel
         ? '开始阅读'
         : episode == null

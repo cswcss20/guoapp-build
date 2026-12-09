@@ -3,11 +3,16 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -23,6 +28,19 @@ type ProviderMedia struct {
 	Quality     int
 	Label       string
 	Variants    []ProviderMedia
+	// Subtitles 由模組在 resolveMedia 回傳（外掛字幕契約，見
+	// jsMedia）：每條 {label, url}，只接受 .srt／.ass；app 喺
+	// 解析播放嗰陣下載成本地檔（帶模組媒體授權），播放器經
+	// SubtitleTrack.uri 載入。未申報時為空，行為不變。
+	Subtitles []MediaSubtitle
+}
+
+// MediaSubtitle 係一條外掛字幕：label 係顯示名（例如「中文」），
+// url 係字幕檔地址（http/https，唔可以帶 userinfo 憑證——
+// 授權由模組 mediaAuthorization 提供，唔寫入 URL）。
+type MediaSubtitle struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 func (d *Downloader) providerBaseURL(source string) string {
@@ -361,4 +379,129 @@ func (d *Downloader) attachMediaAuthorization(request *http.Request, referer str
 	}
 	request.Header.Set(header, value)
 	return authorizer, value, nil
+}
+
+// downloadAuthorizedFile：以模組媒體授權下載一個檔案（外掛字幕／
+// EPUB 等），寫入 cacheDir 內以 URL 雜湊命名嘅快取檔；已下載過
+// 直接回傳舊檔。只接受 allowedExts 內嘅副檔名（細楷比對）、單檔
+// 唔超過 maxBytes、目錄總量唔超過 dirCap（超出刪最舊嘅檔）。
+// 公開 URL（無授權模組）行為不變；401/403 時按播放路徑做法
+// reject 後重取憑證再試一次。呼叫方傳入嘅 client 決定單次請求
+// 逾時（字幕用共用 client，EPUB 用 90 秒 comicClient）。
+func (d *Downloader) downloadAuthorizedFile(ctx context.Context, rawURL, referer, cacheDir string, allowedExts map[string]bool, maxBytes, dirCap int64, client *http.Client) (string, error) {
+	address, err := url.Parse(rawURL)
+	if err != nil || !ValidNativeCoverURL(address) {
+		return "", errors.New("文件地址无效")
+	}
+	ext := strings.ToLower(filepath.Ext(address.Path))
+	if ext == "" || !allowedExts[ext] {
+		return "", fmt.Errorf("不支持的文件格式：%s", ext)
+	}
+	if client == nil {
+		client = d.client
+	}
+	if err := os.MkdirAll(cacheDir, 0700); err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(rawURL))
+	path := filepath.Join(cacheDir, hex.EncodeToString(digest[:])+ext)
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxBytes {
+		return path, nil
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("User-Agent", UserAgent)
+	if strings.TrimSpace(referer) != "" {
+		request.Header.Set("Referer", referer)
+	}
+	authorizer, authValue, err := d.attachMediaAuthorization(request, referer)
+	if err != nil {
+		return "", fmt.Errorf("获取文件凭证失败: %w", err)
+	}
+	downloaded := *client
+	downloaded.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || !ValidNativeCoverURL(request.URL) {
+			return errors.New("文件重定向地址无效")
+		}
+		if strings.TrimSpace(referer) != "" {
+			request.Header.Set("Referer", referer)
+		}
+		return nil
+	}
+	response, err := downloaded.Do(request)
+	if err != nil {
+		return "", err
+	}
+	if authorizer != nil && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+		response.Body.Close()
+		authorizer.RejectMediaAuthorization(request.URL, authValue)
+		if _, _, err := d.attachMediaAuthorization(request, referer); err != nil {
+			return "", fmt.Errorf("获取文件凭证失败: %w", err)
+		}
+		response, err = downloaded.Do(request)
+		if err != nil {
+			return "", err
+		}
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("文件请求失败：HTTP %d", response.StatusCode)
+	}
+	if response.ContentLength > maxBytes {
+		return "", errors.New("文件过大")
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxBytes {
+		return "", errors.New("文件过大")
+	}
+	if err := writeNativeCacheFile(path, data); err != nil {
+		return "", err
+	}
+	pruneNativeCacheDir(cacheDir, dirCap)
+	return path, nil
+}
+
+// pruneNativeCacheDir：目錄總量超出上限時由最舊開始刪，直到
+// 唔超為止（字幕／EPUB 等下載快取共用）。
+func pruneNativeCacheDir(directory string, cap int64) {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return
+	}
+	type fileInfo struct {
+		path string
+		size int64
+		mod  time.Time
+	}
+	files := make([]fileInfo, 0, len(entries))
+	var total int64
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		files = append(files, fileInfo{path: filepath.Join(directory, entry.Name()), size: info.Size(), mod: info.ModTime()})
+		total += info.Size()
+	}
+	if total <= cap {
+		return
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].mod.Before(files[j].mod) })
+	for _, file := range files {
+		if total <= cap {
+			break
+		}
+		if err := os.Remove(file.path); err == nil {
+			total -= file.size
+		}
+	}
 }

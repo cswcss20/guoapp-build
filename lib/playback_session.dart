@@ -1549,6 +1549,11 @@ class PlaybackSession extends ChangeNotifier {
     ];
   }
 
+  /// 已下載嘅外掛字幕（今集解析嗰陣模組申報嘅）：字幕選單除咗
+  /// 內嵌軌，仲會列出呢啲，撳即經 SubtitleTrack.uri 載入。
+  List<ExternalSubtitle> get externalSubtitles =>
+      List.unmodifiable(_plan?.subtitles ?? const []);
+
   // 目前選中的是 auto 時，實際播放的是第一條（或標記 default 的）真軌道，
   // 界面高亮要對應到那一條，而不是 auto 偽軌道。
   AudioTrack get audioTrack {
