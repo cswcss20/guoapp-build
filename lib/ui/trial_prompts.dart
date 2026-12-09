@@ -6,7 +6,9 @@ import 'redeem_dialog.dart';
 import 'widgets/focus_ring.dart';
 
 /// 試用期三個提示（全部標準書面語中文，經 zh() 跟繁簡設定）：
-///   1. 註冊成功：話俾用戶聽有 3 日試用（見 [showTrialWelcomeDialog]）。
+///   1. 註冊成功：伺服器派咗試用先彈，話俾用戶聽有幾多日試用
+///      （見 [showTrialWelcomeDialog]）；2026-12-31 起新註冊
+///      無試用，伺服器唔再派 trial，呢個提示就唔彈。
 ///   2. 試用到期：提示需贊助先解鎖，去贊助入口（見 [maybeShowTrialPrompts]）。
 ///   3. 試用剩 1 日：開 app 時提示一次（見 [maybeShowTrialPrompts]）。
 ///
@@ -25,16 +27,33 @@ final _claimedPrompts = <String>{};
 
 bool _claim(String key) => _claimedPrompts.add(key);
 
-/// 註冊成功提示：話俾用戶聽有幾多日試用。日數用伺服器俾嘅
-/// 實際剩餘日數（權益刷新已完成時）；未知就用約定嘅 3 日
-/// （註冊送 3 日試用）。由帳號頁喺註冊成功後呼叫一次。
+/// 註冊成功提示：只喺伺服器真係派咗試用嗰陣彈，話俾用戶聽有幾多日
+/// 試用。日數用伺服器俾嘅實際剩餘日數；伺服器只話有試用、唔知幾多日時
+/// 用約定嘅 3 日。2026-12-31 起新註冊無試用，伺服器唔再派 trial，
+/// 呢個提示就唔彈，唔好再用舊嘅「註冊送 3 日」假設呃用戶。
+/// 呼叫前要等權益刷新完成（經 [refreshEntitlements] 做一次新鮮嘅
+/// /entitlements，唔用註冊嗰刻未刷新嘅舊快取做決定）：伺服器係權威，
+/// app 唔加自己嘅截止判斷。由帳號頁喺註冊成功後呼叫一次。
 Future<void> showTrialWelcomeDialog(
   BuildContext context,
-  LocalStore store,
-) async {
-  // 註冊送 3 日試用（同伺服器約定）：權益刷新未完成、未知剩幾多日
-  // 時用 3；已知就用伺服器俾嘅實際日數。
-  final days = store.syncState.trialStatus.daysLeft ?? 3;
+  LocalStore store, {
+  required Future<void> Function() refreshEntitlements,
+}) async {
+  // 註冊嗰陣 _acceptToken 只係 unawaited 咁觸發刷新，呢度讀快取
+  // 可能仲係舊嘅；做多次新鮮查詢先決定，確保唔會向無試用嘅新帳號
+  // 承諾試用。失敗靜默（refreshEntitlements 內部已吞錯），用返
+  // 舊快取判斷——無試用資料就唔彈，寧缺勿假。
+  await refreshEntitlements();
+  if (!context.mounted) return;
+  final trial = store.syncState.trialStatus;
+  if (!trial.hasTrial || trial.expired) return;
+  final days = trial.daysLeft ?? 3;
+  // 伺服器俾咗準確到期時間就顯示埋（例如「试用期至 1 月 2 日」）；
+  // 只有日數推算嘅唔當準確日期顯示（見 TrialStatus.untilIsExact）。
+  final until = trial.untilIsExact ? trial.trialUntil : null;
+  final endDate = until == null
+      ? ''
+      : '试用期至 ${until.month} 月 ${until.day} 日。';
   final goSponsor = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
@@ -42,6 +61,7 @@ Future<void> showTrialWelcomeDialog(
       content: Text(
         zh(
           '你已获得 $days 日免费试用，试用期内可使用限制级站源。'
+          '$endDate'
           '试用结束后，赞助即可继续使用。',
         ),
       ),

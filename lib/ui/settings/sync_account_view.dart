@@ -288,8 +288,8 @@ class _LoginFormState extends State<_LoginForm> {
 }
 
 /// 已登入：帳號卡＋同步卡＋登出。首次顯示時彈試用提示：
-/// 啱啱註冊成功就話俾用戶聽有 3 日試用；試用到期 / 剩 1 日
-/// 就彈對應提示（各只彈一次，見 trial_prompts.dart）。
+/// 啱啱註冊成功、伺服器派咗試用就話俾用戶聽有幾多日試用；
+/// 試用到期 / 剩 1 日就彈對應提示（各只彈一次，見 trial_prompts.dart）。
 class _LoggedIn extends StatefulWidget {
   const _LoggedIn({required this.engine, required this.store});
   final SyncEngine engine;
@@ -307,7 +307,13 @@ class _LoggedInState extends State<_LoggedIn> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (widget.engine.consumeJustRegistered()) {
-        unawaited(showTrialWelcomeDialog(context, widget.store));
+        unawaited(
+          showTrialWelcomeDialog(
+            context,
+            widget.store,
+            refreshEntitlements: widget.engine.refreshEntitlements,
+          ),
+        );
       }
       unawaited(maybeShowTrialPrompts(context, widget.store));
     });

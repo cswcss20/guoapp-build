@@ -262,7 +262,7 @@ class SyncEngine extends ChangeNotifier {
 
   /// 登入/註冊/重設成功後嘅共同收尾：存 token、刷新權益、觸發同步。
   /// [isRegister] 為 true（註冊成功）時 set 旗標，等帳號頁彈一次
-  /// 3 日試用提示；失敗唔 set。
+  /// 試用提示（伺服器派咗試用先彈，見 trial_prompts.dart）；失敗唔 set。
   Future<void> _acceptToken(
     Map<String, dynamic> result,
     String name, {
