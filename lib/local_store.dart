@@ -1298,6 +1298,12 @@ class LocalStore extends ChangeNotifier {
         : 'portrait';
   }
 
+  /// 目錄顯示方式（全域，預設 'grid' 卡片網格；'list' 一行一行）。
+  /// 存 settings，跟同步／備份走；重開 app 後維持；所有用
+  /// DramaSliverGrid 嘅目錄（探索頁、文件夾、搜尋、演員作品）共用。
+  String get catalogDisplayMode =>
+      _settings['catalogDisplayMode'] == 'list' ? 'list' : 'grid';
+
   /// 小說閱讀器字體大小（14–26，預設 18）；存 settings 同步，
   /// 全裝置一致。
   double get novelFontSize => switch (_settings['novelReaderFontSize']) {
@@ -1783,6 +1789,10 @@ class LocalStore extends ChangeNotifier {
   Future<void> setCoverCardAspect(String value) =>
       coverCardAspectModes.containsKey(value)
       ? _setting('coverCardAspect', value)
+      : Future.value();
+  Future<void> setCatalogDisplayMode(String value) =>
+      value == 'grid' || value == 'list'
+      ? _setting('catalogDisplayMode', value)
       : Future.value();
   Future<void> setNovelFontSize(double value) =>
       _setting('novelReaderFontSize', value.clamp(14, 26).toDouble());

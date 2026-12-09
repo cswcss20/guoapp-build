@@ -15,6 +15,7 @@ import '../explore/folder_page.dart';
 import '../shell/app_shell.dart';
 import '../shortvideo/short_video_feed_page.dart';
 import '../theme/motion.dart';
+import '../widgets/catalog_display_toggle.dart';
 import '../widgets/cover_aspect_toggle.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_open.dart';
@@ -524,6 +525,13 @@ class _SearchPageState extends State<SearchPage> {
     ),
   );
 
+  Widget _displayToggle() => CatalogDisplayToggle(
+    value: widget.store.catalogDisplayMode,
+    onChanged: (mode) => unawaited(
+      widget.store.setCatalogDisplayMode(mode).catchError((Object _) {}),
+    ),
+  );
+
   /// 跨源結果唔再按標題合併：每個站源嘅結果各自一張卡，
   /// 撳卡直接入該源詳情，唔再彈選源面板。核心已改為平鋪
   /// 回傳（peers 恆空）；呢度再兜底展開，遇到帶 peers 嘅
@@ -576,6 +584,7 @@ class _SearchPageState extends State<SearchPage> {
                 children: [
                   Expanded(child: field),
                   _aspectToggle(),
+                  _displayToggle(),
                   if (_submitted.isNotEmpty && _single)
                     _favoriteTagAction(),
                 ],
@@ -597,6 +606,10 @@ class _SearchPageState extends State<SearchPage> {
           Padding(
             padding: const EdgeInsets.only(right: 4),
             child: Center(child: _aspectToggle()),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Center(child: _displayToggle()),
           ),
           if (_submitted.isNotEmpty && _single) ...[
             _favoriteTagAction(),
@@ -856,6 +869,7 @@ class _SearchPageState extends State<SearchPage> {
                 // 同系列多季合併成一張卡（模組申報 seriesId 時）。
                 items: mergeSeriesItems(results.items),
                 coverAspect: widget.store.coverCardAspectSearch,
+                displayMode: widget.store.catalogDisplayMode,
                 autofocus: television,
                 onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),
@@ -955,6 +969,7 @@ class _SearchPageState extends State<SearchPage> {
               // 跨源唔按標題合併，每源各自一張卡。
               items: mergeSeriesItems(_expandCrossItems(progress.items)),
               coverAspect: widget.store.coverCardAspectSearch,
+              displayMode: widget.store.catalogDisplayMode,
               autofocus: television,
               onOpen: (_, drama) => _open(drama),
               onMore: (drama) => quickFollow(context, widget.store, drama),

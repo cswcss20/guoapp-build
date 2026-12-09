@@ -19,6 +19,7 @@ import '../detail/detail_page.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/category_tabs.dart';
 import '../widgets/choice_panel.dart';
+import '../widgets/catalog_display_toggle.dart';
 import '../widgets/cover_aspect_toggle.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_open.dart';
@@ -395,6 +396,13 @@ class ExplorePageState extends State<ExplorePage> {
               widget.store
                   .setCoverCardAspectFor(source.id, explore.tab.id, mode)
                   .catchError((Object _) {}),
+            ),
+          ),
+        if (full)
+          CatalogDisplayToggle(
+            value: widget.store.catalogDisplayMode,
+            onChanged: (mode) => unawaited(
+              widget.store.setCatalogDisplayMode(mode).catchError((Object _) {}),
             ),
           ),
         if (desktop)
@@ -835,6 +843,7 @@ class ExplorePageState extends State<ExplorePage> {
                   explore.source?.id ?? '',
                   tab.id,
                 ),
+                displayMode: widget.store.catalogDisplayMode,
                 rankOf: (drama) => explore.rankIn(tab, drama),
                 autofocus:
                     television && hero == null && ShellForeground.of(context),

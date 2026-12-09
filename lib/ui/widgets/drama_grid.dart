@@ -102,9 +102,14 @@ class DramaSliverGrid extends StatelessWidget {
     this.showScore = false,
     this.exploreBlur = false,
     this.coverAspect = 'portrait',
+    this.displayMode = 'grid',
   });
   final bool exploreBlur;
   final String coverAspect;
+
+  /// 目錄顯示方式：'grid' 卡片網格（預設）／'list' 一行一行。
+  /// 列表用 DramaListRow，同一份數據（封面、標題、副標題、排名／評分）。
+  final String displayMode;
   final double width;
   final List<Drama> items;
 
@@ -137,41 +142,67 @@ class DramaSliverGrid extends StatelessWidget {
       for (final drama in items)
         if (seen.add(drama.id)) drama,
     ];
+    final list = displayMode == 'list';
+    Widget itemBuilder(BuildContext context, int index) {
+      final drama = unique[index];
+      final tile = RepaintBoundary(
+        child: Focus(
+          key: ValueKey(drama.id),
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) =>
+              wrapGridRow(index, list ? 1 : columns, unique.length, event),
+          child: list
+              ? DramaListRow(
+                  drama: drama,
+                  rank: rankOf?.call(drama),
+                  subtitle: subtitleOf?.call(drama),
+                  autofocus: autofocus && index == 0,
+                  showScore: showScore,
+                  exploreBlur: exploreBlur,
+                  onTap: () => onOpen(context, drama),
+                  onMore: onMore == null ? null : () => onMore!(drama),
+                )
+              : DramaTile(
+                  drama: drama,
+                  coverAspect: coverAspect,
+                  rank: rankOf?.call(drama),
+                  subtitle: subtitleOf?.call(drama),
+                  autofocus: autofocus && index == 0,
+                  showScore: showScore,
+                  exploreBlur: exploreBlur,
+                  onTap: () => onOpen(context, drama),
+                  onMore: onMore == null ? null : () => onMore!(drama),
+                ),
+        ),
+      );
+      final played = entered;
+      if (played == null) return tile;
+      return EnterOnce(
+        key: ValueKey(drama.id),
+        id: drama.id,
+        played: played,
+        index: index,
+        child: tile,
+      );
+    }
+    if (list) {
+      return SliverList.builder(
+        itemCount: unique.length,
+        itemBuilder: (context, index) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            itemBuilder(context, index),
+            const Divider(height: 1),
+          ],
+        ),
+      );
+    }
     return SliverGrid.builder(
       gridDelegate: dramaGridDelegate(context, width, coverAspect: coverAspect),
       itemCount: unique.length,
-      itemBuilder: (context, index) {
-        final drama = unique[index];
-        final tile = RepaintBoundary(
-          child: Focus(
-            key: ValueKey(drama.id),
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: (_, event) =>
-                wrapGridRow(index, columns, unique.length, event),
-            child: DramaTile(
-            drama: drama,
-            coverAspect: coverAspect,
-            rank: rankOf?.call(drama),
-            subtitle: subtitleOf?.call(drama),
-            autofocus: autofocus && index == 0,
-            showScore: showScore,
-            exploreBlur: exploreBlur,
-            onTap: () => onOpen(context, drama),
-            onMore: onMore == null ? null : () => onMore!(drama),
-          ),
-          ),
-        );
-        final played = entered;
-        if (played == null) return tile;
-        return EnterOnce(
-          key: ValueKey(drama.id),
-          id: drama.id,
-          played: played,
-          index: index,
-          child: tile,
-        );
-      },
+      itemBuilder: itemBuilder,
     );
   }
 }

@@ -204,6 +204,136 @@ class DramaTile extends StatelessWidget {
   );
 }
 
+/// 目錄列表行：跟 DramaTile 同一份數據（封面、標題、副標題、
+/// 排名／評分／徽章），一行一行排：左邊細封面，右邊標題加副標題。
+/// 撳入同卡片一樣（onTap），長撳／右撳同樣開 onMore。
+class DramaListRow extends StatefulWidget {
+  const DramaListRow({
+    super.key,
+    required this.drama,
+    required this.onTap,
+    this.subtitle,
+    this.rank,
+    this.onMore,
+    this.focusNode,
+    this.autofocus = false,
+    this.showScore = false,
+    this.exploreBlur = false,
+  });
+  final Drama drama;
+  final VoidCallback onTap;
+  final bool showScore;
+  final bool exploreBlur;
+  final String? subtitle;
+  final int? rank;
+  final VoidCallback? onMore;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  @override
+  State<DramaListRow> createState() => _DramaListRowState();
+}
+
+class _DramaListRowState extends State<DramaListRow> {
+  bool _focused = false;
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final drama = widget.drama;
+    final visible = focusVisible(_focused);
+    final layer = _pressed ? 0.12 : (_hovered ? 0.08 : 0.0);
+    final television = AppScope.of(context).television;
+    final thumbWidth = television ? 72.0 : 60.0;
+    return Semantics(
+      label: zhContent(
+        '${widget.rank == null ? '' : '第${widget.rank}名，'}'
+        '${drama.title}，${drama.episodes}集${drama.vip ? '，VIP' : ''}'
+        '${widget.showScore && drama.score.isNotEmpty ? '，评分${drama.score}' : ''}',
+      ),
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.contextMenu):
+              ?widget.onMore,
+        },
+        child: FocusOutline(
+          visible: visible,
+          radius: 12,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurface.withValues(alpha: layer),
+            ),
+            child: InkWell(
+              focusNode: widget.focusNode,
+              autofocus: widget.autofocus,
+              onTap: widget.onTap,
+              onLongPress: widget.onMore,
+              onSecondaryTap: widget.onMore,
+              onFocusChange: (focused) => setState(() => _focused = focused),
+              onHover: (hovered) => setState(() => _hovered = hovered),
+              onHighlightChanged: (pressed) =>
+                  setState(() => _pressed = pressed),
+              borderRadius: BorderRadius.circular(12),
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+              splashFactory: NoSplash.splashFactory,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: thumbWidth,
+                      child: AspectRatio(
+                        aspectRatio: 2 / 3,
+                        child: DramaCover(
+                          drama: drama,
+                          radius: 8,
+                          rank: widget.rank,
+                          showScore: widget.showScore,
+                          exploreBlur: widget.exploreBlur,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            zhContent(drama.title),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: DramaTile.titleStyle(context),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            zhContent(
+                              widget.subtitle ?? drama.category,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DramaTile.subtitleStyle(context),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ProgressPoster extends StatelessWidget {
   const ProgressPoster({
     super.key,

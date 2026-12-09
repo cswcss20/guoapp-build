@@ -9,6 +9,7 @@ import '../../models.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
+import '../widgets/catalog_display_toggle.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_open.dart';
 import '../widgets/follow_button.dart';
@@ -53,6 +54,11 @@ class _ActorCatalogPageState extends State<ActorCatalogPage> {
       ),
     )..addListener(_onFeed);
     unawaited(_feed.reload());
+    widget.store.addListener(_onStore);
+  }
+
+  void _onStore() {
+    if (mounted) setState(() {});
   }
 
   void _onFeed() {
@@ -61,6 +67,7 @@ class _ActorCatalogPageState extends State<ActorCatalogPage> {
 
   @override
   void dispose() {
+    widget.store.removeListener(_onStore);
     _feed
       ..removeListener(_onFeed)
       ..dispose();
@@ -83,7 +90,17 @@ class _ActorCatalogPageState extends State<ActorCatalogPage> {
   Widget build(BuildContext context) {
     final name = zhContent(widget.actorName);
     return Scaffold(
-      appBar: AppBar(title: Text(name)),
+      appBar: AppBar(
+        title: Text(name),
+        actions: [
+          CatalogDisplayToggle(
+            value: widget.store.catalogDisplayMode,
+            onChanged: (mode) => unawaited(
+              widget.store.setCatalogDisplayMode(mode).catchError((Object _) {}),
+            ),
+          ),
+        ],
+      ),
       body: _body(context),
     );
   }
@@ -120,6 +137,7 @@ class _ActorCatalogPageState extends State<ActorCatalogPage> {
                 width: constraints.maxWidth - inset * 2,
                 items: _feed.items,
                 coverAspect: widget.store.coverCardAspectSearch,
+                displayMode: widget.store.catalogDisplayMode,
                 autofocus: television,
                 onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),

@@ -9,6 +9,7 @@ import '../../models.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
+import '../widgets/catalog_display_toggle.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_open.dart';
 import '../widgets/follow_button.dart';
@@ -70,6 +71,12 @@ class _FolderPageState extends State<FolderPage> {
       ),
     )..addListener(_onFeed);
     unawaited(_feed.reload());
+    // 顯示方式切換要即時重繪本頁（LocalStore 通知）。
+    widget.store.addListener(_onStore);
+  }
+
+  void _onStore() {
+    if (mounted) setState(() {});
   }
 
   void _onFeed() {
@@ -78,6 +85,7 @@ class _FolderPageState extends State<FolderPage> {
 
   @override
   void dispose() {
+    widget.store.removeListener(_onStore);
     _feed
       ..removeListener(_onFeed)
       ..dispose();
@@ -111,7 +119,17 @@ class _FolderPageState extends State<FolderPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(zhContent(widget.folder.title))),
+      appBar: AppBar(
+        title: Text(zhContent(widget.folder.title)),
+        actions: [
+          CatalogDisplayToggle(
+            value: widget.store.catalogDisplayMode,
+            onChanged: (mode) => unawaited(
+              widget.store.setCatalogDisplayMode(mode).catchError((Object _) {}),
+            ),
+          ),
+        ],
+      ),
       body: _body(context),
     );
   }
@@ -151,6 +169,7 @@ class _FolderPageState extends State<FolderPage> {
                   widget.source.id,
                   widget.category.id,
                 ),
+                displayMode: widget.store.catalogDisplayMode,
                 autofocus: television,
                 onOpen: (_, drama) => _open(drama),
                 onMore: (drama) => quickFollow(context, widget.store, drama),
