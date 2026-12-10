@@ -14,6 +14,7 @@ import '../../local_store.dart';
 import '../../models.dart';
 import '../../store_gate.dart';
 import '../../zh_script.dart';
+import '../../background_verifier.dart';
 import '../app_scope.dart';
 import '../explore/explore_page.dart';
 import '../explore/source_actions.dart';
@@ -25,6 +26,7 @@ import '../../maccms_sources.dart';
 import '../trial_prompts.dart';
 import '../update_prompt.dart';
 import '../modules/module_install.dart';
+import '../modules/auth_hub_page.dart';
 import '../widgets/bar_button.dart';
 import '../theme/motion.dart';
 import '../widgets/focus_ring.dart';
@@ -258,6 +260,9 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
       // 試用提示（開 app 時）：到期 / 剩 1 日各只彈一次。
       unawaited(_checkTrialPromptsAtStartup(context));
+      // 背景自動驗證（+210）：首頁出咗之後閒置 20 秒，背景靜默驗證
+      // 未驗證／超過 24 小時嘅模組；唔 block 首頁。
+      _startBackgroundVerify();
       // 影視庫預置清單：開 app 時向伺服器攞最新地址（失敗用快取）。
       if (widget.store.syncState.paired) {
         unawaited(
@@ -275,6 +280,42 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     // 返到前台重新探測直播源：之前冇內容而隱藏咗嘅分頁，
     // 源恢復咗就自動出返嚟。
     if (state == AppLifecycleState.resumed) unawaited(_probeLive());
+    // 返到前台：上一輪背景驗證如果因為用戶喺播放頁而延期咗，宜家再試。
+    if (state == AppLifecycleState.resumed) {
+      BackgroundVerifier.instance?.requestRun();
+    }
+  }
+
+  /// 背景自動驗證（+210）：冷啟動後閒置跑，只喺用戶停留喺首頁根部
+  /// 嗰陣驗（canPopCurrentTab＝入咗詳情／播放頁就唔跑）；有模組要
+  /// 人手撳驗證框嗰陣，彈一次 SnackBar 提用戶去「登入與驗證」，
+  /// 只提嗰幾個，唔會成隊彈晒，亦唔會自動開驗證頁。
+  void _startBackgroundVerify() {
+    final verifier = BackgroundVerifier.ensure(
+      AppScope.of(context).repository,
+      widget.store,
+    );
+    verifier.canRunNow = () => mounted && !canPopCurrentTab;
+    verifier.onNeedsInteraction = () {
+      if (!mounted) return;
+      final store = widget.store;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(zh('有模組需要手動完成人機驗證')),
+          action: SnackBarAction(
+            label: zh('去驗證'),
+            onPressed: () {
+              if (!mounted) return;
+              unawaited(openPage<void>(
+                context,
+                (_) => AuthHubPage(store: store),
+              ));
+            },
+          ),
+        ),
+      );
+    };
+    verifier.startIdle();
   }
 
   /// 探測直播源有冇內容，決定直播分頁顯示定隱藏。用戶有收藏

@@ -443,6 +443,150 @@ try {
       userAgent: userAgent,
     );
   }
+
+  /// 無頭背景驗證（BackgroundVerifier 用）：唔開全屏驗證頁，用一個
+  /// 無頭 WebView 載入驗證地址，每 2 秒 poll 一次 Cookie。
+  ///
+  /// - 攞到 clearance → 登記橋接，回 [HeadlessVerifyOutcome.success]；
+  /// - 連續 3 次 poll 無 clearance 且探測唔到挑戰跡象 → 當無需驗證，
+  ///   回 [HeadlessVerifyOutcome.noChallenge]（唔登記橋接）；
+  /// - 探到挑戰跡象但 [budget] 內都無 clearance → 停低，回
+  ///   [HeadlessVerifyOutcome.needsInteraction]，等用戶人手撳；
+  /// - 載入失敗／探唔出 → [HeadlessVerifyOutcome.timedOut]，唔標記。
+  ///
+  /// 絕對唔會用 JS 撳驗證框／填嘢／自動過人機挑戰：探測只讀頁面
+  /// 狀態。經 [_fetchLock] 串行化，同無頭攞頁（_fetchHtml／
+  /// _fetchRequest）唔會同時開多個無頭實例打架。
+  static Future<HeadlessVerifyOutcome> verifyHeadless(
+    AppRepository repo,
+    String source, {
+    Duration budget = const Duration(seconds: 30),
+  }) async {
+    if (!supported) return HeadlessVerifyOutcome.unavailable;
+    final url = await repo.sourceChallengeUrl(source);
+    if (url.isEmpty) return HeadlessVerifyOutcome.unavailable;
+    final completer = Completer<HeadlessVerifyOutcome>();
+    _fetchLock = _fetchLock.then((_) async {
+      try {
+        completer.complete(
+          await _verifyHeadlessOnce(repo, source, url, budget),
+        );
+      } catch (_) {
+        completer.complete(HeadlessVerifyOutcome.timedOut);
+      }
+    });
+    return completer.future;
+  }
+
+  static Future<HeadlessVerifyOutcome> _verifyHeadlessOnce(
+    AppRepository repo,
+    String source,
+    String url,
+    Duration budget,
+  ) async {
+    final started = DateTime.now();
+    HeadlessInAppWebView? headless;
+    try {
+      final loaded = Completer<void>();
+      headless = HeadlessInAppWebView(
+        initialUrlRequest: URLRequest(url: WebUri(url)),
+        initialSettings: InAppWebViewSettings(
+          javaScriptEnabled: true,
+          domStorageEnabled: true,
+          thirdPartyCookiesEnabled: true,
+          userAgent: webViewUserAgent,
+          mediaPlaybackRequiresUserGesture: true,
+        ),
+        initialUserScripts: UnmodifiableListView([
+          ...VerifyPageGuard.hiddenMuteScripts,
+          ...VerifyPageGuard.dialogBlockerScripts,
+        ]),
+        onLoadStop: (controller, url) {
+          if (!loaded.isCompleted) loaded.complete();
+        },
+        onReceivedError: (controller, request, error) {
+          if (request.isForMainFrame == true && !loaded.isCompleted) {
+            loaded.complete();
+          }
+        },
+        onJsAlert: VerifyPageGuard.dismissAlert,
+        onJsConfirm: VerifyPageGuard.dismissConfirm,
+        onJsPrompt: VerifyPageGuard.dismissPrompt,
+      );
+      await headless.run();
+      await loaded.future.timeout(const Duration(seconds: 20));
+      final controller = headless.webViewController;
+      if (controller == null) return HeadlessVerifyOutcome.timedOut;
+      var calmPolls = 0;
+      var challengeSeen = false;
+      while (DateTime.now().difference(started) < budget) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        final cookies = await CookieManager.instance().getCookies(
+          url: WebUri(url),
+        );
+        final pairs = <String>[];
+        for (final cookie in cookies) {
+          final name = cookie.name.trim();
+          if (name.isEmpty) continue;
+          pairs.add('$name=${cookie.value}');
+        }
+        if (VerifyPageGuard.hasClearance(pairs.join('; '))) {
+          final ua = await _headlessUserAgent(controller);
+          final port = await _ensureServer();
+          await repo.registerWebViewBridge(
+            port: port,
+            url: url,
+            source: source,
+            cookies: pairs.join('; '),
+            userAgent: ua,
+          );
+          return HeadlessVerifyOutcome.success;
+        }
+        final verdict = await VerifyPageGuard.probeChallenge(controller);
+        if (verdict == 'challenge') challengeSeen = true;
+        if (verdict == 'ok') {
+          calmPolls++;
+          if (calmPolls >= 3) return HeadlessVerifyOutcome.noChallenge;
+        } else {
+          calmPolls = 0;
+        }
+      }
+      return challengeSeen
+          ? HeadlessVerifyOutcome.needsInteraction
+          : HeadlessVerifyOutcome.timedOut;
+    } on TimeoutException {
+      return HeadlessVerifyOutcome.timedOut;
+    } catch (_) {
+      return HeadlessVerifyOutcome.timedOut;
+    } finally {
+      await headless?.dispose();
+    }
+  }
+
+  /// 無頭驗證讀 UA：同 _ChallengePage._readUserAgent 一樣，優先 JS
+  /// 讀 navigator.userAgent，讀唔到先用 WebView 設定／平台預設；
+  /// WKWebView 平台唔用偽裝 UA（回空字串，核心唔採用）。
+  static Future<String> _headlessUserAgent(
+    InAppWebViewController controller,
+  ) async {
+    try {
+      final jsUa = await controller.evaluateJavascript(
+        source: 'navigator.userAgent',
+      );
+      var text = jsUa == null ? '' : jsUa.toString().trim();
+      if (text.startsWith('"') && text.endsWith('"') && text.length > 2) {
+        text = text.substring(1, text.length - 1);
+      }
+      if (text.isNotEmpty) return text;
+    } catch (_) {}
+    try {
+      final settings = await controller.getSettings();
+      if (settings?.userAgent != null && settings!.userAgent!.isNotEmpty) {
+        return settings.userAgent!;
+      }
+    } catch (_) {}
+    return webViewUserAgent ?? '';
+  }
 }
 
 /// 驗證頁防劫持守衛（_ChallengePage 與 BrowserAuthView 共用）。
@@ -468,6 +612,42 @@ abstract final class VerifyPageGuard {
     'recaptcha.net',
     'www.recaptcha.net',
   ];
+
+  /// 挑戰跡象探測腳本（_ChallengePage 與無頭背景驗證共用同一份）：
+  /// 回 'challenge'（主機係驗證基建／頁面有驗證 iframe／內文有挑戰
+  /// 字眼）、'ok'（探唔到任何跡象）或 'unknown'（探測唔到，分唔出）。
+  /// 只讀頁面狀態，絕對唔撳任何驗證框、唔填任何嘢。
+  static const challengeProbeScript =
+      '(function(){try{'
+      'var h=(location.hostname||"");'
+      'if(/challenges\\.cloudflare\\.com|hcaptcha\\.com|recaptcha\\.net/.test(h))return "challenge";'
+      'var t=(document.title||"")+" "+(document.body?document.body.textContent.slice(0,2000):"");'
+      'var f=!!document.querySelector(\'iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha"],iframe[src*="recaptcha"],iframe[src*="turnstile"]\');'
+      'var m=/cloudflare|checking your browser|verify you are human|attention required|just a moment|human verification|please verify|are you a robot/i.test(t);'
+      'return (f||m)?"challenge":"ok";'
+      '}catch(e){return "unknown";}})()';
+
+  /// 喺指定 WebView 控制器上跑一次挑戰探測，回 'challenge'／'ok'／
+  /// 'unknown'。探測失敗一律回 'unknown'，唔肯定就唔當無挑戰。
+  static Future<String> probeChallenge(
+    InAppWebViewController controller,
+  ) async {
+    try {
+      final result = await controller.evaluateJavascript(
+        source: challengeProbeScript,
+      );
+      if (result == null) return 'unknown';
+      var verdict = result.toString().trim();
+      if (verdict.startsWith('"') &&
+          verdict.endsWith('"') &&
+          verdict.length > 1) {
+        verdict = verdict.substring(1, verdict.length - 1);
+      }
+      return verdict == 'challenge' || verdict == 'ok' ? verdict : 'unknown';
+    } catch (_) {
+      return 'unknown';
+    }
+  }
 
   /// Cookie 串入面有冇任一已知驗證通過 Cookie。
   static bool hasClearance(String cookieHeader) {
@@ -656,6 +836,29 @@ abstract final class VerifyPageGuard {
     action: JsPromptResponseAction.CANCEL,
     value: '',
   );
+}
+
+  /// 無頭背景驗證一次的結果（[WebViewBridge.verifyHeadless] 用）。
+  ///
+  /// 與 [VerifyOutcome] 的分界：[needsInteraction] 係唯一要彈返出嚟
+  /// 畀用戶人手撳嘅情況——頁面明確有挑戰跡象，但限時內攞唔到
+  /// clearance；[timedOut] 係分唔出勝負（載入失敗／探測唔到），
+  /// 唔標記、唔彈，下次閒置再試。
+enum HeadlessVerifyOutcome {
+  /// 攞到 clearance，Cookie / UA 已登記橋接。
+  success,
+
+  /// 頁面成功載入、沒有任何挑戰跡象：該站無需驗證。
+  noChallenge,
+
+  /// 有挑戰跡象、限時內無 clearance：要人手撳互動驗證框。
+  needsInteraction,
+
+  /// 限時內未分到勝負，唔標記、唔彈。
+  timedOut,
+
+  /// 平台不支持／冇驗證地址，根本冇跑到。
+  unavailable,
 }
 
 /// 驗證頁一次開啟的結果（[WebViewBridge.verifySourceDetailed] 用）。
@@ -851,30 +1054,9 @@ class _ChallengePageState extends State<_ChallengePage> {
     _calmPolls = 0;
     final controller = _controller;
     if (controller == null) return;
-    var verdict = 'unknown';
-    try {
-      final result = await controller.evaluateJavascript(
-        source:
-            '(function(){try{'
-            'var h=(location.hostname||"");'
-            'if(/challenges\\.cloudflare\\.com|hcaptcha\\.com|recaptcha\\.net/.test(h))return "challenge";'
-            'var t=(document.title||"")+" "+(document.body?document.body.textContent.slice(0,2000):"");'
-            'var f=!!document.querySelector(\'iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha"],iframe[src*="recaptcha"],iframe[src*="turnstile"]\');'
-            'var m=/cloudflare|checking your browser|verify you are human|attention required|just a moment|human verification|please verify|are you a robot/i.test(t);'
-            'return (f||m)?"challenge":"ok";'
-            '}catch(e){return "unknown";}})()',
-      );
-      if (result != null) {
-        verdict = result.toString().trim();
-        if (verdict.startsWith('"') &&
-            verdict.endsWith('"') &&
-            verdict.length > 1) {
-          verdict = verdict.substring(1, verdict.length - 1);
-        }
-      }
-    } catch (_) {
-      return;
-    }
+    // 探測邏輯同無頭背景驗證共用（VerifyPageGuard.probeChallenge）：
+    // 'ok' 先當無需驗證收起，'challenge'／'unknown' 一律唔收，照舊等。
+    final verdict = await VerifyPageGuard.probeChallenge(controller);
     if (verdict != 'ok') return;
     final ua = await _readUserAgent(controller);
     _poll?.cancel();

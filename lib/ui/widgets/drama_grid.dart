@@ -258,6 +258,9 @@ class _AutoLoadMoreState extends State<AutoLoadMore> {
     final feed = widget.feed;
     if (metrics.extentAfter < 600 && feed.canLoadMore) {
       WidgetsBinding.instance.addPostFrameCallback((_) => feed.loadMore());
+    } else if (metrics.extentAfter < 1800 && feed.canLoadMore) {
+      // 離底仲有約一屏半：預取下一頁，唔等碌到 600 先開始。
+      WidgetsBinding.instance.addPostFrameCallback((_) => feed.prefetchMore());
     }
     return false;
   }

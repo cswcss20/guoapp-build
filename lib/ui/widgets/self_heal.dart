@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../zh_script.dart';
+import '../../background_verifier.dart';
 import '../app_scope.dart';
 import '../modules/browser_auth_view.dart';
 import '../modules/module_form_login_view.dart';
@@ -57,6 +58,14 @@ class SelfHealGuide {
         message.contains('手动完成验证') ||
         lower.contains('just a moment') ||
         lower.contains('cloudflare');
+    // 背景自動驗證（+210）：呢度偵測到挑戰錯誤，就係「模組 403／
+    // 驗證過期」嘅觸發點。只入隊唔即刻開 WebView（forError 喺 build
+    // 入面叫，requestVerify 本身只係入隊＋排一個延遲 timer，唔會
+    // 即刻做嘢）；實際跑嗰陣再檢查開關、同用戶係咪喺首頁根部。
+    // 開關關咗／實例未建立（AppShell 未起）就唔做嘢。
+    if (challenge && source.isNotEmpty && store?.backgroundAutoVerify == true) {
+      BackgroundVerifier.instance?.requestVerify(source);
+    }
     // 模組申報咗 browserFetch 時，就算錯誤訊息冇提 Cloudflare，
     // 都提供瀏覽器驗證入口（錯誤字串判斷保留作 fallback）。
     final browserFetch = SourceSite.byId(source).browserFetch;

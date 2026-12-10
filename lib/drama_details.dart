@@ -75,6 +75,18 @@ class DramaDetails extends ChangeNotifier {
     if (!_seasons.any((season) => season.drama.id == _drama.id)) {
       unawaited(_loadSeasons(generation));
     }
+    // supplement 同 detail 並行起跑：supplement 只用詳情前嘅 drama
+    // 欄位（supplementDrama 係即時快照，唔係 _drama 欄位引用），
+    // 結果返嚟嗰陣先經 _applySupplement 檢查 generation 啱先合併；
+    // detail 失敗就唔合併。
+    final supplementDrama = _drama;
+    final supplementFuture = () async {
+      try {
+        return await repository.supplementMetadata(supplementDrama);
+      } catch (_) {
+        return null;
+      }
+    }();
     try {
       final detail = await repository.detail(_drama);
       if (!_current(generation)) return;
@@ -87,7 +99,7 @@ class DramaDetails extends ChangeNotifier {
       _notify();
       repository.catalogUpdates.publish(_drama, retryCover: true);
       unawaited(store.refreshDrama(_drama).catchError((Object _) {}));
-      unawaited(_supplement(generation));
+      unawaited(_applySupplement(generation, supplementFuture));
     } catch (error) {
       if (!_current(generation)) return;
       _error = error.toString();
@@ -117,9 +129,14 @@ class DramaDetails extends ChangeNotifier {
     await load();
   }
 
-  Future<void> _supplement(int generation) async {
+  /// 並行起跑咗嘅 supplement 結果：generation 啱先合併入已載入
+  /// 詳情嘅 _drama（detail 嗰陣 _drama 已更新，唔會被舊欄位覆蓋）。
+  Future<void> _applySupplement(
+    int generation,
+    Future<Drama?> supplementFuture,
+  ) async {
     try {
-      final fresh = await repository.supplementMetadata(_drama);
+      final fresh = await supplementFuture;
       if (fresh == null || !_current(generation)) return;
       _drama = _drama.merge(fresh);
       _notify();

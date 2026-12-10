@@ -4,6 +4,7 @@ import '../../library_login.dart';
 import '../../local_store.dart';
 import '../../source_modules.dart';
 import '../../webview_bridge.dart';
+import '../../background_verifier.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../settings/captcha_account_view.dart';
@@ -123,11 +124,13 @@ class _AuthHubPageState extends State<AuthHubPage> {
         switch (outcome) {
           case VerifyOutcome.success:
             store.markVerified(module.id);
+            BackgroundVerifier.instance?.clearNeedsInteraction(module.id);
             succeeded++;
           case VerifyOutcome.noChallenge:
             // 頁面載入到、完全無挑戰：唔使驗證，記低已驗證，
             // 唔計失敗，24 小時內唔再排佢。
             store.markVerified(module.id);
+            BackgroundVerifier.instance?.clearNeedsInteraction(module.id);
             notNeeded++;
           case VerifyOutcome.skipped:
             skipped++;
@@ -206,6 +209,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
                   zh('浏览器验证'),
                   zh('${verifies.length} 个需要验证的模块'),
                   [
+                    _BackgroundVerifyStatus(store: widget.store),
                     for (final module in verifies)
                       _VerifyCard(
                         module: module,
@@ -425,6 +429,52 @@ class _LoginCard extends StatelessWidget {
   }
 }
 
+/// 背景自動驗證狀態行（+210）：等用戶知背景做緊咩，唔好完全無聲無息。
+/// 驗證緊邊個／今次靜默通過咗幾個／邊幾個要人手驗，一行講晒；
+/// 關咗開關就講明已關閉。實例未建立（AppShell 未起）就唔顯示。
+class _BackgroundVerifyStatus extends StatelessWidget {
+  const _BackgroundVerifyStatus({required this.store});
+  final LocalStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final verifier = BackgroundVerifier.instance;
+    if (verifier == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: verifier,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final String text;
+        Color? color;
+        if (verifier.running) {
+          text = zh('背景驗證緊 ${verifier.currentName}…');
+          color = colors.primary;
+        } else if (verifier.needsInteraction.isNotEmpty) {
+          text = zh(
+            '${verifier.needsInteraction.length} 個要手動完成驗證（下面已標示）',
+          );
+          color = colors.error;
+        } else if (verifier.silentVerified.isNotEmpty) {
+          text = zh('背景已靜默通過 ${verifier.silentVerified.length} 個');
+          color = colors.primary;
+        } else if (!store.backgroundAutoVerify) {
+          text = zh('背景自動驗證已關閉（設定 › 代理可以再開）');
+        } else {
+          text = zh('背景自動驗證已開啟，閒置時自動跑');
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            text,
+            style: theme.textTheme.bodySmall?.copyWith(color: color),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _VerifyCard extends StatelessWidget {
   const _VerifyCard({
     required this.module,
@@ -439,17 +489,35 @@ class _VerifyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 背景驗證狀態會變（邊個要人手驗）：聽住 verifier 實例即時刷新
+    // 卡片標示；實例未建立就聽 store（本身已經會因 markVerified 刷新）。
+    final verifier = BackgroundVerifier.instance;
+    return ListenableBuilder(
+      listenable: verifier ?? store,
+      builder: (context, _) => _card(context, verifier),
+    );
+  }
+
+  Widget _card(BuildContext context, BackgroundVerifier? verifier) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final verifiedAt = store.verifiedAt(module.id);
+    // 背景驗證明確話呢個要人手撳（有挑戰跡象、無頭攞唔到 clearance）：
+    // 標示出嚟，等用戶知淨係呢幾個要撳，唔係成隊都要人手驗。
+    final needsInteraction =
+        verifier?.needsInteraction.contains(module.id) ?? false;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
             CircleAvatar(
-              backgroundColor: colors.primaryContainer,
-              foregroundColor: colors.onPrimaryContainer,
+              backgroundColor: needsInteraction
+                  ? colors.errorContainer
+                  : colors.primaryContainer,
+              foregroundColor: needsInteraction
+                  ? colors.onErrorContainer
+                  : colors.onPrimaryContainer,
               child: const Icon(Icons.public_rounded),
             ),
             const SizedBox(width: 12),
@@ -466,12 +534,16 @@ class _VerifyCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     zh(
-                      verifiedAt != null
+                      needsInteraction
+                          ? '需要手動完成人機驗證（背景驗證過唔到）'
+                          : verifiedAt != null
                           ? '已驗證 · ${_relativeTime(verifiedAt)}'
                           : '瀏覽器驗證（載入頁面前通過站方檢查）',
                     ),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: verifiedAt != null
+                      color: needsInteraction
+                          ? colors.error
+                          : verifiedAt != null
                           ? colors.primary
                           : colors.onSurfaceVariant,
                     ),
@@ -486,7 +558,12 @@ class _VerifyCard extends StatelessWidget {
                 final repository = AppScope.of(context).repository;
                 try {
                   final ok = await repository.verifySource(module.id);
-                  if (ok) store.markVerified(module.id);
+                  if (ok) {
+                    store.markVerified(module.id);
+                    BackgroundVerifier.instance?.clearNeedsInteraction(
+                      module.id,
+                    );
+                  }
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -503,7 +580,15 @@ class _VerifyCard extends StatelessWidget {
                 }
               },
               icon: const Icon(Icons.public_rounded),
-              label: Text(zh(verifiedAt != null ? '重新驗證' : '去驗證')),
+              label: Text(
+                zh(
+                  needsInteraction
+                      ? '去驗證'
+                      : verifiedAt != null
+                      ? '重新驗證'
+                      : '去驗證',
+                ),
+              ),
             ),
           ],
         ),

@@ -1391,6 +1391,10 @@ class LocalStore extends ChangeNotifier {
         : coverCardAspect;
   }
   bool get checkUpdates => _flag('checkUpdates', true);
+
+  /// 背景自動驗證（+210）：開 app 閒置時背景靜默驗證未驗證／超過
+  /// 24 小時嘅模組。預設開；裝置本地設定，唔同步。
+  bool get backgroundAutoVerify => _flag('backgroundAutoVerify', true);
   bool get autoExport => _flag('exportAfterDownload', false);
   bool get deleteAfterAutoExport => _flag('deleteAfterAutoExport', false);
   bool get deleteAfterManualExport => _flag('deleteAfterManualExport', false);
@@ -1855,6 +1859,9 @@ class LocalStore extends ChangeNotifier {
         }),
       );
   Future<void> setCheckUpdates(bool value) => _setting('checkUpdates', value);
+
+  Future<void> setBackgroundAutoVerify(bool value) =>
+      _setting('backgroundAutoVerify', value);
   Future<void> setAutoExport(bool value) =>
       _setting('exportAfterDownload', value);
   Future<void> setDeleteAfterAutoExport(bool value) =>

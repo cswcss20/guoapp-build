@@ -264,6 +264,13 @@ class PlaybackSession extends ChangeNotifier {
   int _openedIndex = -1;
   int _generation = 0;
   int _seekSequence = 0;
+  // Seek 合併：一次 player.seek() 進行緊嗰陣再嚟嘅 seek 只記低最
+  // 新目標，等今次完成先再 seek 一次，唔好同時出多個 seek。
+  // 等緊合併結果嘅呼叫方共用同一個 Completer，攞最後一次 seek
+  // 嘅結果。
+  bool _seekInFlight = false;
+  Duration? _pendingSeekTarget;
+  Completer<bool>? _pendingSeekResult;
   bool _loading = true;
   bool _online = false;
   bool _localFailure = false;
@@ -1357,6 +1364,54 @@ class PlaybackSession extends ChangeNotifier {
   Future<bool> seekTo(Duration target) async {
     if (!_usable || !ready) return false;
     _cancelResumeWatchdog();
+    if (_seekInFlight) {
+      // 已有 seek 進行緊：只記低最新目標，等佢完成先再 seek 一次。
+      _pendingSeekTarget = target;
+      _pendingSeekResult ??= Completer<bool>();
+      return _pendingSeekResult!.future;
+    }
+    return _runSeek(target);
+  }
+
+  /// 順序執行 seek：每次只跑一個 player.seek()，跑完檢查有冇
+  /// 後嚟記低嘅最新目標，有就再跑一次；中途換集（generation 變
+  /// 咗）就丟棄待處理嘅目標，等緊嘅呼叫方攞 false。
+  Future<bool> _runSeek(Duration firstTarget) async {
+    _seekInFlight = true;
+    final generation = _generation;
+    var target = firstTarget;
+    var result = false;
+    final waiters = <Completer<bool>>[];
+    try {
+      while (true) {
+        result = await _doSeek(target);
+        final next = _pendingSeekTarget;
+        if (next == null) break;
+        _pendingSeekTarget = null;
+        final waiting = _pendingSeekResult;
+        _pendingSeekResult = null;
+        if (waiting != null) waiters.add(waiting);
+        if (generation != _generation) {
+          // 中途換集：待處理嘅目標唔再跑，等緊嘅呼叫方攞 false。
+          result = false;
+          break;
+        }
+        target = next;
+      }
+    } finally {
+      _seekInFlight = false;
+      for (final waiter in waiters) {
+        if (!waiter.isCompleted) waiter.complete(result);
+      }
+    }
+    return result;
+  }
+
+  /// 單次 seek：行 player.seek()，一樣行返 _watchSeek（合併後嘅
+  /// seek 亦一樣）。ticket 機制不變：每次 _doSeek 都 ++_seekSequence，
+  /// 舊嘅 watchdog 會被新嘅 _watchSeek 取消／ticket 對唔上而失效。
+  Future<bool> _doSeek(Duration target) async {
+    if (!_usable || !ready) return false;
     final ticket = ++_seekSequence;
     final generation = _generation;
     danmaku.beginSeek();

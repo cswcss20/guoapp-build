@@ -60,6 +60,11 @@ class DramaFeed extends ChangeNotifier {
     await _fetch(generation, page: _next, force: false, more: true);
   }
 
+  /// 預取下一頁：碌到離底仲有約一屏半就預先 loadMore，等用戶碌到
+  /// 底嗰陣下一頁已經返緊／返咗。loadMore 本身有 _loadingMore
+  /// 守衛，唔會重複發請求。
+  Future<void> prefetchMore() => loadMore();
+
   void update(Drama drama) {
     if (!_items.any((item) => item.id == drama.id)) return;
     _items = [

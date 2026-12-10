@@ -433,6 +433,10 @@ class _SearchPageState extends State<SearchPage> {
 
   void _changed(String text) {
     _debounce?.cancel();
+    // 打新字：除咗 cancel debounce，仲取消上一輪在途嘅 suggestions
+    // 讀取（_read scope 'suggestions'），免得舊請求返嚟嘥資源。
+    // 新一輪 suggestions 由下面嘅 debounce Timer 觸發。
+    unawaited(_repository.cancelSuggestions());
     final query = text.trim();
     final generation = ++_suggestion;
     // Suggestions are per source; cross-source mode has none.

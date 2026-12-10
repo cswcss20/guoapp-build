@@ -524,8 +524,9 @@ class NativeRepository extends AppRepository {
 
   Future<Map<String, dynamic>> _read(
     String scope,
-    Map<String, dynamic> input,
-  ) async {
+    Map<String, dynamic> input, {
+    bool retryOnTimeout = true,
+  }) async {
     final sequence = ++_readSequence;
     _activeReads[scope] = sequence;
     try {
@@ -534,8 +535,28 @@ class NativeRepository extends AppRepository {
         'session': '$_readOwner:$scope',
         'sequence': sequence,
       });
+    } on AppFailure catch (error) {
+      // 弱網超時重試一次：遞迴調用會再 ++_readSequence，用新
+      // sequence 起一個新讀取；retryOnTimeout=false 防無限遞迴。
+      // 只重試 timeout，其他失敗（取消、站源錯誤等）直接拋出。
+      if (retryOnTimeout && error.code == 'timeout') {
+        return _read(scope, input, retryOnTimeout: false);
+      }
+      rethrow;
     } finally {
       if (_activeReads[scope] == sequence) _activeReads.remove(scope);
+    }
+  }
+
+  /// 行 _call 唔行 _read 嘅唯讀請求（detail/seasons）：超時重試一次。
+  Future<Map<String, dynamic>> _callRetryTimeout(
+    Map<String, dynamic> input,
+  ) async {
+    try {
+      return await _call(input);
+    } on AppFailure catch (error) {
+      if (error.code == 'timeout') return _call(input);
+      rethrow;
     }
   }
 
@@ -1254,6 +1275,9 @@ class NativeRepository extends AppRepository {
             }.contains(input['action'])
             ? zh('站源响应超时，请重试')
             : zh('操作超时，请重试'),
+        // 弱網重試一次嘅識別：_read() 同 detail()/seasons()
+        // 只重試 code 為 timeout 嘅失敗，其他失敗唔重試。
+        code: 'timeout',
       );
     } catch (error) {
       DiaryService.add(zh('[Core] ${input['action']} 调用异常：$error'));
@@ -1402,7 +1426,12 @@ class NativeRepository extends AppRepository {
       if (external != null) 'downloads': path.join(external.path, 'downloads'),
     });
     _installSources(build['sources']);
-    if (!background) await BackgroundDownloads.prepare();
+    // BackgroundDownloads.prepare() 只喺 Android 先做嘢，而且同首頁
+    // 顯示無關：唔 await，失敗吞錯唔阻冷啟動。SystemProxyMonitor
+    // 要同步監聽，唔郁。
+    if (!background) {
+      unawaited(BackgroundDownloads.prepare().catchError((Object _) {}));
+    }
     if (!background) {
       SystemProxyMonitor.start((value) async {
         await _call({'action': 'updateSystemProxy', 'systemProxy': value});
@@ -1564,12 +1593,30 @@ class NativeRepository extends AppRepository {
     return path;
   }
 
+  // 詳情頁記憶體快取：key 為 source＋drama id，成功先存，90 秒內
+  // 重入同一詳情直接回快取，唔再行核心；失敗唔存。只係短命快取，
+  // 集數／詳情變動最多 90 秒後先見到。
+  static const _detailCacheTtl = Duration(seconds: 90);
+  final _detailCache = <String, ({DramaDetail detail, DateTime at})>{};
+
   @override
   Future<DramaDetail> detail(Drama drama) async {
+    final key = '${drama.source}\u0000${drama.id}';
+    final cached = _detailCache[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.at) < _detailCacheTtl) {
+      return cached.detail;
+    }
+    _detailCache.remove(key);
     await _awaitSource(drama.source);
-    return DramaDetail.fromJson(
-      await _call({'action': 'detail', 'drama': drama.toJson()}),
+    final result = DramaDetail.fromJson(
+      await _callRetryTimeout({'action': 'detail', 'drama': drama.toJson()}),
     );
+    _detailCache[key] = (detail: result, at: DateTime.now());
+    if (_detailCache.length > 200) {
+      _detailCache.remove(_detailCache.keys.first);
+    }
+    return result;
   }
 
   @override
@@ -1643,7 +1690,10 @@ class NativeRepository extends AppRepository {
 
   @override
   Future<List<DramaSeason>> seasons(Drama drama) async {
-    final result = await _call({'action': 'seasons', 'drama': drama.toJson()});
+    final result = await _callRetryTimeout({
+      'action': 'seasons',
+      'drama': drama.toJson(),
+    });
     return [
       for (final row in result['items'] as List? ?? const [])
         DramaSeason.fromJson(Map<String, dynamic>.from(row as Map)),
