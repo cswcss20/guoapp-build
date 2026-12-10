@@ -159,7 +159,7 @@ class _CategoryTabsState<T> extends State<CategoryTabs<T>> {
         padding: EdgeInsets.only(right: television ? 10 : 0),
         child: Builder(
           builder: (anchor) => BarButton(
-            icon: Icons.grid_view_rounded,
+            icon: Icons.menu_rounded,
             tooltip: zh('全部分类'),
             onPressed: () => onShowAll(anchor),
           ),

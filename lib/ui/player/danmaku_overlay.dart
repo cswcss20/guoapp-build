@@ -416,13 +416,22 @@ class _DanmakuLayerState extends State<_DanmakuLayer>
                 lifetimeMs: _lifetimeMs,
                 travel: widget.width + flight.width,
                 origin: widget.width,
-                child: RepaintBoundary(
-                  child: _DanmakuText(
-                    segments: flight.segments,
-                    style: fill,
-                    outline: outline,
-                    scaler: widget.scaler,
-                    fontSize: widget.fontSize,
+                // 每行獨立裁剪：文字陰影／描邊會向外擴散（陰影最多 12，
+                // 可以伸上上一行成 9px），而 Stack 係按時間順序畫，
+                // 後出嘅下一行會冚住上一行表情嘅底部。ClipRect 一定要放
+                // 喺滑動入面（跟住彈幕郁），放外面會剪斷橫向滑動。
+                // 行內內容（文字 1.2x、表情 1.15x+2）本身細過行高
+                // 1.5x，裁剪淨係截走漏出嚟嘅陰影／描邊，唔會切到本體。
+                child: ClipRect(
+                  child: RepaintBoundary(
+                    child: _DanmakuText(
+                      segments: flight.segments,
+                      style: fill,
+                      outline: outline,
+                      opacity: style.opacity,
+                      scaler: widget.scaler,
+                      fontSize: widget.fontSize,
+                    ),
                   ),
                 ),
               ),
@@ -538,12 +547,14 @@ class _DanmakuText extends StatelessWidget {
     required this.segments,
     required this.style,
     required this.outline,
+    required this.opacity,
     required this.scaler,
     required this.fontSize,
   });
   final List<DanmakuSegment> segments;
   final TextStyle style;
   final TextStyle? outline;
+  final double opacity;
   final TextScaler scaler;
   final double fontSize;
 
@@ -570,6 +581,9 @@ class _DanmakuText extends StatelessWidget {
         segment.asset!,
         width: extent,
         height: extent,
+        // 文字經 TextStyle color alpha 跟隨透明度，但圖片唔食 TextStyle，
+        // 要直接將透明度傳入 Image，否則表情永遠全不透明。
+        opacity: AlwaysStoppedAnimation<double>(opacity),
         filterQuality: FilterQuality.medium,
         errorBuilder: (context, error, stackTrace) => SizedBox(
           width: extent,

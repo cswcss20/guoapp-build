@@ -278,6 +278,72 @@ func mustHexBytes(text string) []byte {
 	return decoded
 }
 
+// Fixed AES keys for encrypted covers, expanded once at package load
+// instead of once per cover image (key expansion is the expensive part
+// when a grid of encrypted covers loads). cipher.Block is stateless, so
+// sharing the blocks across concurrent decode calls is safe; the
+// per-call CBC decrypter state is still created fresh each time.
+type nativeCoverCBCKey struct {
+	block cipher.Block
+	iv    []byte
+}
+
+var nativeCoverCBCBlocks []nativeCoverCBCKey
+var nativeCoverECBBlocks []cipher.Block
+
+func init() {
+	for _, pair := range [][2][]byte{
+		{[]byte("f5d965df75336270"), []byte("97b60394abc2fbe1")},
+		{mustHexBytes("ea19c21e85d768da4165f5964ab886b2"), mustHexBytes("f4d53ecbc273901e0d9cd7848233c702")},
+	} {
+		if pair[0] == nil || pair[1] == nil {
+			continue
+		}
+		block, err := aes.NewCipher(pair[0])
+		if err != nil {
+			continue
+		}
+		nativeCoverCBCBlocks = append(nativeCoverCBCBlocks, nativeCoverCBCKey{block: block, iv: pair[1]})
+	}
+	for _, key := range [][]byte{[]byte("525202f9149e061d"), []byte("wPK8CxWaOwPuVzgs")} {
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			continue
+		}
+		nativeCoverECBBlocks = append(nativeCoverECBBlocks, block)
+	}
+}
+
+// Probe size: the first 16 AES blocks (256 bytes).
+const nativeCoverProbeBytes = 256
+
+// nativeCoverProbe reports whether decrypting the first probe bytes of
+// encrypted with block yields an image header (CBC with iv, or ECB when
+// ecb is true). It returns true when it cannot tell (fewer than one
+// block available), so the caller still runs the full decrypt.
+// nativeIsCoverImage only reads the header, so a probe miss proves the
+// full plaintext cannot be an image either, and a probe hit always runs
+// the full decrypt as before -- behavior is unchanged.
+func nativeCoverProbe(block cipher.Block, iv, encrypted []byte, ecb bool) bool {
+	n := len(encrypted)
+	if n > nativeCoverProbeBytes {
+		n = nativeCoverProbeBytes
+	}
+	n -= n % aes.BlockSize
+	if n <= 0 {
+		return true
+	}
+	probe := make([]byte, n)
+	if ecb {
+		for offset := 0; offset < n; offset += aes.BlockSize {
+			block.Decrypt(probe[offset:offset+aes.BlockSize], encrypted[offset:offset+aes.BlockSize])
+		}
+	} else {
+		cipher.NewCBCDecrypter(block, iv).CryptBlocks(probe, encrypted[:n])
+	}
+	return nativeIsCoverImage(probe)
+}
+
 func nativeDecodeCover(data []byte) []byte {
 	if nativeIsCoverImage(data) {
 		return data
@@ -294,18 +360,13 @@ func nativeDecodeCover(data []byte) []byte {
 		// (bl911 ASCII pair, liz01 hex pair), then AES-ECB NoPadding
 		// with manual PKCS7 strip (.bnc/.ceb covers from the shared
 		// short-drama frontend kit, e.g. 汽水/荔枝).
-		cbcPairs := [][2][]byte{
-			{[]byte("f5d965df75336270"), []byte("97b60394abc2fbe1")},
-			{mustHexBytes("ea19c21e85d768da4165f5964ab886b2"), mustHexBytes("f4d53ecbc273901e0d9cd7848233c702")},
-		}
-		for _, pair := range cbcPairs {
-			block, err := aes.NewCipher(pair[0])
-			if err != nil {
+		for _, pair := range nativeCoverCBCBlocks {
+			if !nativeCoverProbe(pair.block, pair.iv, encrypted, false) {
 				continue
 			}
 			plain := make([]byte, (len(encrypted)+aes.BlockSize-1)/aes.BlockSize*aes.BlockSize)
 			copy(plain, encrypted)
-			cipher.NewCBCDecrypter(block, pair[1]).CryptBlocks(plain, plain)
+			cipher.NewCBCDecrypter(pair.block, pair.iv).CryptBlocks(plain, plain)
 			plain = plain[:len(encrypted)]
 			if unpadded, err := Pkcs7Unpad(plain, aes.BlockSize); err == nil {
 				plain = unpadded
@@ -315,9 +376,8 @@ func nativeDecodeCover(data []byte) []byte {
 			}
 		}
 		if len(encrypted)%aes.BlockSize == 0 {
-			for _, ecbKey := range [][]byte{[]byte("525202f9149e061d"), []byte("wPK8CxWaOwPuVzgs")} {
-				block, err := aes.NewCipher(ecbKey)
-				if err != nil {
+			for _, block := range nativeCoverECBBlocks {
+				if !nativeCoverProbe(block, nil, encrypted, true) {
 					continue
 				}
 				plain := make([]byte, len(encrypted))
