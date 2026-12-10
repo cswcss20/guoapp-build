@@ -80,18 +80,6 @@ class DramaDetails extends ChangeNotifier {
     if (!_seasons.any((season) => season.drama.id == _drama.id)) {
       unawaited(_loadSeasons(generation));
     }
-    // supplement 同 detail 並行起跑：supplement 只用詳情前嘅 drama
-    // 欄位（supplementDrama 係即時快照，唔係 _drama 欄位引用），
-    // 結果返嚟嗰陣先經 _applySupplement 檢查 generation 啱先合併；
-    // detail 失敗就唔合併。
-    final supplementDrama = _drama;
-    final supplementFuture = () async {
-      try {
-        return await repository.supplementMetadata(supplementDrama);
-      } catch (_) {
-        return null;
-      }
-    }();
     try {
       final detail = await repository.detail(_drama);
       if (!_current(generation)) return;
@@ -104,7 +92,7 @@ class DramaDetails extends ChangeNotifier {
       _notify();
       repository.catalogUpdates.publish(_drama, retryCover: true);
       unawaited(store.refreshDrama(_drama).catchError((Object _) {}));
-      unawaited(_applySupplement(generation, supplementFuture));
+      unawaited(_supplement(generation));
     } catch (error) {
       if (!_current(generation)) return;
       _error = error.toString();
@@ -134,14 +122,13 @@ class DramaDetails extends ChangeNotifier {
     await load();
   }
 
-  /// 並行起跑咗嘅 supplement 結果：generation 啱先合併入已載入
-  /// 詳情嘅 _drama（detail 嗰陣 _drama 已更新，唔會被舊欄位覆蓋）。
-  Future<void> _applySupplement(
-    int generation,
-    Future<Drama?> supplementFuture,
-  ) async {
+  /// 補充資料（順序，唔好同 detail 並行）：模組嘅 needsExtraMetadata
+  /// 憑 detail 先有嘅欄位判斷使唔使補（例如 7mmtv 睇 tags／onlineDate、
+  /// 69shuba 睇 intro），用詳情前嘅 drama 並行跑會令佢哋誤判、重複
+  /// 拉多次 detail。所以 supplement 一定等 detail 完成先用新 _drama 跑。
+  Future<void> _supplement(int generation) async {
     try {
-      final fresh = await supplementFuture;
+      final fresh = await repository.supplementMetadata(_drama);
       if (fresh == null || !_current(generation)) return;
       _drama = _drama.merge(fresh);
       _notify();

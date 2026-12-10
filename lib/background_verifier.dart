@@ -164,7 +164,10 @@ class BackgroundVerifier extends ChangeNotifier {
       _current = null;
       _currentName = '';
       _running = false;
-      notifyListeners();
+      // dispose 之後唔可以再 notifyListeners（ChangeNotifier 會拋錯）：
+      // 呢度係唯一喺 await 之後先 notify 嘅位，dispose 可以喺
+      // verifyHeadless 等緊嗰陣發生。
+      if (!_disposed) notifyListeners();
     }
     if (addedNeedsInteraction.isNotEmpty) onNeedsInteraction?.call();
   }

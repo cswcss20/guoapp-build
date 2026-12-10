@@ -42,6 +42,9 @@ const syncExcludedGlobalKeys = {
   'tmdbApiKey',
   'theporndbToken',
   'castAvatarCache',
+  // 背景自動驗證開關（+210）：裝置本地，唔同步（唔同裝置嘅
+  // WebView 可靠程度唔同，各自決定開唔開）。
+  'backgroundAutoVerify',
   // 伺服器派落嚟嘅 MacCMS 清單快取：每部裝置開 app 自己攞，
   // 同步傳播只會將舊/部分清單蓋過新清單（影視庫源消失）。
   'maccmsServerSources',
