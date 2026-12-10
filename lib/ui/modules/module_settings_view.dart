@@ -149,9 +149,7 @@ class _ModuleSettingsPageState extends State<ModuleSettingsPage> {
             ? selected
             : null,
         onChanged: (next) {
-          if (next != null) {
-            saveSetting(context, () => _save(setting, next));
-          }
+          saveSetting(context, () => _save(setting, next));
         },
       );
     }

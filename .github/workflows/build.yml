@@ -37,6 +37,13 @@ jobs:
           flutter-version: '3.47.9'
           channel: stable
           cache: true
+      # Test gate: the suite used to rot unnoticed because CI only built.
+      # Analyze runs with --no-fatal-infos (21 info-level lints remain);
+      # the test suite runs in ~20s and must stay green before building.
+      - name: Flutter analyze
+        run: flutter analyze --no-fatal-infos
+      - name: Flutter test
+        run: flutter test
       - name: Set up MinGW-w64
         shell: pwsh
         run: |

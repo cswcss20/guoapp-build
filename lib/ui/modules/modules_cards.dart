@@ -192,17 +192,15 @@ Widget? _loginEntry(
 /// 模組申報 browserFetch 時的「瀏覽器驗證」入口：主動行一次
 /// verifySource 自愈流程，唔使等攞頁錯誤先觸發。
 class _BrowserVerifyButton extends StatelessWidget {
-  const _BrowserVerifyButton({required this.source, this.style});
+  const _BrowserVerifyButton({required this.source});
 
   final String source;
-  final ButtonStyle? style;
 
   @override
   Widget build(BuildContext context) {
     return FocusRing(
       radius: 20,
       child: FilledButton.tonalIcon(
-        style: style,
         onPressed: () async {
           final repository = AppScope.of(context).repository;
           try {

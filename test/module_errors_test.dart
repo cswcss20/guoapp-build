@@ -20,7 +20,7 @@ void main() {
         loggedIn: true,
         adultUnlocked: false,
       ),
-      '需要贊助才可以使用',
+      '需要讚助才可以使用',
     );
   });
 

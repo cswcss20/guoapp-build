@@ -13,7 +13,6 @@ import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'local_store.dart';
 import 'source_modules.dart';
-import 'sync_models.dart';
 import 'trial_status.dart';
 import 'zh_script.dart';
 

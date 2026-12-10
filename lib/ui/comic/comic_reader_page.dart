@@ -66,7 +66,6 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
   Timer? _saveTimer;
 
   int get _spreadCount => (_pages.length + 1) ~/ 2;
-  int get _currentSpread => _dual ? _currentPage ~/ 2 : _currentPage;
 
   Episode get _episode => widget.episodes[_chapterIndex];
   bool get _hasPrevious => _chapterIndex > 0;
@@ -1158,7 +1157,6 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
 /// trackpad pinch 時先容許縮放，其餘時間普通滾輪唔會觸發縮放。
 class _ZoomablePage extends StatefulWidget {
   const _ZoomablePage({
-    super.key,
     required this.child,
     required this.onZoomChanged,
     this.scrollable = false,
