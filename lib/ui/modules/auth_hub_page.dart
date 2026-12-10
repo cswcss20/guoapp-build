@@ -83,6 +83,8 @@ class _AuthHubPageState extends State<AuthHubPage> {
   /// 逐個排隊開返現有驗證頁；成功即記錄時間自動去下一個，
   /// 逾時（[_verifyTimeout]）計失敗繼續，跳過掣跳過單個，
   /// 取消（驗證頁取消掣／系統返回）即停成隊，已完成嘅保留。
+  /// 頁面載入到、完全無挑戰（E-Hentai、Gimy 等）唔計失敗：
+  /// 記低已驗證，24 小時內唔再排佢。
   Future<void> _verifyAll(List<SourceModule> verifies) async {
     final store = widget.store;
     final now = DateTime.now();
@@ -100,6 +102,7 @@ class _AuthHubPageState extends State<AuthHubPage> {
     }
     final repository = AppScope.of(context).repository;
     var succeeded = 0;
+    var notNeeded = 0;
     var skipped = 0;
     var failed = 0;
     var cancelled = false;
@@ -121,6 +124,11 @@ class _AuthHubPageState extends State<AuthHubPage> {
           case VerifyOutcome.success:
             store.markVerified(module.id);
             succeeded++;
+          case VerifyOutcome.noChallenge:
+            // 頁面載入到、完全無挑戰：唔使驗證，記低已驗證，
+            // 唔計失敗，24 小時內唔再排佢。
+            store.markVerified(module.id);
+            notNeeded++;
           case VerifyOutcome.skipped:
             skipped++;
           case VerifyOutcome.timedOut:
@@ -140,7 +148,9 @@ class _AuthHubPageState extends State<AuthHubPage> {
           content: Text(
             zh(
               '一鍵驗證${cancelled ? '已取消' : '完成'}：'
-              '成功 $succeeded · 跳過 $skipped · 失敗 $failed',
+              '成功 $succeeded'
+              '${notNeeded > 0 ? ' · 无需验证 $notNeeded' : ''}'
+              ' · 跳過 $skipped · 失敗 $failed',
             ),
           ),
         ),

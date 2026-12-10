@@ -15,11 +15,13 @@ import '../../merge_queue.dart';
 import '../../download_overview.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../store_gate.dart';
 import '../app_scope.dart';
 import '../comic/comic_reader_page.dart';
 import '../detail/detail_page.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
+import '../redeem_dialog.dart';
 import '../shell/app_shell.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
@@ -277,6 +279,26 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     final repository = AppScope.of(context).repository;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context, rootNavigator: true);
+    // +202 免費名單閘門：WebDAV 上傳唔係免費 12 個之一，未解鎖帳號
+    // 唔上傳得（同切源閘門同一套：先靜默刷新一次權益，未登入請
+    // 登入，已登入未解鎖彈贊助碼）。試用期內／贊助咗照常用。
+    final gate = StoreGate(widget.store, repository);
+    if (!gate.canUseModule('webdav')) {
+      await gate.refreshEntitlements();
+      if (!mounted) return;
+      if (!gate.canUseModule('webdav')) {
+        if (!gate.loggedIn) {
+          await showLoginPromptDialog(context, widget.store);
+          return;
+        }
+        final redeemed = await showRedeemDialog(
+          context,
+          widget.store,
+          intro: 'WebDAV 上传不在免费名单内，需赞助后才可使用。兑换成功后，此同步账号在所有设备上都可使用。',
+        );
+        if (!redeemed || !mounted) return;
+      }
+    }
     final jobs = [
       for (final job in item.episodes)
         if (ids.contains(job.id)) job,
@@ -368,6 +390,40 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     }
     navigator.pop();
     if (!mounted) return;
+    // 全部檔案上傳成功先問刪唔刪本地檔（唔係自動刪、唔係設定
+    // 開關，每次都問；失敗／取消唔問）。刪除重用現有刪除已下載
+    // 項目機制（removeDownloads），只刪今次上傳咗嗰啲集。
+    if (jobs.isNotEmpty &&
+        failures.isEmpty &&
+        !aborted &&
+        done == jobs.length) {
+      final deleteLocal = await confirmRemoval(
+        context,
+        title: '上传已完成，是否删除本地文件？',
+        message: '已上传 $done 个到 WebDAV，本地文件仍保留在设备上。',
+        action: '删除',
+      );
+      if (!mounted) return;
+      if (deleteLocal) {
+        final removed = await removeDownloads(
+          context,
+          ids.toList(),
+          done: '已删除',
+        );
+        await widget.downloads.refresh();
+        if (!mounted) return;
+        // removeDownloads 已經報咗「已删除」，唔再重複報上傳成功。
+        if (removed && ids.length == item.episodes.length) {
+          Navigator.pop(context);
+          return;
+        }
+        setState(() {
+          _busy = false;
+          _selection = null;
+        });
+        return;
+      }
+    }
     setState(() {
       _busy = false;
       _selection = null;

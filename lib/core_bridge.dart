@@ -446,8 +446,8 @@ abstract class AppRepository {
   /// 打开应用内验证页，通过后把 Cookie / UA 交给核心。
   Future<bool> verifySource(String source) async => false;
 
-  /// [verifySource] 的詳細版（成功／跳過／逾時／取消／不可用），
-  /// 供一鍵驗證排隊用；[timeout] 逾時自動收起、[progressLabel]
+  /// [verifySource] 的詳細版（成功／無需驗證／跳過／逾時／取消／
+  /// 不可用），供一鍵驗證排隊用；[timeout] 逾時自動收起、[progressLabel]
   /// 喺驗證頁標題顯示排隊進度並出「跳過」掣。
   Future<VerifyOutcome> verifySourceDetailed(
     String source, {

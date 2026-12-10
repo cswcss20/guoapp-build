@@ -217,7 +217,7 @@ func (a *alistUploader) ensureDir(ctx context.Context, dir string) error {
 
 // putFile：PUT /api/fs/put 傳一個檔。As-Task: false，request 完
 // 嗰陣 driver 已經傳完，唔使輪詢任務；進度經 body reader 計。
-func (a *alistUploader) putFile(ctx context.Context, file *webdavUploadFile, upload *webdavUpload) error {
+func (a *alistUploader) putFile(ctx context.Context, fileIndex int, file *webdavUploadFile, upload *webdavUpload) error {
 	return a.withRelogin(ctx, func() error {
 		f, err := openWebDAVUploadFile(file)
 		if err != nil {
@@ -230,7 +230,7 @@ func (a *alistUploader) putFile(ctx context.Context, file *webdavUploadFile, upl
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPut,
 			a.cfg.server+"/api/fs/put",
-			&webdavProgressReader{reader: f, upload: upload})
+			&webdavProgressReader{reader: f, upload: upload, fileIndex: fileIndex})
 		if err != nil {
 			return err
 		}

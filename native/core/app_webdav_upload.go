@@ -34,6 +34,11 @@ import (
 
 const webdavUploadModuleID = "webdav"
 
+// webdavUploadConcurrency：一次並行傳幾個檔（+208）。漫畫一話
+// 有成百頁圖，逐個 PUT 會將 latency 疊加；4 個並行夠追速度，
+// 又唔會一次開太多連線。
+const webdavUploadConcurrency = 4
+
 type webdavUploadConfig struct {
 	server     string
 	username   string
@@ -122,7 +127,8 @@ type webdavUpload struct {
 	done       int
 	total      int
 	fileDone   int64 // 已完成檔案的 bytes 總和
-	uploaded   int64 // 當前檔案已傳 bytes
+	fileUploaded []int64 // 每檔已讀 bytes（並行進度匯總用）
+	fileFinished []bool // 每檔已傳完（匯總時唔再計佢嘅在途 bytes）
 	totalBytes int64
 	err        string
 	cancel     context.CancelFunc
@@ -248,6 +254,8 @@ func (manager *nativeDownloads) buildWebDAVUpload(record nativeDownloadRecord, c
 	if upload.total == 0 {
 		return nil, errors.New("没有可以上传的文件")
 	}
+	upload.fileUploaded = make([]int64, upload.total)
+	upload.fileFinished = make([]bool, upload.total)
 	return upload, nil
 }
 
@@ -282,63 +290,117 @@ func (manager *nativeDownloads) uploadFiles(ctx context.Context, client *http.Cl
 		}
 	}
 	alist := &alistUploader{client: client, cfg: cfg}
+	// AList fallback 狀態（useAlist／origErr／alistReady）由並行
+	// worker 共用，switchMu 保護：第一次轉 AList API 嗰陣，經
+	// API 逐層開好目標文件夾（容忍已存在）。登入失敗（唔係
+	// AList／OpenList）回 errAlistNotAvailable，等上層報返原本
+	// 嘅 WebDAV 錯誤。
 	alistReady := false
+	var switchMu sync.Mutex
+	isAlist := func() bool {
+		switchMu.Lock()
+		defer switchMu.Unlock()
+		return useAlist
+	}
+	setUseAlist := func(err error) {
+		switchMu.Lock()
+		defer switchMu.Unlock()
+		useAlist = true
+		origErr = err
+	}
 	// switchToAlist：第一次轉 AList API 嗰陣，經 API 逐層開好
 	// 目標文件夾（容忍已存在）。登入失敗（唔係 AList／OpenList）
 	// 回 errAlistNotAvailable，等上層報返原本嘅 WebDAV 錯誤。
-	switchToAlist := func() error {
+	switchToAlist := func(workCtx context.Context) error {
+		switchMu.Lock()
+		defer switchMu.Unlock()
 		if alistReady {
 			return nil
 		}
-		if err := alist.ensureDir(ctx, alistUploadDir(upload)); err != nil {
+		if err := alist.ensureDir(workCtx, alistUploadDir(upload)); err != nil {
 			return err
 		}
 		alistReady = true
 		return nil
 	}
 	// putOne：傳一個檔。WebDAV PUT 405 就即場轉 AList API
-	// （之後嘅檔都行 AList，唔使逐個再試 PUT 405）。
-	putOne := func(file *webdavUploadFile) error {
-		if useAlist {
-			return alist.putFile(ctx, file, upload)
+	// （之後嘅檔都行 AList，唔使逐個再試 PUT 405）。行 AList
+	// 之前先經 switchToAlist 開好目標文件夾。
+	putOne := func(workCtx context.Context, index int, file *webdavUploadFile) error {
+		if isAlist() {
+			if err := switchToAlist(workCtx); err != nil {
+				return err
+			}
+			return alist.putFile(workCtx, index, file, upload)
 		}
-		if err := webdavPutFile(ctx, client, cfg, file, upload); err != nil {
+		if err := webdavPutFile(workCtx, client, cfg, index, file, upload); err != nil {
 			if !errors.Is(err, errWebdavNeedsAlist) {
 				return err
 			}
-			useAlist = true
-			origErr = errors.New("WebDAV 上传失败：HTTP 405")
-			if err := switchToAlist(); err != nil {
+			setUseAlist(errors.New("WebDAV 上传失败：HTTP 405"))
+			if err := switchToAlist(workCtx); err != nil {
 				return err
 			}
-			return alist.putFile(ctx, file, upload)
+			return alist.putFile(workCtx, index, file, upload)
 		}
 		return nil
 	}
+	// 並行傳檔（+208）：漫畫一話有成百頁圖，逐個 PUT 會將
+	// latency 疊加，一次最多 webdavUploadConcurrency 個檔並行。
+	// 其餘行為不變：覆寫、進度匯總、取消、AList fallback。
+	// 失敗即停：第一個錯即取消其餘在途請求，未開始嘅檔唔再傳，
+	// 回嘅係第一個失敗（按發生時間）；AList 登入失敗就報返原本
+	// 嘅 WebDAV 錯誤。傳檔先後次序唔再保證（測試對比 puts 要
+	// 用集合，唔好逐個對次序）。
+	workCtx, cancelWork := context.WithCancel(ctx)
+	defer cancelWork()
+	sem := make(chan struct{}, webdavUploadConcurrency)
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
+	var firstErr error
 	for i := range upload.files {
-		if err := ctx.Err(); err != nil {
-			return errors.New("上传已取消")
+		if err := workCtx.Err(); err != nil {
+			break
 		}
-		file := &upload.files[i]
-		if useAlist {
-			if err := switchToAlist(); err != nil {
-				if errors.Is(err, errAlistNotAvailable) {
-					return origErr
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(index int, file *webdavUploadFile) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := workCtx.Err(); err != nil {
+				return
+			}
+			if err := putOne(workCtx, index, file); err != nil {
+				errMu.Lock()
+				if firstErr == nil {
+					firstErr = err
+					cancelWork()
 				}
-				return err
+				errMu.Unlock()
+				return
 			}
+			upload.mu.Lock()
+			upload.done++
+			upload.fileDone += file.size
+			// 呢個檔傳完：匯總進度唔再計佢嘅在途 bytes（見
+			// webdavUploadStatus），其他檔仲傳緊唔受影響。
+			upload.fileFinished[index] = true
+			upload.mu.Unlock()
+		}(i, &upload.files[i])
+	}
+	wg.Wait()
+	// 用戶取消（Dart 側 cancelWebDAVUpload）：在途 PUT 回嘅
+	// ctx 錯誤唔好當傳檔失敗報，照舊回「上传已取消」。
+	if err := ctx.Err(); err != nil {
+		return errors.New("上传已取消")
+	}
+	if firstErr != nil {
+		if errors.Is(firstErr, errAlistNotAvailable) {
+			switchMu.Lock()
+			defer switchMu.Unlock()
+			return origErr
 		}
-		if err := putOne(file); err != nil {
-			if errors.Is(err, errAlistNotAvailable) {
-				return origErr
-			}
-			return err
-		}
-		upload.mu.Lock()
-		upload.done++
-		upload.fileDone += file.size
-		upload.uploaded = 0
-		upload.mu.Unlock()
+		return firstErr
 	}
 	return nil
 }
@@ -352,10 +414,18 @@ func (manager *nativeDownloads) webdavUploadStatus(id string) (map[string]any, e
 	}
 	upload.mu.Lock()
 	defer upload.mu.Unlock()
+	// 並行進度：已完成檔案計 fileDone，未完成嘅計各自已讀
+	// bytes 總和（傳完嗰檔唔再計，避免同 fileDone 重複）。
+	var inFlight int64
+	for i := range upload.files {
+		if !upload.fileFinished[i] {
+			inFlight += upload.fileUploaded[i]
+		}
+	}
 	return map[string]any{
 		"id": upload.id, "jobId": upload.jobID, "kind": upload.kind,
 		"state": upload.state, "done": upload.done, "total": upload.total,
-		"uploadedBytes": upload.fileDone + upload.uploaded, "totalBytes": upload.totalBytes,
+		"uploadedBytes": upload.fileDone + inFlight, "totalBytes": upload.totalBytes,
 		"remotePath": upload.remotePath, "error": upload.err,
 	}, nil
 }
@@ -454,21 +524,22 @@ func webdavDirExists(ctx context.Context, client *http.Client, cfg webdavUploadC
 }
 
 type webdavProgressReader struct {
-	reader io.Reader
-	upload *webdavUpload
+	reader    io.Reader
+	upload    *webdavUpload
+	fileIndex int
 }
 
 func (r *webdavProgressReader) Read(p []byte) (int, error) {
 	n, err := r.reader.Read(p)
 	if n > 0 {
 		r.upload.mu.Lock()
-		r.upload.uploaded += int64(n)
+		r.upload.fileUploaded[r.fileIndex] += int64(n)
 		r.upload.mu.Unlock()
 	}
 	return n, err
 }
 
-func webdavPutFile(ctx context.Context, client *http.Client, cfg webdavUploadConfig, file *webdavUploadFile, upload *webdavUpload) error {
+func webdavPutFile(ctx context.Context, client *http.Client, cfg webdavUploadConfig, fileIndex int, file *webdavUploadFile, upload *webdavUpload) error {
 	f, err := openWebDAVUploadFile(file)
 	if err != nil {
 		return err
@@ -479,7 +550,7 @@ func webdavPutFile(ctx context.Context, client *http.Client, cfg webdavUploadCon
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, webdavURL(cfg.server, file.remotePath),
-		&webdavProgressReader{reader: f, upload: upload})
+		&webdavProgressReader{reader: f, upload: upload, fileIndex: fileIndex})
 	if err != nil {
 		return err
 	}

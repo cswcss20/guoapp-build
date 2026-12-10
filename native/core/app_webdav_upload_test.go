@@ -220,9 +220,15 @@ func TestWebDAVUploadVideoAndComic(t *testing.T) {
 	if len(srv.puts) != len(wantPuts) {
 		t.Fatalf("puts = %v, want %v", srv.puts, wantPuts)
 	}
-	for i, want := range wantPuts {
-		if srv.puts[i] != want {
-			t.Fatalf("puts[%d] = %q, want %q", i, srv.puts[i], want)
+	// 影片同漫畫係兩次獨立上傳，影片 PUT 一定先；漫畫頁並行傳
+	// （+208），0001/0002 次序唔保證，只對集合。
+	if srv.puts[0] != wantPuts[0] {
+		t.Fatalf("puts[0] = %q, want %q", srv.puts[0], wantPuts[0])
+	}
+	rest := map[string]bool{srv.puts[1]: true, srv.puts[2]: true}
+	for _, want := range wantPuts[1:] {
+		if !rest[want] {
+			t.Fatalf("puts = %v, want %v", srv.puts, wantPuts)
 		}
 	}
 	if srv.putSize["/up/測試劇 第01集.mp4"] != 5 || srv.putSize["/up/測試劇/第1集/0001.jpg"] != 8 {

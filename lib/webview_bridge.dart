@@ -374,16 +374,23 @@ try {
   /// 打开应用内验证页，通过后把 Cookie / UA 与回环端口交给核心。
   ///
   /// 返回 false 表示当前平台不支持、没有可用验证地址，或用户取消了验证。
-  static Future<bool> verifySource(AppRepository repo, String source) async =>
-      await verifySourceDetailed(repo, source) == VerifyOutcome.success;
+  /// 页面载入后发现根本没有挑战（无 clearance 也无挑战迹象）同样
+  /// 返回 true：该站无需验证，调用方应记下已验证，不用再排队。
+  static Future<bool> verifySource(AppRepository repo, String source) async {
+    final outcome = await verifySourceDetailed(repo, source);
+    return outcome == VerifyOutcome.success ||
+        outcome == VerifyOutcome.noChallenge;
+  }
 
-  /// [verifySource] 的詳細版：分清成功／跳過／逾時／取消／不可用，
-  /// 供「一鍵驗證」逐個排隊時決定繼續定停。
+  /// [verifySource] 的詳細版：分清成功／無需驗證／跳過／逾時／
+  /// 取消／不可用，供「一鍵驗證」逐個排隊時決定繼續定停。
   ///
   /// [timeout] 非 null 時驗證頁逾時自動收起回 [VerifyOutcome.timedOut]；
   /// [progressLabel] 非 null 時驗證頁標題顯示進度（如「正在驗證 3/38 ·
   /// 模組名」）並多一個「跳過」掣回 [VerifyOutcome.skipped]。用戶撳
   /// 取消／系統返回回 [VerifyOutcome.cancelled]（排隊方應停隊）。
+  /// 無挑戰回 [VerifyOutcome.noChallenge]：唔會登記橋接（冇
+  /// clearance Cookie 可登記），排隊方應記低已驗證、唔計失敗。
   static Future<VerifyOutcome> verifySourceDetailed(
     AppRepository repo,
     String source, {
@@ -656,6 +663,11 @@ enum VerifyOutcome {
   /// 通過驗證，Cookie / UA 已交回橋接。
   success,
 
+  /// 頁面成功載入、沒有任何挑戰跡象：該站無需驗證，唔使等
+  /// clearance，亦唔計失敗；排隊方應記低已驗證，24 小時內
+  /// 唔好再排佢。冇登記橋接（冇 clearance Cookie 可登記）。
+  noChallenge,
+
   /// 用戶撳「跳過」（只喺排隊模式出現），冇保存。
   skipped,
 
@@ -683,7 +695,9 @@ class _ChallengeResult {
 
 /// 整屏验证页：用户在这里过完人机挑战，页面轮询 Cookie，
 /// 拿到已知验证 Cookie（cf_clearance / cdndefend_js_cookie）就自动
-/// 收起并把 Cookie / UA 交回桥接；页面同时受 VerifyPageGuard 保护，
+/// 收起并把 Cookie / UA 交回桥接；页面载入完成后多次轮询都没有
+/// clearance、也探测不到挑战迹象，就当该站无需验证自动收起
+/// （不计失败）；页面同时受 VerifyPageGuard 保护，
 /// 站方反侦测脚本的弹窗与外跳不会把验证劫走。
 /// 与 modules 的浏览器验证页同一套做法，只是地址由站源决定、结果交给核心桥接。
 class _ChallengePage extends StatefulWidget {
@@ -715,6 +729,14 @@ class _ChallengePageState extends State<_ChallengePage> {
   bool _busy = false;
   bool _done = false;
   String _status = '';
+
+  /// 主框架載入完成未（onLoadStop 見過）：無挑戰探測只喺載入
+  /// 完成後先開始計，唔好喺頁面未載入嗰陣誤判。
+  bool _pageLoaded = false;
+
+  /// 載入完成後連續幾多次 poll 都無 clearance：夠數先探測
+  /// 有無挑戰（見 [_checkNoChallenge]）。
+  int _calmPolls = 0;
 
   /// 主框架導航放行清單（模組申報域名 + 驗證基建域名）。
   late final List<String> _allowedHosts =
@@ -796,6 +818,7 @@ class _ChallengePageState extends State<_ChallengePage> {
       }
       final cookieHeader = pairs.join('; ');
       if (auto && !VerifyPageGuard.hasClearance(cookieHeader)) {
+        await _checkNoChallenge(cookieHeader);
         return;
       }
       if (cookieHeader.isEmpty) {
@@ -812,6 +835,55 @@ class _ChallengePageState extends State<_ChallengePage> {
       if (!auto) _setStatus(zh('保存失败：$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 無挑戰探測（+208）：頁面載入完成後連續 3 次 poll（約 6 秒）
+  /// 都無 clearance，就用 JS 睇下頁面有無挑戰跡象。無就當無需
+  /// 驗證，直接收起（唔等 60 秒、唔計失敗）；有挑戰、探測唔到，
+  /// 一律唔收，照舊等 clearance。保守設計：唔肯定就唔收。
+  /// 挑戰跡象：主機係驗證基建域名、頁面有驗證 iframe、標題／
+  /// 內文出現挑戰字眼（Cloudflare「Just a moment」等）。
+  Future<void> _checkNoChallenge(String cookieHeader) async {
+    if (!_pageLoaded || _done) return;
+    _calmPolls++;
+    if (_calmPolls < 3) return;
+    _calmPolls = 0;
+    final controller = _controller;
+    if (controller == null) return;
+    var verdict = 'unknown';
+    try {
+      final result = await controller.evaluateJavascript(
+        source:
+            '(function(){try{'
+            'var h=(location.hostname||"");'
+            'if(/challenges\\.cloudflare\\.com|hcaptcha\\.com|recaptcha\\.net/.test(h))return "challenge";'
+            'var t=(document.title||"")+" "+(document.body?document.body.textContent.slice(0,2000):"");'
+            'var f=!!document.querySelector(\'iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha"],iframe[src*="recaptcha"],iframe[src*="turnstile"]\');'
+            'var m=/cloudflare|checking your browser|verify you are human|attention required|just a moment|human verification|please verify|are you a robot/i.test(t);'
+            'return (f||m)?"challenge":"ok";'
+            '}catch(e){return "unknown";}})()',
+      );
+      if (result != null) {
+        verdict = result.toString().trim();
+        if (verdict.startsWith('"') &&
+            verdict.endsWith('"') &&
+            verdict.length > 1) {
+          verdict = verdict.substring(1, verdict.length - 1);
+        }
+      }
+    } catch (_) {
+      return;
+    }
+    if (verdict != 'ok') return;
+    final ua = await _readUserAgent(controller);
+    _poll?.cancel();
+    _timeoutTimer?.cancel();
+    _done = true;
+    if (mounted) {
+      Navigator.of(context).pop(
+        _ChallengeResult(cookieHeader, ua, outcome: VerifyOutcome.noChallenge),
+      );
     }
   }
 
@@ -859,6 +931,10 @@ class _ChallengePageState extends State<_ChallengePage> {
                   _startPolling();
                 },
                 onLoadStop: (controller, url) {
+                  // 主框架載入完成：由呢刻起先計「無挑戰」靜默期；
+                  // 每次重新載入（例如挑戰頁跳轉）都重新計。
+                  _pageLoaded = true;
+                  _calmPolls = 0;
                   _capture(auto: true);
                 },
                 // 站方反侦测脚本弹窗/外跳防护（见 VerifyPageGuard）：
