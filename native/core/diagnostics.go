@@ -27,6 +27,7 @@ type diagnosticEvent struct {
 	Source       string    `json:"source,omitempty"`
 	DramaID      string    `json:"dramaId,omitempty"`
 	Host         string    `json:"host,omitempty"`
+	DurationMs   int64     `json:"durationMs,omitempty"`
 	Message      string    `json:"message"`
 }
 

@@ -175,6 +175,49 @@ func (d *Downloader) finishProviderMedia(ctx context.Context, media ProviderMedi
 	return media, nil
 }
 
+// 慢抓頁診斷（+211）：單次直連請求超過 3 秒就寫入 app.log
+//（event=slow_provider_fetch），連同耗時、狀態碼、CF-Ray。
+// 計嘅係 DNS＋連接＋TLS＋TTFB 總和——抓頁經 tls-client 傳輸，
+// 唔行 net/http 標準 dialer，httptrace 攞唔到 DNS／connect／
+// TLS 嘅 phase 細分，總耗時已足夠分辨「12 秒 timeout＋重試」
+// 定係其他環節慢。只係 log，唔改重試／超時／回傳行為。
+const slowProviderFetchThreshold = 3 * time.Second
+
+func (d *Downloader) recordSlowProviderFetch(
+	rawURL, candidate, method string,
+	attempt, attempts int,
+	timeout, elapsed time.Duration,
+	resp *http.Response, err error,
+) {
+	host, path := "", ""
+	if parsed, parseErr := url.Parse(candidate); parseErr == nil && parsed != nil {
+		host, path = parsed.Host, parsed.Path
+	}
+	status, cfRay := 0, ""
+	if resp != nil {
+		status = resp.StatusCode
+		cfRay = resp.Header.Get("CF-Ray")
+	}
+	outcome := fmt.Sprintf("status=%d", status)
+	if err != nil {
+		outcome = "error: " + err.Error()
+	}
+	d.recordDiagnostic(diagnosticEvent{
+		Level:      "warning",
+		Event:      "slow_provider_fetch",
+		Source:     ProviderSourceForURL(rawURL),
+		Host:       host,
+		HTTPStatus: status,
+		CFRay:      cfRay,
+		DurationMs: elapsed.Milliseconds(),
+		Message: fmt.Sprintf(
+			"attempt %d/%d %s %s%s took %.1fs (timeout %.0fs): %s",
+			attempt, attempts, method, host, path,
+			elapsed.Seconds(), timeout.Seconds(), outcome,
+		),
+	})
+}
+
 func (d *Downloader) fetchProviderRequest(ctx context.Context, rawURL, referer string, payload []byte) (string, error) {
 	// 命中 WebView 验证桥接的域名时，改走应用内浏览器取页面：Cloudflare 挑战
 	// 只有真实浏览器内核能过，普通 HTTP 请求会一直拿到 Just a moment 页面。
@@ -223,6 +266,7 @@ func (d *Downloader) fetchProviderRequest(ctx context.Context, rawURL, referer s
 			if payload != nil {
 				method, requestBody = http.MethodPost, bytes.NewReader(payload)
 			}
+			attemptStart := time.Now()
 			req, err := http.NewRequestWithContext(ctx, method, candidate, requestBody)
 			if err != nil {
 				return "", err
@@ -253,6 +297,13 @@ func (d *Downloader) fetchProviderRequest(ctx context.Context, rawURL, referer s
 				req.Header.Set("Cache-Control", "no-cache")
 			}
 			resp, err := d.doCatalogRequestWithTimeout(req, timeout)
+			requestElapsed := time.Since(attemptStart)
+			if requestElapsed > slowProviderFetchThreshold {
+				d.recordSlowProviderFetch(
+					rawURL, candidate, method, attempt, attempts, timeout,
+					requestElapsed, resp, err,
+				)
+			}
 			if err != nil {
 				lastErr = err
 				var backoff *RequestBackoff
