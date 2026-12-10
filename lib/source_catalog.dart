@@ -139,6 +139,9 @@ class SourceCatalog {
     bool force = false,
     Map<String, String> filters = const {},
   }) async {
+    // 按需驗證（+210 第 9 項）：開模組目錄嗰陣先驗，24 小時內驗過
+    // 就零延遲；過期先靜默驗，探到互動挑戰先即時彈驗證頁。
+    await repository.ensureVerified(source.id);
     final result = await repository.catalog(
       source.id,
       category: _request(category),
@@ -179,6 +182,8 @@ class SourceCatalog {
     int page = 1,
     Map<String, String> filters = const {},
   }) async {
+    // 按需驗證（+210 第 9 項）：同 fetch 一樣，開模組搜尋嗰陣先驗。
+    await repository.ensureVerified(source.id);
     final result = await repository.catalog(
       source.id,
       query: query,

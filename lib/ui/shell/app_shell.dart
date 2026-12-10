@@ -260,9 +260,10 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
       // 試用提示（開 app 時）：到期 / 剩 1 日各只彈一次。
       unawaited(_checkTrialPromptsAtStartup(context));
-      // 背景自動驗證（+210）：首頁出咗之後閒置 20 秒，背景靜默驗證
-      // 未驗證／超過 24 小時嘅模組；唔 block 首頁。
-      _startBackgroundVerify();
+      // 背景自動驗證（+210，第 9 項按需為主）：呢度只建立實例、掛
+      // 好守衛，唔喺冷啟動逐個驗晒全部模組；按需驗證喺開模組嗰陣
+      // 行，403 補驗經 BackgroundVerifier.requestVerify 入隊。
+      _setupBackgroundVerify();
       // 影視庫預置清單：開 app 時向伺服器攞最新地址（失敗用快取）。
       if (widget.store.syncState.paired) {
         unawaited(
@@ -286,11 +287,11 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  /// 背景自動驗證（+210）：冷啟動後閒置跑，只喺用戶停留喺首頁根部
-  /// 嗰陣驗（canPopCurrentTab＝入咗詳情／播放頁就唔跑）；有模組要
-  /// 人手撳驗證框嗰陣，彈一次 SnackBar 提用戶去「登入與驗證」，
-  /// 只提嗰幾個，唔會成隊彈晒，亦唔會自動開驗證頁。
-  void _startBackgroundVerify() {
+  /// 背景自動驗證（+210，第 9 項按需為主）：建立實例、掛好守衛。
+  /// 冷啟動唔逐個驗晒全部模組；有模組要人手撳驗證框嗰陣，彈一次
+  /// SnackBar 提用戶去「登入與驗證」，只提嗰幾個，唔會成隊彈晒，
+  /// 亦唔會自動開驗證頁。
+  void _setupBackgroundVerify() {
     final verifier = BackgroundVerifier.ensure(
       AppScope.of(context).repository,
       widget.store,
@@ -315,7 +316,8 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
       );
     };
-    verifier.startIdle();
+    // 唔叫 startIdle：冷啟動唔逐個驗晒全部模組，按需驗證喺開模組
+    // 嗰陣行，呢度淨係掛好實例＋守衛。
   }
 
   /// 探測直播源有冇內容，決定直播分頁顯示定隱藏。用戶有收藏

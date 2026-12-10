@@ -72,6 +72,11 @@ class DramaDetails extends ChangeNotifier {
     _loading = true;
     _error = null;
     _notify();
+    // 按需驗證（+210 第 9 項）：開詳情頁嗰陣先驗，24 小時內驗過就
+    // 零延遲；過期先靜默驗，探到互動挑戰先即時彈驗證頁，撳完自動
+    // 儲存、之後下面嘅 detail() 自動重試。
+    await repository.ensureVerified(_drama.source);
+    if (!_current(generation)) return;
     if (!_seasons.any((season) => season.drama.id == _drama.id)) {
       unawaited(_loadSeasons(generation));
     }

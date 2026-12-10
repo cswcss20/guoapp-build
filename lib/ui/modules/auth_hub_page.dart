@@ -461,7 +461,7 @@ class _BackgroundVerifyStatus extends StatelessWidget {
         } else if (!store.backgroundAutoVerify) {
           text = zh('背景自動驗證已關閉（設定 › 代理可以再開）');
         } else {
-          text = zh('背景自動驗證已開啟，閒置時自動跑');
+          text = zh('背景自動驗證已開啟，開模組嗰陣自動驗');
         }
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),

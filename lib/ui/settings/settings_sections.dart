@@ -599,7 +599,7 @@ class SettingsSection extends StatelessWidget {
         children: [
           SwitchTile(
             title: '背景自動驗證',
-            subtitle: '開 app 閒置時，背景靜默驗證未驗證／超過 24 小時嘅模組；攞到驗證或者根本無挑戰就靜靜地通過，要人手撳驗證框嗰啲先會喺「登入與驗證」提示，唔會自動撳',
+            subtitle: '開模組嗰陣自動驗證：24 小時內驗過就直接行，過期先靜默驗，攞到驗證或者根本無挑戰就靜靜地通過；要人手撳驗證框嗰啲先會即時彈出嚟畀你撳一次，唔會自動撳',
             value: store.backgroundAutoVerify,
             onChanged: (value) =>
                 saveSetting(context, () => store.setBackgroundAutoVerify(value)),

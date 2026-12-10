@@ -454,9 +454,16 @@ abstract class AppRepository {
     Duration? timeout,
     String? progressLabel,
   }) async => VerifyOutcome.unavailable;
+
+  /// 按需驗證（+210 第 9 項）：開模組目錄／詳情攞頁之前叫一次。
+  /// 預設實作唔做嘢；NativeRepository 實作見下面。
+  Future<void> ensureVerified(String source) async {}
 }
 
 class NativeRepository extends AppRepository {
+  /// 驗證有效期：同 AuthHub 一鍵驗證、BackgroundVerifier 一致，
+  /// 超過呢個時間就算過期要重新驗。
+  static const verifyStaleAfter = Duration(hours: 24);
   static final _coverDecoder = CoverDecoder();
   static final _coverPaths = <String, String>{};
   static final _comicPaths = <String, String>{};
@@ -1053,6 +1060,79 @@ class NativeRepository extends AppRepository {
     timeout: timeout,
     progressLabel: progressLabel,
   );
+
+  /// 按需驗證（+210 第 9 項）：用戶開模組目錄／詳情攞頁嗰陣，先
+  /// 檢查 verifiedAt。24 小時內驗過就零延遲、零驗證直接行；未驗
+  /// 過／已過期先跑一次靜默無頭驗證，全程唔出 UI；靜默過到（有
+  /// clearance 或 noChallenge）就靜靜地 markVerified，之後原本
+  /// 嗰次攞頁自動重試（呼叫方照常行 catalog／detail 就係重試）；
+  /// 靜默探到互動挑戰就即時彈 _ChallengePage 畀用戶撳一次驗證框，
+  /// 撳完靠現有 2 秒 poll 自動偵測 clearance、自動收起、自動儲存，
+  /// 之後原本嗰次攞頁一樣自動重試，唔使用戶再撳「完成验证」。
+  ///
+  /// 只由 UI 入口叫（SourceCatalog.fetch／DramaDetails.load 等）：
+  /// 追劇檢查、下一集詳情、背景下載等非用戶主動開模組嘅調用方
+  /// 唔經呢度，唔會喺背景／播放途中彈驗證頁出嚟。同一源同時多個
+  /// 請求只跑一次驗證（[_verifying] 守衛）。驗證本身失敗（無頭
+  /// 出錯／用戶取消／逾時）唔拋錯，照行原本攞頁，失敗嗰陣自愈頁
+  /// 會再兜（手動驗證掣＋403 補驗）。
+  final _verifying = <String, Future<void>>{};
+
+  @override
+  Future<void> ensureVerified(String source) async {
+    if (!WebViewBridge.supported) return;
+    final store = access;
+    if (store == null || !store.backgroundAutoVerify) return;
+    final site = SourceSite.byId(source);
+    if (!site.browserFetch && site.verifyUrl.isEmpty) return;
+    final at = store.verifiedAt(source);
+    if (at != null &&
+        DateTime.now().difference(at) < verifyStaleAfter) {
+      return;
+    }
+    final ongoing = _verifying[source];
+    if (ongoing != null) {
+      await ongoing;
+      return;
+    }
+    final job = _verifyOnDemand(source);
+    _verifying[source] = job;
+    try {
+      await job;
+    } finally {
+      if (_verifying[source] == job) _verifying.remove(source);
+    }
+  }
+
+  Future<void> _verifyOnDemand(String source) async {
+    final store = access;
+    if (store == null) return;
+    HeadlessVerifyOutcome outcome;
+    try {
+      outcome = await WebViewBridge.verifyHeadless(this, source);
+    } catch (_) {
+      return;
+    }
+    switch (outcome) {
+      case HeadlessVerifyOutcome.success:
+      case HeadlessVerifyOutcome.noChallenge:
+        await store.markVerified(source);
+      case HeadlessVerifyOutcome.needsInteraction:
+        try {
+          final result = await WebViewBridge.verifySourceDetailed(
+            this,
+            source,
+          );
+          if (result == VerifyOutcome.success ||
+              result == VerifyOutcome.noChallenge) {
+            await store.markVerified(source);
+          }
+        } catch (_) {}
+      case HeadlessVerifyOutcome.timedOut:
+      case HeadlessVerifyOutcome.unavailable:
+        break;
+    }
+  }
 
   void _accountPermission() {
     if (access != null && access!.locked) {

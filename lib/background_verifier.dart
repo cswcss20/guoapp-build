@@ -7,11 +7,14 @@ import 'local_store.dart';
 import 'source_modules.dart';
 import 'webview_bridge.dart';
 
-/// 背景自動驗證（+210 第 8 項）：冷啟動首頁出咗之後閒置時，背景逐個
-/// 靜默驗證未驗證／超過 24 小時嘅模組，唔使人手逐個入 AuthHub 撳。
+/// 背景自動驗證（+210 第 8 項，配合第 9 項按需驗證做補驗）：
+/// 主線係第 9 項按需驗證——用戶開模組嗰陣先驗。呢度唔再喺冷啟動
+/// 逐個驗晒全部已裝模組（嗰個做法會驗埋嗰日完全唔開嘅模組，驗證
+/// 次數唔會少）；淨係做 403／驗證過期之後嘅補驗：SelfHealGuide
+/// 偵測到挑戰錯誤嗰陣入隊，閒置／返前台嗰陣背景再試一次。
 ///
-/// - 只驗申報咗 browserFetch 或 verifyUrl 嘅已安裝模組（同 AuthHub
-///   一鍵驗證同一批），逐個串行，經 WebViewBridge.verifyHeadless
+/// - 只驗入隊咗嘅模組（仲係未驗／超過 24 小時＋申報咗 browserFetch
+///   或 verifyUrl 嗰啲），逐個串行，經 WebViewBridge.verifyHeadless
 ///  （無頭 WebView，同無頭攞頁共用 _fetchLock，唔會同時開多個）。
 /// - 攞到 clearance → 靜靜地登記橋接＋markVerified；探唔到挑戰跡象
 ///   → 當無需驗證，同樣 markVerified；兩種都唔出聲打擾用戶，只喺
@@ -19,7 +22,7 @@ import 'webview_bridge.dart';
 /// - 只有明確有挑戰跡象、限時內攞唔到 clearance 嗰啲，先記入
 ///   needsInteraction，等 AuthHub／提示去彈返出嚟畀用戶人手撳，
 ///   而且只彈嗰幾個。絕對唔會用 JS 自動撳驗證框／過人機挑戰。
-/// - 載入失敗／探測唔出（timedOut）唔標記、唔彈，下次閒置再試。
+/// - 載入失敗／探測唔出（timedOut）唔標記、唔彈，下次觸發再試。
 /// - 唔 block 首頁、唔喺用戶入咗詳情／播放頁嗰陣跑（AppShell 經
 ///   canRunNow 注入判斷；跑緊嗰陣用戶入咗其他頁，跑完手頭呢個就停）。
 /// - 開關喺設定 › 代理 ›「背景自動驗證」（預設開）；關咗就完全唔跑，
@@ -40,11 +43,9 @@ class BackgroundVerifier extends ChangeNotifier {
   final AppRepository _repository;
   final LocalStore _store;
 
-  /// 同 AuthHub 一鍵驗證一樣，超過呢個時間就算過期要重新驗。
-  static const staleAfter = Duration(hours: 24);
-
-  /// 冷啟動後等幾耐先開始第一輪（等首頁畫好、等用戶碌兩下）。
-  static const _idleDelay = Duration(seconds: 20);
+  /// 同 AuthHub 一鍵驗證、NativeRepository.ensureVerified 一致，
+  /// 超過呢個時間就算過期要重新驗。
+  static const staleAfter = NativeRepository.verifyStaleAfter;
 
   /// 403 觸發入隊後等幾耐先跑（等緊頁面錯誤狀態穩定，唔好即刻搶）。
   static const _requestDelay = Duration(seconds: 10);
@@ -56,7 +57,6 @@ class BackgroundVerifier extends ChangeNotifier {
   static const _perSourceBudget = Duration(seconds: 30);
 
   bool _running = false;
-  bool _started = false;
   Timer? _timer;
   String? _current;
   String _currentName = '';
@@ -83,13 +83,6 @@ class BackgroundVerifier extends ChangeNotifier {
   /// 今輪新加入 needsInteraction 嗰陣叫一次（AppShell 用嚟彈一次
   /// SnackBar 提用戶去 AuthHub 人手驗嗰幾個）。
   VoidCallback? onNeedsInteraction;
-
-  /// 冷啟動後閒置觸發：AppShell 首頁出咗之後叫一次，多次叫只算一次。
-  void startIdle() {
-    if (_started) return;
-    _started = true;
-    _schedule(_idleDelay);
-  }
 
   /// 返到前台嗰陣再試一次（例如上一輪因為用戶喺播放頁而延期咗）。
   void requestRun() {
@@ -176,9 +169,11 @@ class BackgroundVerifier extends ChangeNotifier {
     if (addedNeedsInteraction.isNotEmpty) onNeedsInteraction?.call();
   }
 
-  /// 待驗隊列：已安裝＋申報咗 browserFetch／verifyUrl＋超過 24 小時
-  /// 未驗（同 AuthHub 一鍵驗證同一準則）；403 入隊嘅排先。
+  /// 補驗隊列：只驗 403 入隊咗嘅模組（仲係未驗／超過 24 小時＋申報
+  /// 咗 browserFetch／verifyUrl 嗰啲）。唔再掃全部已裝模組——嗰日
+  /// 完全唔開嘅模組唔驗，驗證次數先會少。
   Future<List<SourceModule>> _staleQueue() async {
+    if (_pending.isEmpty) return const [];
     final now = DateTime.now();
     List<SourceModule> modules;
     try {
@@ -194,16 +189,12 @@ class BackgroundVerifier extends ChangeNotifier {
     final queue = modules
         .where(
           (module) =>
+              _pending.contains(module.id) &&
               module.installed &&
               (module.browserFetch || module.verifyUrl.isNotEmpty) &&
               stale(module),
         )
         .toList();
-    queue.sort((a, b) {
-      final ap = _pending.contains(a.id) ? 0 : 1;
-      final bp = _pending.contains(b.id) ? 0 : 1;
-      return ap.compareTo(bp);
-    });
     _pending.clear();
     return queue;
   }

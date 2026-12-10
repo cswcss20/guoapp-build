@@ -214,7 +214,9 @@ class RecommendFeed extends ChangeNotifier {
     }
   }
 
-  Future<CatalogPage> _load(String source, int page) {
+  Future<CatalogPage> _load(String source, int page) async {
+    // 按需驗證（+210 第 9 項）：開推薦流嗰陣先驗，同目錄入口一樣。
+    await repository.ensureVerified(source);
     if (SourceSite.byId(source).recommends) {
       return repository.recommendations(
         source,

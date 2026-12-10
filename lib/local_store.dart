@@ -1392,8 +1392,8 @@ class LocalStore extends ChangeNotifier {
   }
   bool get checkUpdates => _flag('checkUpdates', true);
 
-  /// 背景自動驗證（+210）：開 app 閒置時背景靜默驗證未驗證／超過
-  /// 24 小時嘅模組。預設開；裝置本地設定，唔同步。
+  /// 背景自動驗證（+210，第 9 項按需為主）：開模組嗰陣自動驗證，
+  /// 加 403 補驗。預設開；裝置本地設定，唔同步。
   bool get backgroundAutoVerify => _flag('backgroundAutoVerify', true);
   bool get autoExport => _flag('exportAfterDownload', false);
   bool get deleteAfterAutoExport => _flag('deleteAfterAutoExport', false);
