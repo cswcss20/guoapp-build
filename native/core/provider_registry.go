@@ -63,6 +63,10 @@ type SourceDescriptor struct {
 	// 卡自動出「瀏覽器驗證」入口（行 verifySource 自愈流程），
 	// 唔使等錯誤先觸發。
 	BrowserFetch bool
+	// BrowserFetchAlways 是 browserFetch 的加強版：站方唔出挑戰
+	// 但拖慢直接請求時，驗證就算搵唔到挑戰／clearance 都照
+	// 登記橋接，等攞頁改行真瀏覽器。未申報時為 false。
+	BrowserFetchAlways bool
 	// VerifyURL 是模組申報的瀏覽器驗證頁地址：sourceChallengeURL
 	// 優先用申報值，冇先用 BaseURL 推斷。
 	VerifyURL string

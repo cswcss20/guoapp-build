@@ -1,41 +1,42 @@
 package core
 
 type nativeSourceInfo struct {
-	ID              string               `json:"id"`
-	Name            string               `json:"name"`
-	Description     string               `json:"description"`
-	Group           string               `json:"group"`
-	GroupName       string               `json:"groupName"`
-	EntryName       string               `json:"entryName"`
-	Available       bool                 `json:"available"`
-	Search          bool                 `json:"search"`
-	Suggestions     bool                 `json:"suggestions"`
-	Recommendations bool                 `json:"recommendations"`
-	Danmaku         bool                 `json:"danmaku"`
-	Devices         bool                 `json:"devices"`
-	Account         bool                 `json:"account"`
-	Metadata        bool                 `json:"metadata"`
-	Library         bool                 `json:"library"`
-	Adult           bool                 `json:"adult"`
-	VIPPrompt       bool                 `json:"vipPrompt"`
-	CoverAlign      string               `json:"coverAlign,omitempty"`
-	AuthURL         string               `json:"authUrl,omitempty"`
-	LibraryKinds    []LibraryKind        `json:"libraryKinds,omitempty"`
-	BaseURL         string               `json:"baseUrl,omitempty"`
-	Hosts           []string             `json:"hosts,omitempty"`
-	Auth            *ModuleAuth          `json:"auth,omitempty"`
-	Settings        []ModuleSetting      `json:"settings,omitempty"`
-	DetailActions   []ModuleDetailAction `json:"detailActions,omitempty"`
-	BrowserFetch    bool                 `json:"browserFetch,omitempty"`
-	VerifyURL       string               `json:"verifyUrl,omitempty"`
-	CoverAspect     string               `json:"coverAspect,omitempty"`
-	Live            bool                 `json:"live,omitempty"`
-	LivePublic      bool                 `json:"livePublic,omitempty"`
-	Comic           bool                 `json:"comic,omitempty"`
-	Image           bool                 `json:"image,omitempty"`
-	Novel           bool                 `json:"novel,omitempty"`
-	ShortDrama      bool                 `json:"shortDrama,omitempty"`
-	ShortVideo      bool                 `json:"shortVideo,omitempty"`
+	ID                 string               `json:"id"`
+	Name               string               `json:"name"`
+	Description        string               `json:"description"`
+	Group              string               `json:"group"`
+	GroupName          string               `json:"groupName"`
+	EntryName          string               `json:"entryName"`
+	Available          bool                 `json:"available"`
+	Search             bool                 `json:"search"`
+	Suggestions        bool                 `json:"suggestions"`
+	Recommendations    bool                 `json:"recommendations"`
+	Danmaku            bool                 `json:"danmaku"`
+	Devices            bool                 `json:"devices"`
+	Account            bool                 `json:"account"`
+	Metadata           bool                 `json:"metadata"`
+	Library            bool                 `json:"library"`
+	Adult              bool                 `json:"adult"`
+	VIPPrompt          bool                 `json:"vipPrompt"`
+	CoverAlign         string               `json:"coverAlign,omitempty"`
+	AuthURL            string               `json:"authUrl,omitempty"`
+	LibraryKinds       []LibraryKind        `json:"libraryKinds,omitempty"`
+	BaseURL            string               `json:"baseUrl,omitempty"`
+	Hosts              []string             `json:"hosts,omitempty"`
+	Auth               *ModuleAuth          `json:"auth,omitempty"`
+	Settings           []ModuleSetting      `json:"settings,omitempty"`
+	DetailActions      []ModuleDetailAction `json:"detailActions,omitempty"`
+	BrowserFetch       bool                 `json:"browserFetch,omitempty"`
+	BrowserFetchAlways bool                 `json:"browserFetchAlways,omitempty"`
+	VerifyURL          string               `json:"verifyUrl,omitempty"`
+	CoverAspect        string               `json:"coverAspect,omitempty"`
+	Live               bool                 `json:"live,omitempty"`
+	LivePublic         bool                 `json:"livePublic,omitempty"`
+	Comic              bool                 `json:"comic,omitempty"`
+	Image              bool                 `json:"image,omitempty"`
+	Novel              bool                 `json:"novel,omitempty"`
+	ShortDrama         bool                 `json:"shortDrama,omitempty"`
+	ShortVideo         bool                 `json:"shortVideo,omitempty"`
 	// SameCodeVersions 是模組申報「同一番號有多個版本」
 	// （manifest sameCodeVersions）：前端詳情頁據此決定係咪
 	// 經 relatedVersions 查同一模組嘅其他版本。
@@ -72,7 +73,7 @@ func (engine *nativeEngine) sourceList() []nativeSourceInfo {
 			Available: nativeSourceAvailable(id), VIPPrompt: !descriptor.SkipVIPPrompt, Adult: descriptor.Adult,
 			CoverAlign: descriptor.CoverAlign, AuthURL: descriptor.AuthURL, LibraryKinds: descriptor.LibraryKinds,
 			BaseURL: descriptor.BaseURL, Hosts: descriptor.Hosts, Auth: descriptor.Auth, Settings: descriptor.Settings,
-			DetailActions: descriptor.DetailActions, BrowserFetch: descriptor.BrowserFetch, VerifyURL: descriptor.VerifyURL,
+			DetailActions: descriptor.DetailActions, BrowserFetch: descriptor.BrowserFetch, BrowserFetchAlways: descriptor.BrowserFetchAlways, VerifyURL: descriptor.VerifyURL,
 			CoverAspect: descriptor.CoverAspect, Live: descriptor.Live, LivePublic: descriptor.LivePublic, Comic: descriptor.Comic, Image: descriptor.Image, Novel: descriptor.Novel, ShortDrama: descriptor.ShortDrama, ShortVideo: descriptor.ShortVideo, SameCodeVersions: descriptor.SameCodeVersions,
 			Download: !descriptor.NoDownload,
 			Origin:   origin,
