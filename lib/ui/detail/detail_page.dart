@@ -321,6 +321,8 @@ class _DetailPageState extends State<DetailPage> {
   );
   // 自動觸發嘅同名查詢係咪已排／跑緊（入頁嗰陣只排一次）。
   bool _sameTitleLoadPending = false;
+  // 自動觸發嘅同番號版本查詢係咪已排／跑緊（入頁嗰陣只排一次）。
+  bool _relatedVersionsLoadPending = false;
   // ⇄ 下拉開緊嗰陣為 true：搜尋進度返到有新命中結果未補集數
   // 就再跑一輪懶補。
   bool _sameTitleMenuOpen = false;
@@ -358,10 +360,11 @@ class _DetailPageState extends State<DetailPage> {
       widget.store,
       widget.drama,
     )..addListener(_detailsChanged);
-    // 同名查詢唔好喺度即刻跑：等首幀畫好＋詳情本身載入完成先開始，
-    // 唔好同入頁搶網絡／CPU／Go 引擎（見 _requestSameTitleLoad）。
+    // 同名查詢同同番號版本查詢都唔好喺度即刻跑：等首幀畫好＋詳情本身
+    // 載入完成先開始，唔好同入頁搶網絡／CPU／Go 引擎（見
+    // _requestSameTitleLoad、_requestRelatedVersionsLoad）。
     _requestSameTitleLoad();
-    unawaited(_loadRelatedVersions());
+    _requestRelatedVersionsLoad();
   }
 
   @override
@@ -457,8 +460,9 @@ class _DetailPageState extends State<DetailPage> {
     final key = '${_details!.drama.source}\n${_details!.drama.title.trim()}';
     if (key != _sameTitleKey) _requestSameTitleLoad();
     // 換劇（drama id 變咗）先重查同番號版本；淨係集數更新唔重查。
+    // 同名查詢一樣延遲觸發，唔好同換劇嗰下搶資源。
     if (_details!.drama.id != _relatedVersionsKey) {
-      unawaited(_loadRelatedVersions());
+      _requestRelatedVersionsLoad();
     }
     _preopen();
     unawaited(_autoplay());
@@ -2125,6 +2129,25 @@ class _DetailPageState extends State<DetailPage> {
         if (!mounted) return;
         _sameTitleLoadPending = false;
         unawaited(_loadSameTitle());
+      });
+    });
+  }
+
+  /// 自動同番號版本查詢：等首幀畫好＋詳情本身載入完成先開始，唔好喺
+  /// didChangeDependencies 即刻跑、唔好同入頁搶網絡／CPU／Go 引擎。
+  /// 同 _requestSameTitleLoad 一樣嘅延遲觸發寫法。換劇嗰陣由
+  /// _detailsChanged 再排一次；排緊嗰陣唔重複排。
+  void _requestRelatedVersionsLoad() {
+    if (_relatedVersionsLoadPending) return;
+    _relatedVersionsLoadPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 300), () async {
+        while (mounted && _details!.loading) {
+          await Future.delayed(const Duration(milliseconds: 200));
+        }
+        if (!mounted) return;
+        _relatedVersionsLoadPending = false;
+        unawaited(_loadRelatedVersions());
       });
     });
   }

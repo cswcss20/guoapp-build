@@ -1086,15 +1086,9 @@ class NativeRepository extends AppRepository {
     final site = SourceSite.byId(source);
     if (!site.browserFetch && site.verifyUrl.isEmpty) return;
     final at = store.verifiedAt(source);
-    final stampFresh = at != null &&
-        DateTime.now().difference(at) < verifyStaleAfter;
-    if (stampFresh) {
-      // 橋接只活喺進程記憶體，冷啟動後已失；但 verifiedAt 24 小時
-      // 內仍有效。browserFetchAlways 模組若今次進程未登記橋接，
-      // 唔好直接返回，落去重新驗證一次補登記；其他模組維持原狀。
-      final bridgeAlive = !site.browserFetchAlways ||
-          WebViewBridge.isBridgeRegistered(source);
-      if (bridgeAlive) return;
+    if (at != null &&
+        DateTime.now().difference(at) < verifyStaleAfter) {
+      return;
     }
     final ongoing = _verifying[source];
     if (ongoing != null) {

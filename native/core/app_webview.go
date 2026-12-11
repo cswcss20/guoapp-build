@@ -135,21 +135,6 @@ func (engine *nativeEngine) setWebViewBridge(port int, rawHost, source, cookie, 
 		}
 		engine.downloader.limiter.mu.Unlock()
 	}
-	// 橋接登記診斷（+215）：之前成條驗證／橋接路徑零 log，+214
-	// 漏咗 Go 嗰層要逐層反查 code 先搵到。記低來源同攞頁改道
-	// 嘅 host，等 app.log 睇到橋接係咪真係登記咗。
-	if engine.downloader != nil {
-		host := ""
-		if len(fetchHosts) > 0 {
-			host = fetchHosts[0]
-		}
-		engine.downloader.recordDiagnostic(diagnosticEvent{
-			Time: time.Now(), Level: "info", Event: "webview_bridge_registered",
-			Source: source, Host: host,
-			Message: fmt.Sprintf("bridge registered for %s: fetch hosts=%v hasCookies=%v", source, fetchHosts, cookie != ""),
-		})
-	}
-
 	return map[string]any{"ok": true, "hosts": hosts, "suffixes": suffixes}
 }
 

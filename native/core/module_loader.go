@@ -83,7 +83,6 @@ type ModuleManifest struct {
 	Settings           []ModuleSetting      `json:"settings"`
 	DetailActions      []ModuleDetailAction `json:"detailActions"`
 	BrowserFetch       bool                 `json:"browserFetch"`
-	BrowserFetchAlways bool                 `json:"browserFetchAlways"`
 	VerifyURL          string               `json:"verifyUrl"`
 	CoverAspect        string               `json:"coverAspect"`
 	Live               bool                 `json:"live"`
@@ -230,7 +229,6 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		Settings:           normalizeModuleSettings(module.manifest.Settings),
 		DetailActions:      normalizeDetailActions(module.manifest.DetailActions),
 		BrowserFetch:       module.manifest.BrowserFetch,
-		BrowserFetchAlways: module.manifest.BrowserFetchAlways,
 		VerifyURL:          strings.TrimSpace(module.manifest.VerifyURL),
 		CoverAspect:        normalizeCoverAspect(module.manifest.CoverAspect),
 		Live:               module.manifest.Live,

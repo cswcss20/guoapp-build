@@ -92,22 +92,4 @@ void main() {
     expect(hongguo.hasMore, isTrue);
     expect(repository.catalogRequests, ['huangdou||剧名|1', 'hongguo||剧名|2']);
   });
-
-  test('SourceSite parses browserFetchAlways', () {
-    Map<String, dynamic> json({bool? flag}) {
-      final map = <String, dynamic>{
-        'id': 'missav',
-        'name': 'MissAV',
-        'description': '',
-      };
-      if (flag != null) map['browserFetchAlways'] = flag;
-      return map;
-    }
-    expect(SourceSite.fromJson(json(flag: true)).browserFetchAlways, isTrue);
-    expect(
-      SourceSite.fromJson(json(flag: false)).browserFetchAlways,
-      isFalse,
-    );
-    expect(SourceSite.fromJson(json()).browserFetchAlways, isFalse);
-  });
 }
