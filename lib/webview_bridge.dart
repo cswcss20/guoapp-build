@@ -29,6 +29,14 @@ abstract final class WebViewBridge {
   static HttpServer? _server;
   static Future<void> _fetchLock = Future<void>.value();
 
+  /// 今個進程已登記橋接嘅來源 id（橋接只活喺進程記憶體，冷啟動
+  /// 後要重新登記；ensureVerified 靠呢個判斷係咪要補驗）。
+  static final Set<String> _registeredSources = <String>{};
+
+  /// 今個進程係咪已經為 [source] 登記咗橋接。
+  static bool isBridgeRegistered(String source) =>
+      _registeredSources.contains(source);
+
   /// 应用根导航器，由 app.dart 注入；验证页靠它推到最上层。
   static GlobalKey<NavigatorState>? navigatorKey;
 
@@ -391,6 +399,8 @@ try {
   /// 取消／系統返回回 [VerifyOutcome.cancelled]（排隊方應停隊）。
   /// 無挑戰回 [VerifyOutcome.noChallenge]：唔會登記橋接（冇
   /// clearance Cookie 可登記），排隊方應記低已驗證、唔計失敗。
+  /// 例外：模組申報咗 browserFetchAlways（站方唔出挑戰但拖慢
+  /// 直接請求），就算無挑戰都會登記橋接、攞頁改行真瀏覽器。
   static Future<VerifyOutcome> verifySourceDetailed(
     AppRepository repo,
     String source, {
@@ -413,6 +423,19 @@ try {
       ),
     );
     if (result == null) return VerifyOutcome.cancelled;
+    if (result.outcome == VerifyOutcome.noChallenge &&
+        SourceSite.byId(source).browserFetchAlways) {
+      final port = await _ensureServer();
+      await repo.registerWebViewBridge(
+        port: port,
+        url: url,
+        source: source,
+        cookies: result.cookies,
+        userAgent: result.userAgent,
+      );
+      _registeredSources.add(source);
+      return VerifyOutcome.noChallenge;
+    }
     if (result.outcome != VerifyOutcome.success) return result.outcome;
     final port = await _ensureServer();
     await repo.registerWebViewBridge(
@@ -422,6 +445,7 @@ try {
       cookies: result.cookies,
       userAgent: result.userAgent,
     );
+    _registeredSources.add(source);
     return VerifyOutcome.success;
   }
 
@@ -442,6 +466,7 @@ try {
       cookies: cookies,
       userAgent: userAgent,
     );
+    _registeredSources.add(source);
   }
 
   /// 無頭背景驗證（BackgroundVerifier 用）：唔開全屏驗證頁，用一個
@@ -449,7 +474,8 @@ try {
   ///
   /// - 攞到 clearance → 登記橋接，回 [HeadlessVerifyOutcome.success]；
   /// - 連續 3 次 poll 無 clearance 且探測唔到挑戰跡象 → 當無需驗證，
-  ///   回 [HeadlessVerifyOutcome.noChallenge]（唔登記橋接）；
+  ///   回 [HeadlessVerifyOutcome.noChallenge]（唔登記橋接；但模組
+  ///   申報咗 browserFetchAlways 就例外：照登記橋接、回 success）；
   /// - 探到挑戰跡象但 [budget] 內都無 clearance → 停低，回
   ///   [HeadlessVerifyOutcome.needsInteraction]，等用戶人手撳；
   /// - 載入失敗／探唔出 → [HeadlessVerifyOutcome.timedOut]，唔標記。
@@ -540,13 +566,32 @@ try {
             cookies: pairs.join('; '),
             userAgent: ua,
           );
+          _registeredSources.add(source);
           return HeadlessVerifyOutcome.success;
         }
         final verdict = await VerifyPageGuard.probeChallenge(controller);
         if (verdict == 'challenge') challengeSeen = true;
         if (verdict == 'ok') {
           calmPolls++;
-          if (calmPolls >= 3) return HeadlessVerifyOutcome.noChallenge;
+          if (calmPolls >= 3) {
+            // 無挑戰但模組申報咗 browserFetchAlways（站方唔出挑戰
+            // 但拖慢直接請求）：照登記橋接，等攞頁改行真瀏覽器，
+            // 回 success 等 markVerified 照常記低已驗證。
+            if (SourceSite.byId(source).browserFetchAlways) {
+              final ua = await _headlessUserAgent(controller);
+              final port = await _ensureServer();
+              await repo.registerWebViewBridge(
+                port: port,
+                url: url,
+                source: source,
+                cookies: pairs.join('; '),
+                userAgent: ua,
+              );
+              _registeredSources.add(source);
+              return HeadlessVerifyOutcome.success;
+            }
+            return HeadlessVerifyOutcome.noChallenge;
+          }
         } else {
           calmPolls = 0;
         }

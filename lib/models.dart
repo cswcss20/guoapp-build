@@ -282,6 +282,7 @@ class SourceSite {
     this.settings = const [],
     this.detailActions = const [],
     this.browserFetch = false,
+    this.browserFetchAlways = false,
     this.verifyUrl = '',
     this.coverAspect = '',
     this.live = false,
@@ -323,6 +324,7 @@ class SourceSite {
     settings: ModuleSetting.listFromJson(json['settings']),
     detailActions: ModuleDetailAction.listFromJson(json['detailActions']),
     browserFetch: json['browserFetch'] == true,
+    browserFetchAlways: json['browserFetchAlways'] == true,
     verifyUrl: stringValue(json['verifyUrl']),
     coverAspect: switch (stringValue(json['coverAspect']).trim()) {
       'portrait' => 'portrait',
@@ -388,6 +390,10 @@ class SourceSite {
   // 模組申報攞頁要行瀏覽器橋接（browserFetch）：模組卡自動出
   // 「瀏覽器驗證」入口。
   final bool browserFetch;
+  // 模組申報就算驗證搵唔到挑戰、無 clearance 都要登記瀏覽器橋接
+  // （browserFetchAlways）：畀嗰啲唔出挑戰、但拖慢直接請求嘅站
+  // 用，攞頁改行真瀏覽器。未申報為 false。
+  final bool browserFetchAlways;
   // 模組申報的瀏覽器驗證頁地址（verifyUrl）；核心
   // sourceChallengeURL 優先用申報值。
   final String verifyUrl;
