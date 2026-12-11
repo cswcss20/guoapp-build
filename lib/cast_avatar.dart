@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app_http.dart';
@@ -38,6 +39,14 @@ import 'zh_script.dart';
 /// 查唔到。顯示嗰陣經 [zhContent] 轉咗繁體，用戶睇唔出
 /// 底層係簡體；DMM 亦係日文站，簡體關鍵字同樣查唔到，
 /// 所以 DMM 後備都行同一組變體。
+///
+/// 再查 AVDB 演員別名對照（中文名 → 日文名，bundle 嘅
+/// assets/actor_alias.json，由 li-peifeng/Jav-Actors-Mapping
+/// actor-mapping.xml 精簡而成，只保留日文名同中文名唔同、
+/// 而且日文名喺 gfriends 索引入面搵到嘅條目）：gfriends
+/// 有啲相用日文名登記（例：椎名ゆな.jpg、明里つむぎ.jpg），
+/// 中文名點變體都搵唔到，查表將日文名加入變體先搵到。
+/// 查唔到對照嘅名（例：圓城瞳）維持原狀，唔會估。
 ///
 /// 公開 static 純粹為咗 test 可以直接驗證（唔經網絡）。
 ///
@@ -187,7 +196,7 @@ class CastAvatarResolver {
   Future<String?> _gfriends(String name) async {
     final index = await _loadGfriendsIndex();
     if (index == null || index.isEmpty) return null;
-    for (final variant in nameVariants(name)) {
+    for (final variant in await _variants(name)) {
       final url = index[variant];
       if (url != null) return url;
     }
@@ -198,7 +207,16 @@ class CastAvatarResolver {
   /// 再加簡→繁（[zhCanonical]）及其組合。原名行先，保
   /// 持現有行為；繁體名嗰陣 canonical 同原名一樣，去重
   /// 後無多餘變體。
-  static Iterable<String> nameVariants(String name) sync* {
+  ///
+  /// [aliases] 傳入 AVDB 演員別名對照（中文名 → 日文名）
+  /// 時，每個變體再查表：查到就將日文名（及其去空格／去
+  /// 括號形）加入變體（例：椎名由奈 → 椎名ゆな；明里紬
+  /// 經 keyword 查到 → 明里つむぎ）。查唔到對照嘅名
+  /// （例：圓城瞳）唔會多出變體。
+  static Iterable<String> nameVariants(
+    String name, {
+    Map<String, String>? aliases,
+  }) sync* {
     final seen = <String>{};
     for (final base in [name, zhCanonical(name)]) {
       for (final variant in [
@@ -207,7 +225,20 @@ class CastAvatarResolver {
         base.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim(),
         _toJapaneseKanji(base),
       ]) {
-        if (variant.isNotEmpty && seen.add(variant)) yield variant;
+        if (variant.isEmpty || !seen.add(variant)) continue;
+        yield variant;
+        final alias = aliases?[variant];
+        if (alias != null && alias.isNotEmpty) {
+          for (final aliasVariant in [
+            alias,
+            alias.replaceAll(RegExp(r'\s+'), ''),
+            alias.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim(),
+          ]) {
+            if (aliasVariant.isNotEmpty && seen.add(aliasVariant)) {
+              yield aliasVariant;
+            }
+          }
+        }
       }
     }
   }
@@ -242,6 +273,48 @@ class CastAvatarResolver {
       buffer.write(_tcToJp[char] ?? char);
     }
     return buffer.toString();
+  }
+
+  /// AVDB 演員別名對照（中文名 → 日文名），bundle 嘅 compact JSON
+  /// （assets/actor_alias.json）。來源：li-peifeng/Jav-Actors-Mapping
+  /// actor-mapping.xml（28,001 條），只保留日文名同中文名唔同、
+  /// 而且日文名喺 gfriends 索引入面搵到嘅 2,068 條（9,423 個
+  /// key，~303KB）。lazy 載入後常駐記憶體；載唔到就當無對照，
+  /// resolver 照常行（+211 嘅變體唔受影響）。
+  Map<String, String>? _aliasMap;
+  Future<Map<String, String>>? _aliasLoading;
+
+  Future<Map<String, String>> _loadAliasMap() {
+    final ready = _aliasMap;
+    if (ready != null) return Future<Map<String, String>>.value(ready);
+    return _aliasLoading ??= _readAliasMap().whenComplete(() {
+      _aliasLoading = null;
+    });
+  }
+
+  Future<Map<String, String>> _readAliasMap() async {
+    try {
+      final body = await rootBundle.loadString('assets/actor_alias.json');
+      final json = jsonDecode(body);
+      if (json is Map) {
+        final map = <String, String>{};
+        for (final entry in json.entries) {
+          final value = entry.value;
+          if (value is String && value.isNotEmpty) {
+            map[entry.key.toString()] = value;
+          }
+        }
+        _aliasMap = map;
+        return map;
+      }
+    } catch (_) {}
+    _aliasMap = const {};
+    return const {};
+  }
+
+  /// 名變體（含別名對照）：查詢鏈嘅 instance 方法用。
+  Future<List<String>> _variants(String name) async {
+    return nameVariants(name, aliases: await _loadAliasMap()).toList();
   }
 
   Future<Map<String, String>?> _loadGfriendsIndex() {
@@ -347,7 +420,7 @@ class CastAvatarResolver {
     // 同 v4 Read Access Token（JWT，eyJ 開頭，要用 Bearer
     // header）。用戶貼邊種都接受，唔好靜默失效。
     final isBearer = key.startsWith('eyJ');
-    final variants = nameVariants(name).toList();
+    final variants = await _variants(name);
     for (final query in variants) {
       final uri = Uri.https('api.themoviedb.org', '/3/search/person', {
         if (!isBearer) 'api_key': key,
@@ -404,7 +477,7 @@ class CastAvatarResolver {
   /// 官方 ActressSearch API 要 affiliate 憑證，唔用。
   Future<String?> _dmm(String name) async {
     if (!_cjkName.hasMatch(name)) return null;
-    for (final variant in nameVariants(name)) {
+    for (final variant in await _variants(name)) {
       final url = await _dmmOnce(variant);
       if (url != null) return url;
     }
@@ -495,8 +568,9 @@ class CastAvatarResolver {
   Future<String?> _wikipedia(String name) async {
     // zh 覆蓋中/日/韓演員最廣；ja 對日本演員（要用日文寫法）、
     // ko 對韓國演員（韓文名由搜尋跳轉）、en 兜底。
+    final variants = await _variants(name);
     for (final lang in const ['zh', 'ja', 'ko', 'en']) {
-      for (final variant in nameVariants(name)) {
+      for (final variant in variants) {
         final direct = await _wikiSummary(lang, variant);
         if (direct != null) return direct;
       }
