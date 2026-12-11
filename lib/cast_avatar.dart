@@ -15,8 +15,8 @@ import 'zh_script.dart';
 ///
 /// 查詢鏈按內容類型分流（呼叫方按站源 adult 旗標傳入）：
 /// - 限制級：gfriends 女優頭像倉庫（免 key；Filetree.json 索引
-///   本機快取）→ DMM/FANZA 女優搜尋頁（免 key，只對日文/漢字名
-///   嘗試）→ ThePornDB performers（要設定入面有 token 先行）
+///   本機快取，每日自動更新）→ ThePornDB performers（要設定
+///   入面有 token 先行）
 /// - 正常影視：TMDB person search（要設定入面有 TMDB API Key 或
 ///   Read Access Token 先行，兩種都接受）→ Wikipedia
 ///   （zh → ja → ko → en，免 key）
@@ -37,16 +37,16 @@ import 'zh_script.dart';
 /// 詳情頁返簡體名（例：彩月七绪、川上优），而 gfriends
 /// 索引 key 全部係繁體（彩月七緒、川上優），唔轉就永遠
 /// 查唔到。顯示嗰陣經 [zhContent] 轉咗繁體，用戶睇唔出
-/// 底層係簡體；DMM 亦係日文站，簡體關鍵字同樣查唔到，
-/// 所以 DMM 後備都行同一組變體。
+/// 底層係簡體。
 ///
 /// 再查 AVDB 演員別名對照（中文名 → 日文名，bundle 嘅
 /// assets/actor_alias.json，由 li-peifeng/Jav-Actors-Mapping
-/// actor-mapping.xml 精簡而成，只保留日文名同中文名唔同、
-/// 而且日文名喺 gfriends 索引入面搵到嘅條目）：gfriends
-/// 有啲相用日文名登記（例：椎名ゆな.jpg、明里つむぎ.jpg），
-/// 中文名點變體都搵唔到，查表將日文名加入變體先搵到。
-/// 查唔到對照嘅名（例：圓城瞳）維持原狀，唔會估。
+/// actor-mapping.xml 精簡而成，只保留日文名喺 gfriends
+/// 索引入面搵到、而且有中文名 key 唔同日文名嘅條目）：
+/// gfriends 有啲相用日文名登記（例：椎名ゆな.jpg、
+/// 明里つむぎ.jpg），中文名點變體都搵唔到，查表將日文名
+/// 加入變體先搵到。查唔到對照嘅名（例：圓城瞳）維持原狀，
+/// 唔會估。
 ///
 /// 公開 static 純粹為咗 test 可以直接驗證（唔經網絡）。
 ///
@@ -72,7 +72,7 @@ class CastAvatarResolver {
   /// 負快取時間戳。正快取唔受影響。
   ///
   /// [adult]：內容係限制級就傳 true，行限制級查詢鏈
-  /// （gfriends → DMM → ThePornDB）；false 行正常影視鏈
+  /// （gfriends → ThePornDB）；false 行正常影視鏈
   /// （TMDB → Wikipedia）。快取 key 只用演員名、兩鏈共用，
   /// 邊條鏈行由每次呼叫決定。
   ///
@@ -125,15 +125,17 @@ class CastAvatarResolver {
     String? url;
     if (webdav) {
       // WebDAV 專用鏈：gfriends → TMDB（有 key 先行），兩邊都
-      // 冇就 null（首字佔位）。DMM／ThePornDB／Wikipedia 唔行。
+      // 冇就 null（首字佔位）。ThePornDB／Wikipedia 唔行。
       url = await _gfriends(name);
       if (url == null) {
         final tmdbKey = store.tmdbApiKey;
         if (tmdbKey.isNotEmpty) url = await _tmdb(name, tmdbKey);
       }
     } else if (adult) {
+      // 限制級鏈：gfriends → ThePornDB（有 token 先行）。
+      // gfriends 每日自動更新、最新女優都有相，唔再行慢速
+      // 後備（+213 刪除）。
       url = await _gfriends(name);
-      url ??= await _dmm(name);
       final tpdbToken = store.theporndbToken;
       if (url == null && tpdbToken.isNotEmpty) {
         url = await _theporndb(name, tpdbToken);
@@ -208,6 +210,10 @@ class CastAvatarResolver {
   /// 持現有行為；繁體名嗰陣 canonical 同原名一樣，去重
   /// 後無多餘變體。
   ///
+  /// 括號內容都係一個變體：MissAV 女優名係「中文名（日文名）」
+  /// 格式（例：「瀬户环奈 (瀬戸環奈)」），括號入面嗰個日文名
+  /// 先係 gfriends 用嘅 key；淨係剝走括號會搵唔到。
+  ///
   /// [aliases] 傳入 AVDB 演員別名對照（中文名 → 日文名）
   /// 時，每個變體再查表：查到就將日文名（及其去空格／去
   /// 括號形）加入變體（例：椎名由奈 → 椎名ゆな；明里紬
@@ -218,6 +224,22 @@ class CastAvatarResolver {
     Map<String, String>? aliases,
   }) sync* {
     final seen = <String>{};
+    Iterable<String> withAlias(String value) sync* {
+      if (value.isEmpty || !seen.add(value)) return;
+      yield value;
+      final alias = aliases?[value];
+      if (alias == null || alias.isEmpty) return;
+      for (final aliasVariant in [
+        alias,
+        alias.replaceAll(RegExp(r'\s+'), ''),
+        alias.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim(),
+      ]) {
+        if (aliasVariant.isNotEmpty && seen.add(aliasVariant)) {
+          yield aliasVariant;
+        }
+      }
+    }
+
     for (final base in [name, zhCanonical(name)]) {
       for (final variant in [
         base,
@@ -225,28 +247,28 @@ class CastAvatarResolver {
         base.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim(),
         _toJapaneseKanji(base),
       ]) {
-        if (variant.isEmpty || !seen.add(variant)) continue;
-        yield variant;
-        final alias = aliases?[variant];
-        if (alias != null && alias.isNotEmpty) {
-          for (final aliasVariant in [
-            alias,
-            alias.replaceAll(RegExp(r'\s+'), ''),
-            alias.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim(),
-          ]) {
-            if (aliasVariant.isNotEmpty && seen.add(aliasVariant)) {
-              yield aliasVariant;
-            }
-          }
+        yield* withAlias(variant);
+        final inner = _bracketContent(variant);
+        if (inner.isNotEmpty) {
+          yield* withAlias(inner);
+          yield* withAlias(inner.replaceAll(RegExp(r'\s+'), ''));
         }
       }
     }
   }
 
+  /// 第一個括號入面嘅內容（例：「瀬户环奈 (瀬戸環奈)」→
+  /// 「瀬戸環奈」）；冇括號回空字串。
+  static String _bracketContent(String value) {
+    final match = RegExp(r'[（(]([^）)]*)[）)]').firstMatch(value);
+    if (match == null) return '';
+    return (match.group(1) ?? '').trim();
+  }
+
   /// 繁體→日文新字體常用字對照（只收人名常見嘅差異字）。
   static const _tcToJp = {
     '櫻': '桜', '澤': '沢', '國': '国', '龍': '竜', '廣': '広', '關': '関',
-    '齋': '斎', '濱': '浜', '邊': '辺', '澀': '渋', '瀨': '瀬', '嶋': '島',
+    '齋': '斎', '濱': '浜', '邊': '辺', '澀': '渋', '瀨': '瀬', '戶': '戸', '嶋': '島',
     '嵜': '崎', '鐵': '鉄', '鹽': '塩', '藝': '芸', '藥': '薬', '讓': '譲',
     '豐': '豊', '顏': '顔', '顯': '顕', '龜': '亀', '圓': '円', '萬': '万',
     '與': '与', '寫': '写', '畫': '画', '會': '会', '對': '対', '應': '応',
@@ -254,7 +276,7 @@ class CastAvatarResolver {
     '舊': '旧', '來': '来', '樂': '楽', '歲': '歳', '歷': '歴', '歸': '帰',
     '殘': '残', '氣': '気', '淨': '浄', '滿': '満', '灣': '湾', '燈': '灯',
     '燒': '焼', '營': '営', '爭': '争', '產': '産', '當': '当', '發': '発',
-    '禮': '礼', '禪': '禅', '稻': '稲', '絲': '糸', '經': '経', '總': '総',
+    '禮': '礼', '禪': '禅', '稻': '稲', '穗': '穂', '絲': '糸', '經': '経', '總': '総',
     '繪': '絵', '續': '続', '纖': '繊', '聯': '連', '腦': '脳', '莊': '荘',
     '處': '処', '號': '号', '裝': '装', '觀': '観', '觸': '触', '譯': '訳',
     '證': '証', '讀': '読', '變': '変', '輕': '軽', '輛': '両', '醫': '医',
@@ -460,58 +482,6 @@ class CastAvatarResolver {
           return 'https://image.tmdb.org/t/p/w185$path';
         }
       } catch (_) {}
-    }
-    return null;
-  }
-
-  // ---- DMM / FANZA ----
-
-  static final _cjkName = RegExp(r'[\u3040-\u30FF\u4E00-\u9FFF]');
-  static final _actjpg = RegExp(
-    r'https?://pics\.dmm\.co\.jp/mono/actjpgs/[A-Za-z0-9_]+\.jpg',
-  );
-
-  /// DMM 女優搜尋頁（actress.dmm.co.jp 公開列表頁，免 key）：
-  /// 搜尋結果 HTML 入面每位女優有 pics.dmm.co.jp/mono/actjpgs/
-  /// 頭像（同 7mmtv/chaoliu 模組詳情頁攞到嘅係同一批圖）。
-  /// 官方 ActressSearch API 要 affiliate 憑證，唔用。
-  Future<String?> _dmm(String name) async {
-    if (!_cjkName.hasMatch(name)) return null;
-    for (final variant in await _variants(name)) {
-      final url = await _dmmOnce(variant);
-      if (url != null) return url;
-    }
-    return null;
-  }
-
-  Future<String?> _dmmOnce(String name) async {
-    final uri = Uri.parse(
-      'https://actress.dmm.co.jp/-/list/=/keyword=${Uri.encodeComponent(name)}/',
-    );
-    final html = await _get(
-      uri,
-      headers: const {'Cookie': 'age_check_done=1'},
-    );
-    if (html == null) return null;
-    final matches = _actjpg.allMatches(html).toList();
-    if (matches.isEmpty) return null;
-    String? only;
-    for (final match in matches) {
-      final url = match.group(0)!;
-      if (url.contains('nowprinting')) continue;
-      only ??= url;
-      // 名出現喺相鄰近位置先算對應到呢位女優。
-      final start = match.start - 400 < 0 ? 0 : match.start - 400;
-      final end = match.end + 400 > html.length
-          ? html.length
-          : match.end + 400;
-      if (html.substring(start, end).contains(name)) {
-        return url.replaceFirst('http://', 'https://');
-      }
-    }
-    // 搜尋結果得一位（或得一張相）就直接用。
-    if (matches.length == 1 && only != null) {
-      return only.replaceFirst('http://', 'https://');
     }
     return null;
   }

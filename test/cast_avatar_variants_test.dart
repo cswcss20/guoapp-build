@@ -37,6 +37,29 @@ void main() {
       );
     });
 
+    test('bracket content is itself a variant', () {
+      // MissAV 女優名係「中文名（日文名）」格式：括號入面嗰個
+      // 日文名先係 gfriends 用嘅 key，淨係剝走括號會搵唔到。
+      final variants =
+          CastAvatarResolver.nameVariants('瀬户环奈 (瀬戸環奈)').toList();
+      expect(variants, contains('瀬戸環奈'));
+    });
+
+    test('mixed simplified/japanese form reaches the gfriends key', () {
+      // 模組剝走括號後畀 app 嘅名係混合形「瀬户环奈」：
+      // 簡→繁（瀬戶環奈）再繁→日（戶→戸）先搵到 瀬戸環奈。
+      final variants = CastAvatarResolver.nameVariants('瀬户环奈').toList();
+      expect(variants, contains('瀬戸環奈'));
+    });
+
+    test('kanji conversion covers 戶 and 穗', () {
+      // 小澤菜穗：澤→沢＋穗→穂，唔使對照表都搵到 小沢菜穂。
+      expect(
+        CastAvatarResolver.nameVariants('小澤菜穗'),
+        contains('小沢菜穂'),
+      );
+    });
+
     test('traditional name is unchanged, no duplicate variants', () {
       final variants = CastAvatarResolver.nameVariants('今井美優').toList();
       expect(variants, contains('今井美優'));
@@ -47,8 +70,9 @@ void main() {
   group('CastAvatarResolver.nameVariants with AVDB alias map', () {
     // Bundle 嘅 compact JSON（assets/actor_alias.json）由
     // li-peifeng/Jav-Actors-Mapping actor-mapping.xml 精簡而成：
-    // 只保留日文名同中文名唔同、而且日文名喺 gfriends 索引
-    // 入面搵到嘅條目（2,068 條，9,423 個 key）。
+    // 只保留日文名喺 gfriends 索引入面搵到、而且有中文名 key
+    // 唔同日文名嘅條目（7,362 條，19,837 個 key）。中文名
+    // 只喺 keyword 入面嘅 entry 都保留（例：小澤菜穗）。
     late Map<String, String> aliases;
 
     setUpAll(() async {
@@ -60,6 +84,8 @@ void main() {
     test('bundled alias map loads and has the known keys', () {
       expect(aliases['椎名由奈'], '椎名ゆな');
       expect(aliases['明里紬'], '明里つむぎ');
+      expect(aliases['小澤菜穗'], '小沢菜穂');
+      expect(aliases['小泽菜穗'], '小沢菜穂');
       expect(aliases.containsKey('圓城瞳'), isFalse);
     });
 
@@ -86,6 +112,19 @@ void main() {
       expect(
         CastAvatarResolver.nameVariants('川上优', aliases: aliases),
         contains('川上ゆう'),
+      );
+    });
+
+    test('keyword-only entry still resolves (zh fields polluted)', () {
+      // 小澤菜穗：映射表嗰條嘅 zh 欄全部填咗日文名 小沢菜穂，
+      // 中文名只喺 keyword 入面；舊生成器成個 entry 抌咗。
+      expect(
+        CastAvatarResolver.nameVariants('小澤菜穗', aliases: aliases),
+        contains('小沢菜穂'),
+      );
+      expect(
+        CastAvatarResolver.nameVariants('小泽菜穗', aliases: aliases),
+        contains('小沢菜穂'),
       );
     });
 

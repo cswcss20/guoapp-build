@@ -254,12 +254,12 @@ class _CastAvatar extends StatefulWidget {
   final LocalStore store;
 
   /// 內容係限制級（站源 adult 旗標）：決定頭像查詢鏈
-  /// （限制級行 gfriends → DMM → ThePornDB，正常行
+  /// （限制級行 gfriends → ThePornDB，正常行
   /// TMDB → Wikipedia）。
   final bool adult;
 
   /// WebDAV 站源：行 WebDAV 專用鏈（gfriends → TMDB，
-  /// 冇就首字佔位），DMM／ThePornDB／Wikipedia 唔行。
+  /// 冇就首字佔位），ThePornDB／Wikipedia 唔行。
   final bool webdav;
 
   @override
