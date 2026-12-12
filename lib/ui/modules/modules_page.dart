@@ -358,7 +358,7 @@ class _ModulesPageState extends State<ModulesPage>
           context,
           targetKey: _coachInstallKey,
           title: '先下載一個模組',
-          body: '撳「下載」安裝模組，裝完喺首頁打開就可以睇。',
+          body: '點擊『安裝』安裝模組，安裝後在首頁打開即可觀看。',
         );
         if (shown) await _store.setCoachSeen(CoachTip.store);
       } finally {

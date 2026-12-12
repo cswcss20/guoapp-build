@@ -119,8 +119,8 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     final shown = await showCoachMark(
       context,
       targetKey: _coachGearKey,
-      title: '播放設定喺呢度',
-      body: '倍速、清晰度、彈幕開關都喺齒輪掣入面。',
+      title: '播放設定在這裡',
+      body: '倍速、清晰度、彈幕開關都在齒輪按鈕內。',
     );
     if (shown) await widget.store.setCoachSeen(CoachTip.player);
     if (mounted) _wake();

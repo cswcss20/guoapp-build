@@ -21,10 +21,10 @@ Future<bool> showSponsorGateIntroIfNeeded(
   final go = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
-      title: Text(zh('呢個模組要贊助先用到')),
+      title: Text(zh('此模組需贊助後使用')),
       content: Text(
         zh(
-          '試用期已完，而家只可以用 12 個免費模組。贊助後永久解鎖全部模組，經 Telegram bot 辦理。',
+          '試用期已結束，目前只能使用 12 個免費模組。贊助後可永久解鎖全部模組，透過 Telegram bot 辦理。',
         ),
       ),
       actions: [
@@ -32,7 +32,7 @@ Future<bool> showSponsorGateIntroIfNeeded(
           radius: 20,
           child: TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: Text(zh('遲啲先')),
+            child: Text(zh('稍後再說')),
           ),
         ),
         FocusRing(
@@ -40,7 +40,7 @@ Future<bool> showSponsorGateIntroIfNeeded(
           child: FilledButton(
             autofocus: true,
             onPressed: () => Navigator.pop(dialog, true),
-            child: Text(zh(loggedIn ? '去贊助' : '去登入')),
+            child: Text(zh(loggedIn ? '前往贊助' : '前往登入')),
           ),
         ),
       ],
