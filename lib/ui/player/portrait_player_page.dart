@@ -8,11 +8,13 @@ import 'package:media_kit/media_kit.dart';
 
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../onboarding_state.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
 import '../downloads/download_actions.dart';
+import '../onboarding/coach_mark.dart';
 import '../theme/app_theme.dart';
 import '../theme/motion.dart';
 import '../widgets/contained_slider.dart';
@@ -75,6 +77,8 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
   Timer? _idleTimer;
   bool _idle = false;
   bool _quietSwitch = false;
+  /// 新手引導（+217）：高亮頂欄齒輪設定掣。
+  final _coachGearKey = GlobalKey();
   late bool _lastPaused = _session.paused;
   late int _lastIndex = _session.index;
   bool _immersive = false;
@@ -94,6 +98,32 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     _session.addListener(_changed);
     _bind();
     _wake();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_maybeShowPlayerCoach());
+    });
+  }
+
+  /// 新手引導（+217）：第一次豎屏播放高亮齒輪設定掣。
+  /// 出引導期間暫停控制列自動隱藏，收起後恢復計時。
+  Future<void> _maybeShowPlayerCoach() async {
+    if (!shouldShowCoach(
+      seen: widget.store.coachSeen(CoachTip.player),
+      television: AppScope.of(context).television,
+    )) {
+      return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (!mounted || _session.locked) return;
+    _idleTimer?.cancel();
+    if (_idle) setState(() => _idle = false);
+    final shown = await showCoachMark(
+      context,
+      targetKey: _coachGearKey,
+      title: '播放設定喺呢度',
+      body: '倍速、清晰度、彈幕開關都喺齒輪掣入面。',
+    );
+    if (shown) await widget.store.setCoachSeen(CoachTip.player);
+    if (mounted) _wake();
   }
 
   @override
@@ -964,6 +994,14 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
               ),
             ],
           ),
+        ),
+        IconButton(
+          key: _coachGearKey,
+          onPressed: () => unawaited(_openSettings()),
+          icon: const Icon(Icons.settings_rounded),
+          color: Colors.white,
+          tooltip: zh('播放设置'),
+          style: IconButton.styleFrom(fixedSize: const Size.square(48)),
         ),
         FollowIcon(
           store: widget.store,

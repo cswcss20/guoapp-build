@@ -6,6 +6,7 @@ import '../local_store.dart';
 import '../store_gate.dart';
 import '../zh_script.dart';
 import 'app_scope.dart';
+import 'onboarding/sponsor_gate_intro.dart';
 import 'settings/settings_page.dart';
 import 'widgets/focus_ring.dart';
 import 'widgets/form_text_field.dart';
@@ -36,7 +37,17 @@ Future<bool> showRedeemDialog(
   BuildContext context,
   LocalStore store, {
   String? intro,
+
+  /// 經贊助閘門觸發（下載／播放／切源被擋）：第一次先出
+  /// 新手說明彈窗（+217），用戶揀「去贊助」先繼續兌換。
+  /// 主動開兌換（帳號頁）唔傳，行為不變。
+  bool gateIntro = false,
 }) async {
+  if (gateIntro &&
+      !await showSponsorGateIntroIfNeeded(context, store)) {
+    return false;
+  }
+  if (!context.mounted) return false;
   final accepted = await showDialog<bool>(
     context: context,
     builder: (_) => _RedeemDialog(store: store, intro: intro),

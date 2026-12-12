@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../../local_store.dart';
 import '../../maccms_sources.dart';
 import '../../models.dart';
+import '../../onboarding_state.dart';
 import '../../store_gate.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
+import '../onboarding/sponsor_gate_intro.dart';
 import '../redeem_dialog.dart';
 import '../search/search_page.dart';
 import '../modules/modules_page.dart';
@@ -117,12 +119,19 @@ Future<void> pickSource(
         if (!gate.loggedIn) {
           // 未登入先請登入（同模組頁下載閘門一致）：贊助碼要登入
           // 先兌換到，登入後再撳一次就會行下面嘅贊助提示。
-          await showLoginPromptDialog(anchor, store);
+          // 第一次撞閘先出新手說明（+217），「去登入」引導
+          // 登入，唔喺未登入狀態出贊助連結。
+          if (!store.coachSeen(CoachTip.sponsorGate)) {
+            await showSponsorGateIntroIfNeeded(anchor, store);
+          } else {
+            await showLoginPromptDialog(anchor, store);
+          }
           return;
         }
         final redeemed = await showRedeemDialog(
           anchor,
           store,
+          gateIntro: true,
           intro: '此站源不在免费名单内，需赞助后才可使用。兑换成功后，此同步账号在所有设备上都可使用。',
         );
         // 兌換成功就繼續切源；取消／失敗就留喺原本嘅站源。

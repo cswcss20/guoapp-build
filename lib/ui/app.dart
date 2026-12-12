@@ -12,12 +12,14 @@ import '../core_bridge.dart';
 import '../web_verify.dart';
 import '../webview_bridge.dart';
 import '../local_store.dart';
+import '../onboarding_state.dart';
 import '../sync_engine.dart';
 import '../theme_color.dart';
 import '../zh_script.dart';
 import 'app_scope.dart';
 import 'cover_blur.dart';
 import 'device_registration.dart';
+import 'onboarding/onboarding_page.dart';
 import 'shell/app_shell.dart';
 import 'shell/window_title_bar.dart';
 import 'terms_page.dart';
@@ -58,6 +60,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   Color? _systemColor;
   int? _profileEpoch;
   var _television = false;
+  var _onboardingMarkScheduled = false;
   var _phone = false;
   Color? _windowBackground;
   (Color, bool, bool, bool)? _themeKey;
@@ -276,8 +279,24 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     );
   }
 
+  /// 已登入老用戶升級 +217：教學同引導直接標記睇過，唔騷擾。
+  void _markOnboardingForExistingUser(LocalStore? store) {
+    if (store == null || _onboardingMarkScheduled) return;
+    if (!shouldMarkOnboardingSeenForExistingUser(
+      seenVersion: store.onboardingSeenVersion,
+      loggedIn: store.syncState.paired,
+    )) {
+      return;
+    }
+    _onboardingMarkScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(store.markOnboardingSeenForExistingUser().catchError((_) {}));
+    });
+  }
+
   Widget _application(LocalStore? store) {
     _resetRoutes(store);
+    _markOnboardingForExistingUser(store);
     final formFactor = switch (store?.displayMode) {
       'television' => FormFactor.television,
       'phone' => FormFactor.phone,
@@ -450,6 +469,16 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         ),
         LocalStore(acceptedTerms: < termsVersion) => TermsPage(store: store),
         LocalStore(locked: true) => UnlockPage(store: store),
+        // 新手教學（+217）：未睇過而且未登入先出；已登入老
+        // 用戶喺 _markOnboardingForExistingUser 直接標記睇過。
+        // 電視模式唔出，亦唔標記。
+        LocalStore()
+            when shouldShowOnboarding(
+              seenVersion: store.onboardingSeenVersion,
+              loggedIn: store.syncState.paired,
+              television: television,
+            ) =>
+          OnboardingPage(store: store),
         _ => DeviceRegistrationGate(
           store: store,
           child: AppShell(key: _shellKey(store.profileEpoch), store: store),

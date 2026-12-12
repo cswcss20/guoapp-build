@@ -18,6 +18,7 @@ import '../../resource_settings_editor.dart';
 import '../../window_on_top.dart';
 import '../../zh_script.dart';
 import '../app_scope.dart';
+import '../onboarding/help_section.dart';
 import '../player/danmaku_settings.dart';
 import '../update_prompt.dart';
 import '../widgets/focus_ring.dart';
@@ -41,6 +42,7 @@ enum SettingsGroup {
   proxy('代理', Icons.language_rounded),
   metadata('演员资料', Icons.person_search_rounded),
   sync('账号同步', Icons.sync_rounded),
+  help('使用说明', Icons.help_outline_rounded),
   about('关于', Icons.info_outline_rounded),
   diagnostics('诊断', Icons.receipt_long_outlined);
 
@@ -127,6 +129,7 @@ class SettingsSection extends StatelessWidget {
               SettingsGroup.proxy => _proxy(context),
               SettingsGroup.metadata => _metadata(context),
               SettingsGroup.sync => [SyncAccountView(store: store)],
+              SettingsGroup.help => [HelpSection(store: store)],
               SettingsGroup.about => _about(context),
               SettingsGroup.diagnostics => _diagnostics(),
               _ => const [],

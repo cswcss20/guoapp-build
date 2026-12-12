@@ -294,6 +294,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
         final redeemed = await showRedeemDialog(
           context,
           widget.store,
+          gateIntro: true,
           intro: 'WebDAV 上传不在免费名单内，需赞助后才可使用。兑换成功后，此同步账号在所有设备上都可使用。',
         );
         if (!redeemed || !mounted) return;

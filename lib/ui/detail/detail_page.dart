@@ -642,6 +642,7 @@ class _DetailPageState extends State<DetailPage> {
         final redeemed = await showRedeemDialog(
           context,
           widget.store,
+          gateIntro: true,
           intro: '此限制级站源需赞助后才可播放。兑换成功后，此同步账号在所有设备上都可播放。',
         );
         if (!redeemed || !mounted) return false;
@@ -663,6 +664,7 @@ class _DetailPageState extends State<DetailPage> {
         final redeemed = await showRedeemDialog(
           context,
           widget.store,
+          gateIntro: true,
           intro: '此站源不在免费名单内，需赞助后才可播放。兑换成功后，此同步账号在所有设备上都可播放。',
         );
         if (!redeemed || !mounted) return false;
@@ -689,6 +691,7 @@ class _DetailPageState extends State<DetailPage> {
         final redeemed = await showRedeemDialog(
           context,
           widget.store,
+          gateIntro: true,
           intro: '影视库站源需赞助后才可播放。兑换成功后，此同步账号在所有设备上都可播放。',
         );
         if (!redeemed || !mounted) return false;

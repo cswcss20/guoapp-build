@@ -37,6 +37,12 @@ bool isLegacySyncServerUrl(String url) =>
 /// 全域設定入面唔同步的 key（裝置/版本級狀態）。
 const syncExcludedGlobalKeys = {
   'acceptedTerms',
+  // 新手教學（+217）：裝置本地狀態，唔同步（每部裝置各自
+  // 決定出唔出教學同引導）。
+  'onboardingVersion',
+  'coachStoreSeen',
+  'coachPlayerSeen',
+  'coachSponsorGateSeen',
   'ignoredUpdate',
   'authStatusAt',
   'tmdbApiKey',

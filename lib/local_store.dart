@@ -12,6 +12,7 @@ import 'hongguo_series.dart';
 import 'local_files.dart';
 import 'local_snapshot.dart';
 import 'models.dart';
+import 'onboarding_state.dart';
 import 'playback_preferences.dart';
 import 'sync_models.dart';
 import 'theme_color.dart';
@@ -1403,6 +1404,14 @@ class LocalStore extends ChangeNotifier {
     final int version => version,
     _ => 0,
   };
+
+  /// 新手教學（+217）：已睇過嘅教學版本同各錨定引導標記，
+  /// 本機唔同步（見 syncExcludedGlobalKeys）。
+  int get onboardingSeenVersion => switch (_settings['onboardingVersion']) {
+    final int version => version,
+    _ => 0,
+  };
+  bool coachSeen(CoachTip tip) => _flag(tip.settingsKey, false);
   String get ignoredUpdate => switch (_settings['ignoredUpdate']) {
     final String version => version,
     _ => '',
@@ -1871,6 +1880,28 @@ class LocalStore extends ChangeNotifier {
   Future<void> setShareUsage(bool value) => _setting('shareUsage', value);
   Future<void> setAcceptedTerms(int version) =>
       _setting('acceptedTerms', version);
+  Future<void> setOnboardingSeenVersion(int version) =>
+      _setting('onboardingVersion', version);
+  Future<void> setCoachSeen(CoachTip tip) =>
+      _setting(tip.settingsKey, true);
+
+  /// 老用戶升級：教學同全部引導一次過標記睇過，唔騷擾。
+  Future<void> markOnboardingSeenForExistingUser() => _queue(
+    () => _saveSettings({
+      ..._settings,
+      'onboardingVersion': onboardingVersion,
+      for (final tip in CoachTip.values) tip.settingsKey: true,
+    }),
+  );
+
+  /// 說明頁「重看新手教學」：重置引導標記，教學頁由呼叫方
+  /// 推出；睇完會再寫返版本標記。
+  Future<void> resetCoachTips() => _queue(
+    () => _saveSettings({
+      ..._settings,
+      for (final tip in CoachTip.values) tip.settingsKey: false,
+    }),
+  );
   Future<void> setIgnoredUpdate(String version) =>
       _setting('ignoredUpdate', version);
   Future<void> setPlaybackPreferences(PlaybackPreferences value) {

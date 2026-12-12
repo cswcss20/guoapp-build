@@ -14,10 +14,12 @@ import '../../local_store.dart';
 import '../../models.dart';
 import '../../module_updates.dart';
 import '../../module_errors.dart';
+import '../../onboarding_state.dart';
 import '../../source_modules.dart';
 import '../../store_gate.dart';
 import '../../webview_bridge.dart';
 import '../app_scope.dart';
+import '../onboarding/coach_mark.dart';
 import '../redeem_dialog.dart';
 import '../settings/captcha_account_view.dart';
 import '../settings/settings_rows.dart';
@@ -212,6 +214,10 @@ class _ModulesPageState extends State<ModulesPage>
   var _batchMode = false;
   final _selected = <String>{};
 
+  /// 新手引導（+217）：高亮線上倉庫第一個安裝掣。
+  final _coachInstallKey = GlobalKey();
+  var _coachStoreShowing = false;
+
   LocalStore get _store => widget.store;
 
   AppRepository get _repository => AppScope.of(context).repository;
@@ -262,6 +268,15 @@ class _ModulesPageState extends State<ModulesPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refresh();
       _loadIndex();
+      // 新手引導（+217）：第一次入模組商店直接去線上倉庫
+      // tab，等引導高亮到第一個安裝掣；電視模式唔出引導。
+      if (shouldShowCoach(
+            seen: _store.coachSeen(CoachTip.store),
+            television: AppScope.of(context).television,
+          ) &&
+          _tabs.index == 0) {
+        _tabs.index = 1;
+      }
     });
   }
 
@@ -279,6 +294,9 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   void _tabChanged() {
+    if (!_tabs.indexIsChanging && _tabs.index == 1) {
+      _scheduleStoreCoach();
+    }
     if (!_tabs.indexIsChanging) {
       setState(() {
         // 離開已安裝 tab 就退出批量模式，唔好帶住選取狀態去第二頁。
@@ -311,10 +329,42 @@ class _ModulesPageState extends State<ModulesPage>
     });
     try {
       final index = await _gate.fetchIndex();
-      if (mounted) setState(() => _index = index);
+      if (mounted) {
+        setState(() => _index = index);
+        _scheduleStoreCoach();
+      }
     } catch (failure) {
       if (mounted) setState(() => _indexError = '$failure');
     }
+  }
+
+  /// 新手引導（+217）：線上倉庫載入好、第一個安裝掣上咗
+  /// 版面先出；出唔到（未載入／離開頁面）唔標記，下次再試。
+  void _scheduleStoreCoach() {
+    if (_coachStoreShowing ||
+        !shouldShowCoach(
+          seen: _store.coachSeen(CoachTip.store),
+          television: AppScope.of(context).television,
+        )) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _tabs.index != 1 || _index == null) return;
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!mounted || _tabs.index != 1 || _coachStoreShowing) return;
+      _coachStoreShowing = true;
+      try {
+        final shown = await showCoachMark(
+          context,
+          targetKey: _coachInstallKey,
+          title: '先下載一個模組',
+          body: '撳「下載」安裝模組，裝完喺首頁打開就可以睇。',
+        );
+        if (shown) await _store.setCoachSeen(CoachTip.store);
+      } finally {
+        _coachStoreShowing = false;
+      }
+    });
   }
 
   void _show(String message) {
@@ -358,7 +408,7 @@ class _ModulesPageState extends State<ModulesPage>
         return;
       }
       if (gate.needsRedeem(entry)) {
-        final unlocked = await showRedeemDialog(context, _store);
+        final unlocked = await showRedeemDialog(context, _store, gateIntro: true);
         if (!unlocked || !mounted) return;
         await _loadIndex();
         if (!mounted) return;
@@ -1200,6 +1250,10 @@ class _ModulesPageState extends State<ModulesPage>
               if (_moduleGroup(adult: entry.adult, comic: entry.comic, image: entry.image, novel: entry.novel, shortDrama: entry.shortDrama) == group)
                 _IndexCard(
                   entry: entry,
+                  installButtonKey:
+                      !bundled && entry.id == visible.first.id
+                      ? _coachInstallKey
+                      : null,
                   records: missing[entry.id],
                   installedVersion: bundled
                       ? installedVersions[entry.id]

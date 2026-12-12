@@ -452,10 +452,14 @@ class _IndexCard extends StatelessWidget {
     required this.records,
     required this.onInstall,
     this.installedVersion,
+    this.installButtonKey,
   });
   final ModuleIndexEntry entry;
   final String? records;
   final VoidCallback? onInstall;
+
+  /// 新手引導（+217）錨定第一個安裝掣用。
+  final GlobalKey? installButtonKey;
 
   /// 內置 tab 專用：呢個內置模組已安裝時嘅實際版本（可能經商店
   /// 更新過，高過內置版本）；null 表示未安裝。
@@ -502,6 +506,7 @@ class _IndexCard extends StatelessWidget {
           : FocusRing(
               radius: 20,
               child: FilledButton.tonalIcon(
+                key: installButtonKey,
                 style: _cardButton(colors, primary: true),
                 onPressed: onInstall,
                 icon: Icon(

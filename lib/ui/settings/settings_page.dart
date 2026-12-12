@@ -161,6 +161,7 @@ class _SettingsPageState extends State<SettingsPage> {
           AppScope.of(context).syncEngine?.paired == true
           ? '已登入'
           : '未登入',
+      SettingsGroup.help => '新手教學、常見問題',
       SettingsGroup.about =>
         scope.version.isEmpty ? '版本未知' : '版本 ${scope.version}',
       SettingsGroup.diagnostics => '播放调试日记、备份与恢复',
